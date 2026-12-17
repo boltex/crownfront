@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Crownfront · Practice</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="icon" href="data:,">
+</head>
+<body>
+  <svg id="scenery" aria-hidden="true" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMax slice"></svg>
+  <header>
+    <div class="brand"><svg aria-hidden="true"><use href="/icons.svg#king"/></svg>Crownfront</div>
+    <nav>
+      <button id="help"><svg aria-hidden="true"><use href="/icons.svg#book"/></svg>Field guide</button>
+      <button id="reset"><svg aria-hidden="true"><use href="/icons.svg#rewind"/></svg>New war</button>
+    </nav>
+  </header>
+  <main>
+    <section class="field" aria-label="Battlefield">
+      <div class="score">
+        <div class="team gold"><svg aria-hidden="true"><use href="/icons.svg#king"/></svg><div>Gold<small>You</small></div></div>
+        <div class="track">
+          <span id="front">Front · Even</span><div id="meter"></div>
+        </div>
+        <div class="team red"><div>Red<small>Opponent</small></div><svg aria-hidden="true"><use href="/icons.svg#king"/></svg></div>
+      </div>
+      <div class="frame">
+        <div class="map">
+          <div id="ranks" aria-hidden="true"></div>
+          <div id="files" aria-hidden="true"></div>
+          <div id="board" role="group" aria-label="Board. Use the arrow keys to navigate and Enter to select."></div>
+          <div id="pieces" aria-hidden="true"></div>
+          <svg id="paths" viewBox="0 0 1000 700" aria-hidden="true"></svg>
+        </div>
+      </div>
+      <div class="tools">
+        <label><input id="forecast" type="checkbox">Show army plans</label>
+        <button id="undo" disabled><svg aria-hidden="true"><use href="/icons.svg#rewind"/></svg>Rewind turn</button>
+      </div>
+    </section>
+    <aside>
+      <div class="eyebrow"><span id="round">Battle 01</span><span id="turn"></span></div>
+      <h1 id="phase" aria-live="polite">Preparing…</h1>
+      <p id="hint"></p>
+      <div id="details"></div>
+      <div id="actions"></div>
+      <div id="alert" role="alert"></div>
+    </aside>
+  </main>
+  <dialog id="guide">
+    <form method="dialog"><button aria-label="Close guide">×</button></form>
+    <div class="eyebrow">Crownfront · Practice</div>
+    <h2>Field guide</h2>
+    <p>You lead Gold. Kill the Red king or push the front six squares right. A fallen king ends the war immediately. If both fall, the war is drawn.</p>
+    <h3>Before battle</h3>
+    <p>Tap a gold piece, then any square on the left half to move or swap it. You may change each follower’s role. Bring at most one healer.</p>
+    <div id="roles"></div>
+    <h3>Simultaneous orders</h3>
+    <p>Choose a marked square to step, strike or hold. In timed play, revise your order until the five seconds expire. No order means hold. Army plans show intended actions before collisions, excluding kings. Ivory arrows show movement, red shows attacks and green shows healing.</p>
+    <p>All hits and heals land together, even against a moving target. Only survivors move. Two claims on one square block each other. Rewind restores the last turn and pauses the clock for the rest of the battle.</p>
+    <h3>Giving ground</h3>
+    <p>Withdraw from column A or lose your last knight and archer to concede the battle. Your king and remaining support escape. The winner gains one square per file reached beyond the centre, at least one. Both sides deploy fresh armies next battle. A mutual rout earns no ground. Turn 24 without a result draws the war.</p>
+    <p>Use arrow keys to browse the board and Enter to select. Escape closes this guide. The clock keeps running.</p>
+  </dialog>
+  <script type="module" src="/client/main.js"></script>
+</body>
+</html>

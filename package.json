@@ -1,0 +1,18 @@
+{
+  "name": "crownfront",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "A browser strategy game about a vulnerable king and an autonomous army.",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "npm run build && node dist/server/main.js",
+    "simulate": "npm run build && node dist/test/simulate.js",
+    "test": "npm run build && node --test \"dist/test/*.test.js\""
+  },
+  "devDependencies": {
+    "@types/node": "24.7.0",
+    "typescript": "5.9.3"
+  }
+}

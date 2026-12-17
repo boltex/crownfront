@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg">
+  <symbol id="king" viewBox="0 0 48 48">
+    <path fill="currentColor" d="M6 15l11 8 7-15 7 15 11-8-4 18H10zm4 21h28v4H10z"/>
+    <g fill="currentColor"><circle cx="24" cy="7" r="3.5"/><circle cx="6" cy="14" r="3"/><circle cx="42" cy="14" r="3"/></g>
+    <path fill="#362713" d="M24 21l3.5 5-3.5 5-3.5-5z"/>
+  </symbol>
+  <symbol id="knight" viewBox="0 0 48 48">
+    <path fill="currentColor" d="M16 8l-1-5 7 4C34 6 42 18 40 35H25c1-5 0-8-2-10l-5 3-4 6-8-4 1-5 8-12-2-7zm-4 29h29l2 4H10z"/>
+    <path fill="#362713" d="M15 19l6-4-2 5zm14-8q10 6 9 22h-3q2-12-6-22M9 26h3l-1 3z"/>
+  </symbol>
+  <symbol id="archer" viewBox="0 0 48 48">
+    <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+      <path stroke-width="4" d="M7 9Q35 7 39 41"/>
+      <path stroke-width="1.8" d="M7 9l7 25 25 7"/>
+      <path stroke-width="3" d="M8 40L37 11M15 33l-6 1m6 0-1 6"/>
+    </g>
+    <path fill="currentColor" d="M42 6l-5 13-2-6-6-2z"/>
+  </symbol>
+  <symbol id="healer" viewBox="0 0 48 48">
+    <path fill="currentColor" d="M20 5h8v10h10v8H28v12h-8V23H10v-8h10zM5 26q13 4 14 15Q7 40 5 26zm38 0q-13 4-14 15 12-1 14-15z"/>
+  </symbol>
+  <symbol id="rewind" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M4 4v6h6M4 10a8 8 0 1 1 2 8"/></symbol>
+  <symbol id="book" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" d="M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14"/></symbol>
+  <symbol id="swords" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M3 3l1 4 15 14m2-18-1 4L5 21M3 3l4 1 13 14M21 3l-4 1L4 18m-1-4 7 7m11-7-7 7"/></symbol>
+  <symbol id="flag" viewBox="0 0 24 24"><path fill="currentColor" d="M4 2h2v20H4zm3 1h14l-4 5 4 5H7z"/></symbol>
+</svg>
