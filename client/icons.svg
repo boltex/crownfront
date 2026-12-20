@@ -19,8 +19,16 @@
   <symbol id="healer" viewBox="0 0 48 48">
     <path fill="currentColor" d="M20 5h8v10h10v8H28v12h-8V23H10v-8h10zM5 26q13 4 14 15Q7 40 5 26zm38 0q-13 4-14 15 12-1 14-15z"/>
   </symbol>
+  <symbol id="sorcerer" viewBox="0 0 48 48">
+    <path fill="currentColor" d="M32 5C12 2 2 19 8 32c7 14 27 15 35-3C24 42 10 15 32 5Z"/>
+    <path fill="currentColor" d="M33 6l3 9 9 3-9 3-3 9-3-9-9-3 9-3z"/>
+  </symbol>
+  <symbol id="replay" viewBox="0 0 24 24"><path fill="currentColor" d="M6 3v18l15-9Z"/></symbol>
   <symbol id="rewind" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M4 4v6h6M4 10a8 8 0 1 1 2 8"/></symbol>
   <symbol id="book" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" d="M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14"/></symbol>
   <symbol id="swords" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M3 3l1 4 15 14m2-18-1 4L5 21M3 3l4 1 13 14M21 3l-4 1L4 18m-1-4 7 7m11-7-7 7"/></symbol>
   <symbol id="flag" viewBox="0 0 24 24"><path fill="currentColor" d="M4 2h2v20H4zm3 1h14l-4 5 4 5H7z"/></symbol>
+  <symbol id="withdraw" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M21 12H4m7-7-7 7 7 7"/></symbol>
+  <symbol id="sound" viewBox="0 0 24 24"><path fill="currentColor" d="M2 9h4l6-5v16l-6-5H2Z"/><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M15 8q4 4 0 8m3-11q7 7 0 14"/></symbol>
+  <symbol id="muted" viewBox="0 0 24 24"><path fill="currentColor" d="M2 9h4l6-5v16l-6-5H2Z"/><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="m16 9 6 6m0-6-6 6"/></symbol>
 </svg>

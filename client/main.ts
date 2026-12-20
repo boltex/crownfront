@@ -1,21 +1,48 @@
-import {
-  at, automatic, GOAL, HEIGHT, king, legal, ROLES, same, square, WIDTH,
-} from "../shared/game.js";
-import type { Cell, Order, Role, Unit } from "../shared/game.js";
-import type { Command, View } from "../shared/protocol.js";
+import { at, atSea, COAST, friendlyHalf, HEIGHT, king, legal, ROLES, same, square, WIDTH } from "../shared/board.js";
+import type { Cell, Order, Role } from "../shared/board.js";
+import type { Command, View, VisibleUnit } from "../shared/protocol.js";
+import { afterEvent, animateEvent, describe, eventDuration, title } from "./playback.js";
+import { BattleSounds } from "./audio.js";
 
+const lore: Record<Role, string> = {
+  king: "The little dent above the left ear is older than either kingdom. Each new sovereign promises to have it hammered out.",
+  knight: "A strip of blue cloth hangs beneath every saddle, cut from the sail of the first ship to find this shore.",
+  archer: "The yews of the western abbey have a name for every wind. The children there learn them before they learn their letters.",
+  healer: "Look closely at the silver leaves on their collars. Each bears the name of a village that has vanished from the maps.",
+  sorcerer: "At the college on the headland, the bells sometimes ring thirteen times at noon. Nobody agrees on which bell rang twice.",
+};
+const debug = new URLSearchParams(location.search).get("debug") === "1";
 const el = (id: string) => document.getElementById(id)!;
 const icon = (name: string) => '<svg aria-hidden="true"><use href="/icons.svg#' + name + '"/></svg>';
 const pad = (n: number) => String(n).padStart(2, "0");
 const board = el("board");
 const guide = el("guide") as HTMLDialogElement;
-const forecast = el("forecast") as HTMLInputElement;
+
+const button = (id: string) => el(id) as HTMLButtonElement;
+const withdraw = button("withdraw");
+const sounds = new BattleSounds();
 let view: View;
-let draft: Unit[] = [];
+let draft: VisibleUnit[] = [];
+let replayStart: VisibleUnit[] | null = null;
+let playing = false;
 let focusId = "";
 let timed = false;
 let busy = false;
 let deadline: number | null = null;
+
+function soundControl() {
+  const control = button("sound");
+  control.innerHTML = icon(sounds.enabled ? "sound" : "muted") + "<span>Sound " + (sounds.enabled ? "on" : "off") + "</span>";
+  control.setAttribute("aria-pressed", String(sounds.enabled));
+  control.title = sounds.enabled ? "Mute sound effects" : "Enable sound effects";
+}
+
+button("sound").onclick = () => {
+  sounds.enabled = !sounds.enabled;
+  if (sounds.enabled) sounds.unlock();
+  else sounds.stop();
+  soundControl();
+};
 
 function scenery() {
   // Fixed landscape seed keeps the presentation independent of the game.
@@ -55,6 +82,11 @@ const cells = Array.from({ length: WIDTH * HEIGHT }, (_, i) => {
     else if (e.key === "ArrowDown") next += WIDTH;
     else if (e.key === "ArrowRight" && cell.x < WIDTH - 1) next++;
     else if (e.key === "ArrowLeft" && cell.x > 0) next--;
+    else if (e.key === "ArrowLeft" && !withdraw.hidden && button.classList.contains("selected")) {
+      e.preventDefault();
+      withdraw.focus();
+      return;
+    }
     else return;
     e.preventDefault();
     cells[next]?.button.focus();
@@ -63,22 +95,28 @@ const cells = Array.from({ length: WIDTH * HEIGHT }, (_, i) => {
   return { cell, button };
 });
 
+withdraw.onkeydown = e => {
+  if (e.key !== "ArrowRight") return;
+  e.preventDefault();
+  board.querySelector<HTMLButtonElement>(".selected")?.focus();
+};
+withdraw.onclick = () => void send({ type: "order", order: "withdraw" });
+
 function choose(cell: Cell) {
-  if (!view || busy || view.battle.result) return;
+  if (!view || busy || playing || view.battle.result) return;
   const actor = draft.find(u => u.id === focusId);
   const other = at(draft, cell);
   if (view.deploying) {
-    if (cell.x >= WIDTH / 2) return;
-    if (actor && !same(actor, cell)) {
+    if (!friendlyHalf(cell, "gold") || other?.side === "red") return;
+    if (actor && !same(actor, cell) && actor.source !== "survivor" && other?.source !== "survivor") {
       if (other) {
         other.x = actor.x;
         other.y = actor.y;
       }
-      actor.x = cell.x;
-      actor.y = cell.y;
+      Object.assign(actor, cell);
       focusId = "";
     } else {
-      focusId = actor ? "" : other?.id ?? "";
+      focusId = other?.id === focusId ? "" : other?.id ?? "";
     }
     render();
   } else if (legal(draft, "gold", cell)) {
@@ -86,40 +124,31 @@ function choose(cell: Cell) {
   }
 }
 
-function drawPlans() {
-  const arrows: string[] = [];
-  if (forecast.checked && view && !view.battle.result) {
-    for (const u of draft) {
-      if (u.role === "king") continue;
-      const a = automatic(u, draft);
-      if (a.kind === "hold" || a.kind === "withdraw") continue;
-      const dest = a.kind === "move" ? a.to : a.target;
-      const x = u.x * 100 + 50;
-      const y = u.y * 100 + 50;
-      const angle = Math.atan2(dest.y - u.y, dest.x - u.x) * 180 / Math.PI;
-      const length = Math.hypot(dest.x - u.x, dest.y - u.y) * 100 - (a.kind === "move" ? 5 : 29);
-      const color = a.kind === "move" ? "#fff7d6" : a.kind === "hit" ? "#ff7453" : "#90ffcb";
-      arrows.push(`<g transform="translate(${x} ${y}) rotate(${angle})" fill="${color}" stroke="#2d281d" stroke-width="2">
-        <path d="M28 -4H${length-16}v-8L${length} 0l-16 12v-8H28Z"/></g>`);
-    }
-  }
-  el("paths").innerHTML = arrows.join("");
-}
-
 function drawBoard() {
   const { deploying, battle, queued } = view;
-  const selected = deploying ? focusId : king(draft, "gold")?.id;
+  const commander = !deploying && !playing && !battle.result ? king(draft, "gold") : undefined;
+  const selected = deploying ? focusId : commander?.id;
+  withdraw.hidden = !commander || !legal(draft, "gold", "withdraw");
+  if (commander && !withdraw.hidden) {
+    const sea = atSea(battle.front, "gold");
+    withdraw.hidden = false;
+    withdraw.style.top = (commander.y + .5) * 100 / HEIGHT + "%";
+    withdraw.classList.toggle("danger", sea);
+    withdraw.classList.toggle("queued", queued === "withdraw");
+    withdraw.title = sea ? "Retreat into the sea · Lose war" : "Withdraw to reserve";
+    withdraw.setAttribute("aria-label", withdraw.title);
+  }
   for (const { cell, button } of cells) {
     const u = at(draft, cell);
-    const active = !battle.result && u && selected === u.id;
-    const choice = !deploying && !battle.result && legal(draft, "gold", cell);
+    const active = !playing && !battle.result && u && selected === u.id;
+    const choice = !playing && !deploying && !battle.result && legal(draft, "gold", cell);
     button.className = ["cell", (cell.x + cell.y) % 2 ? "dark" : "",
       deploying && cell.x >= WIDTH / 2 ? "enemyHalf" : "",
       active ? "selected" : choice ? u ? "attack" : "choice" : "",
-      queued && queued !== "withdraw" && same(queued, cell) ? "queued" : ""].join(" ");
-    const info = u ? ` · ${u.side} ${u.role} · ${u.hp}/${ROLES[u.role].hp} HP` : "";
-    button.title = square(cell) + info + (u ? " · " + ROLES[u.role].rule : "");
-    button.setAttribute("aria-label", square(cell) + info + (choice ? active ? " · hold" : u ? " · strike" : " · step" : ""));
+      !playing && queued && queued !== "withdraw" && same(queued, cell) ? "queued" : ""].join(" ");
+    const info = u ? " · " + u.side + " " + u.role + (deploying ? " · " + u.source : "") : "";
+    button.title = square(cell) + info + (choice ? active ? " · Hold" : u ? " · Strike" : " · Step" : "");
+    button.setAttribute("aria-label", button.title);
   }
   for (const piece of el("pieces").querySelectorAll(".piece")) {
     if (!draft.some(u => "piece-" + u.id === piece.id)) piece.remove();
@@ -128,16 +157,21 @@ function drawBoard() {
     const id = "piece-" + u.id;
     const piece = el(id) ?? document.createElement("div");
     piece.id = id;
-    piece.className = "piece " + u.role;
+    // Replacing the external SVG on every step can leave blank tokens mid-turn.
+    if (!piece.classList.contains(u.role)) {
+      piece.className = "piece " + u.role;
+      piece.innerHTML = '<div class="token ' + u.side + '">' + icon(u.role) + "</div>";
+    }
     piece.style.left = u.x * 100 / WIDTH + "%";
     piece.style.top = u.y * 100 / HEIGHT + "%";
-    const life = Array.from({ length: ROLES[u.role].hp }, (_, i) => i < u.hp ? '<i class="live"></i>' : "<i></i>").join("");
-    piece.innerHTML = `<div class="token ${u.side}">${icon(u.role)}</div><div class="life">${life}</div>`;
+    const badge = u.id === commander?.id ? '<span class="hold">Hold</span>'
+      : deploying && u.side === "gold" && u.source !== "recruit"
+      ? '<span class="badge">' + (u.source === "reserve" ? "R" : "◆") + "</span>" : "";
+    piece.querySelector("span")?.remove();
+    if (badge) piece.insertAdjacentHTML("beforeend", badge);
     if (!piece.isConnected) el("pieces").append(piece);
   }
-  drawPlans();
 }
-
 function actionButton(text: string, fn: () => void, primary = true) {
   const b = document.createElement("button");
   b.className = primary ? "primary" : "secondary";
@@ -146,47 +180,52 @@ function actionButton(text: string, fn: () => void, primary = true) {
   el("actions").append(b);
 }
 
-function describeUnit(u: Unit) {
-  const meta = ROLES[u.role];
-  el("details").innerHTML = `<div class="row">${icon(u.role)}<strong>${meta.name} · ${square(u)}</strong>
-    <span>${u.hp} / ${meta.hp} HP</span></div><p>${meta.rule}</p>`;
+
+function describeUnit(u: VisibleUnit) {
+  el("details").innerHTML = `<div class="row">${icon(u.role)}<strong>${title(u.role)} · ${square(u)}</strong>
+    <span>${title(u.source)}</span></div><p>${lore[u.role]}</p>`;
 }
 
 function deployment() {
   el("phase").textContent = "Deploy your army";
   const selected = draft.find(u => u.id === focusId);
-  el("hint").textContent = selected
-    ? "Choose a square on your half to move or swap. Tap the same piece to deselect."
-    : "Select any gold piece to move it. Select a follower to change its role.";
+  el("hint").textContent = selected?.source === "survivor"
+    ? "This survivor holds the same ground. Select another piece to deploy it."
+    : selected ? "Choose a free square on your half or swap with another movable piece."
+    : view.battle.round > 1 ? "Survivors (◆) hold their ground. Place returning reserves (R) and new recruits."
+    : "Select a gold piece to move it. Select a follower to change its role.";
   if (selected) {
     describeUnit(selected);
-    if (selected.role !== "king") {
+    if (selected.role !== "king" && selected.source === "recruit") {
       const choices = document.createElement("div");
       choices.className = "choices";
-      for (const role of ["knight", "archer", "healer"] as const) {
-        const button = document.createElement("button");
-        button.textContent = ROLES[role].name;
-        button.className = role === selected.role ? "current" : "";
-        button.disabled = role === "healer" && draft.some(u => u.side === "gold" && u.role === "healer" && u !== selected);
-        button.onclick = () => {
+      for (const role of ROLES) {
+        if (role === "king") continue;
+        const b = document.createElement("button");
+        b.textContent = title(role);
+        b.className = role === selected.role ? "current" : "";
+        b.disabled = role === "healer" && draft.some(u => u.side === "gold" && u.role === "healer" && u !== selected);
+        b.onclick = () => {
           if (busy) return;
           selected.role = role;
-          selected.hp = ROLES[role].hp;
+          delete selected.debug;
           render();
         };
-        choices.append(button);
+        choices.append(b);
       }
       el("details").append(choices);
     }
   } else {
-    el("details").innerHTML = "<p>Slay the Red king or advance the front six squares. Your king is the only piece you command in battle.</p>";
+    el("details").innerHTML = "<p>Slay the Red king or drive him into the sea. The coast lies " + COAST + " squares from the starting line.</p>";
   }
   el("actions").innerHTML = '<label><input type="checkbox" id="timed">Five-second turns</label>';
   const clock = el("timed") as HTMLInputElement;
   clock.checked = timed;
   clock.onchange = () => { timed = clock.checked; };
   actionButton(icon("swords") + " Begin battle", () => {
-    const army = draft.filter(u => u.side === "gold").map(({ x, y, role }) => ({ x, y, role }));
+    sounds.unlock();
+    soundControl();
+    const army = draft.filter(u => u.side === "gold").map(({ id, x, y, role }) => ({ id, x, y, role }));
     void send({ type: "deploy", army, timed });
   });
 }
@@ -198,79 +237,143 @@ function orderLabel(order: Order | null) {
   return (at(draft, order) ? "Strike " : "Step to ") + square(order);
 }
 
+function report(heading: string, lines: string[]) {
+  const list = document.createElement("ol");
+  list.tabIndex = 0;
+  for (const text of lines) {
+    const entry = document.createElement("li");
+    entry.textContent = text;
+    list.append(entry);
+  }
+  el("details").innerHTML = '<div class="eyebrow">' + heading + "</div>";
+  el("details").append(list);
+  if (playing) list.scrollTop = list.scrollHeight;
+}
+
 function battlePanel() {
   const { battle, remaining, queued } = view;
   const { result } = battle;
   const k = king(draft, "gold");
   if (result) {
-    const who = result.winner === "gold" ? "Gold" : "Red";
-    el("phase").textContent = result.winner === "draw" ? (result.final ? "War drawn" : "Both sides retreat")
-      : who + " wins the " + (result.final ? "war" : "battle");
+    const who = title(result.winner);
+    el("phase").textContent = who + " wins the " + (result.final ? "war" : "battle");
+    const loser = result.winner === "gold" ? "The Red king" : "Your king";
     el("hint").textContent = {
-      regicide: result.winner === "draw" ? "Both kings fell in the same exchange."
-        : result.winner === "gold" ? "The Red king fell. The war is yours." : "Your king fell. The war is over.",
-      conquest: who + " reached the territorial goal.",
-      withdrawal: "You withdrew your king and conceded ground.",
-      rout: result.winner === "draw" ? "Both forces withdrew. The front stays put." : "The defeated army ran out of fighters. Its king escaped.",
-      stalemate: "Neither side broke through in 24 turns.",
+      regicide: loser + " fell. The war is over.",
+      sea: loser + " went into the sea. There was no land left to retreat to.",
+      withdrawal: loser + " withdrew to the reserve." +
+        (Math.abs(battle.front) === COAST ? " The coast is here. The next retreat into the sea loses the war." : ""),
     }[result.reason];
     actionButton(result.final ? "New war" : "Deploy next battle", () => void send(result.final ? "new" : { type: "next" }));
   } else if (k) {
     el("phase").textContent = "Command your king";
-    el("hint").textContent = "Tap a marked square to step, an adjacent enemy to strike, or your king to hold.";
+    const lead = title(battle.first) + " acts first. ";
+    el("hint").textContent = lead + "Tap a marked square to step or strike, or your king to hold." +
+      (atSea(battle.front, "gold") ? " The sea is behind you. Retreating loses the war."
+        : !withdraw.hidden ? " Use the arrow to your king’s left to withdraw to reserve." : "");
     if (remaining !== null) el("turn").innerHTML = '<span id="countdown" data-order="' + orderLabel(queued) + '"></span>';
-    const give = (order: Order) => void send({ type: "order", order });
-    actionButton(remaining === null ? "Hold position" : "Queue hold", () => give({ x: k.x, y: k.y }));
-    if (k.x === 0) actionButton("Withdraw and concede ground", () => give("withdraw"), false);
   }
-  if (battle.log.length) {
-    el("details").innerHTML = '<div class="eyebrow">Turn ' + pad(battle.turn - 1) + ' report</div><ol tabindex="0"></ol>';
-    for (const line of battle.log) {
-      const entry = document.createElement("li");
-      entry.textContent = line;
-      el("details").querySelector("ol")!.append(entry);
-    }
-  } else if (k) describeUnit(k);
+  if (battle.events.length) report("Turn " + pad(battle.turn - 1) + " report", battle.events.map(describe));
+  else if (k) describeUnit(k);
 }
 
 function render() {
-  const { front, round, turn, result } = view.battle;
-  el("front").textContent = front ? `Front · ${front > 0 ? "Gold" : "Red"} +${Math.abs(front)}` : "Front · Even";
-  el("meter").innerHTML = Array.from({ length: GOAL * 2 + 1 }, (_, i) => {
-    const x = i - GOAL;
-    if (!x) return "<b></b>";
-    return x > 0 && x <= front ? '<i class="gain"></i>' : x < 0 && x >= front ? '<i class="loss"></i>' : "<i></i>";
-  }).join("");
+  const { front, round, turn, result, reserve } = view.battle;
+  el("front").textContent = front ? `Front · ${front > 0 ? "Gold" : "Red"} +${Math.abs(front)} / ${COAST}` : "Front · Even";
+  el("meter").innerHTML = '<i class="loss"></i><b></b><i class="gain"></i>';
+  el("meter").style.setProperty("--loss", Math.max(0, -front) / COAST * 100 + "%");
+  el("meter").style.setProperty("--gain", Math.max(0, front) / COAST * 100 + "%");
   el("round").textContent = "Battle " + pad(round);
   el("turn").textContent = view.deploying ? "Practice" : "Turn " + pad(result ? turn - 1 : turn);
-  (el("undo") as HTMLButtonElement).disabled = !view.canRewind;
+  button("undo").disabled = !view.canRewind;
+  button("replay").disabled = !replayStart || view.remaining !== null;
+  button("reset").disabled = false;
+  el("reserve").hidden = reserve.length === 0;
+  el("reserve").innerHTML = '<span>Reserve</span>' + reserve.map(u =>
+    '<span class="' + u.side + '">' + icon(u.role) + title(u.side) + " " + u.role + "</span>").join("");
   el("actions").replaceChildren();
   el("details").replaceChildren();
   drawBoard();
   if (view.deploying) deployment();
   else battlePanel();
+  el("debug").hidden = !debug;
+  if (debug) {
+    el("debug").textContent = "Developer · HP / max · L C F E\n" + draft.map(u => {
+      const values = u.debug;
+      return square(u) + "  " + (values ? values.hp.map((v, i) => v + "/" + values.max[i]).join("  ") : "pending");
+    }).join("\n");
+  }
+}
+
+async function playback(start: VisibleUnit[], events: View["battle"]["events"], replay: boolean) {
+  const controller = new AbortController();
+  playing = true;
+  document.body.classList.add("playing");
+  draft = start;
+  button("undo").disabled = button("replay").disabled = button("reset").disabled = true;
+  el("debug").hidden = true;
+  el("actions").replaceChildren();
+  actionButton("Skip playback", () => {
+    controller.abort();
+    sounds.stop();
+  }, false);
+  el("phase").textContent = replay ? "Turn replay" : "Battle in motion";
+  el("turn").textContent = "Turn " + pad(view.battle.turn - 1);
+  const lines: string[] = [];
+  drawBoard();
+  try {
+    for (const event of events) {
+      if (controller.signal.aborted) break;
+      lines.push(describe(event));
+      el("hint").textContent = lines.at(-1)!;
+      report("Action " + lines.length + " of " + events.length, lines);
+      const duration = eventDuration(event, replay);
+      sounds.play(event, duration);
+      await animateEvent(event, controller.signal, duration);
+      draft = afterEvent(draft, event);
+      drawBoard();
+    }
+  } finally {
+    playing = false;
+    document.body.classList.remove("playing");
+    draft = structuredClone(view.battle.units);
+  }
 }
 
 async function send(command: Command | "new" | "refresh") {
-  if (busy) return;
+  if (busy || playing) return;
   busy = true;
   el("alert").textContent = "";
   try {
-    const url = "/api/practice" + (command === "new" ? "" : "/" + view.id);
+    const url = "/api/practice" + (command === "new" ? (debug ? "?debug=1" : "") : "/" + view.id);
     const response = await fetch(url, command === "refresh" ? {} : {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify(command === "new" ? {} : { version: view.version, ...command }),
     });
     if (response.status === 404) throw new Error("This practice session expired. Start a new war.");
     if (!response.ok && response.status !== 409) throw new Error("Order declined. Try again.");
+    const previous = view;
     view = await response.json() as View;
     deadline = view.remaining === null ? null : performance.now() + view.remaining;
-    draft = structuredClone(view.battle.units);
     focusId = "";
+    if (previous?.id === view.id && previous.battle.round === view.battle.round &&
+        previous.battle.turn + 1 === view.battle.turn) {
+      replayStart = previous.battle.units;
+      await playback(replayStart, view.battle.events, false);
+    } else if (command === "new" || (typeof command === "object" && ["rewind", "next", "deploy"].includes(command.type))) {
+      replayStart = null;
+    }
+    if (view.awaitingPlayback) {
+      busy = false;
+      await send({ type: "ready" });
+      return;
+    }
+    draft = structuredClone(view.battle.units);
     render();
     if (response.status === 409) el("alert").textContent = "That turn has already closed.";
   } catch (error) {
     deadline = null;
+    button("reset").disabled = false;
     el("alert").textContent = error instanceof TypeError ? "Can't reach the local server. Check the terminal and reload."
       : error instanceof Error ? error.message : "Please reload.";
   } finally {
@@ -288,11 +391,16 @@ setInterval(() => {
 
 el("ranks").innerHTML = Array.from({ length: HEIGHT }, (_, i) => "<span>" + (i + 1) + "</span>").join("");
 el("files").innerHTML = cells.slice(0, WIDTH).map(({ cell }) => "<span>" + square(cell)[0] + "</span>").join("");
-el("roles").innerHTML = (Object.keys(ROLES) as Role[]).map(r =>
-  "<p>" + icon(r) + "<strong>" + ROLES[r].name + "</strong> · " + ROLES[r].rule + "</p>").join("");
-forecast.onchange = drawPlans;
+el("roles").innerHTML = ROLES.map(r =>
+  "<h3>" + icon(r) + title(r) + "</h3><p>" + lore[r] + "</p>").join("");
+button("replay").onclick = async () => {
+  if (!replayStart || busy || playing || view.remaining !== null) return;
+  await playback(replayStart, view.battle.events, true);
+  render();
+};
 el("undo").onclick = () => void send({ type: "rewind" });
 el("reset").onclick = () => void send("new");
 el("help").onclick = () => guide.showModal();
+soundControl();
 scenery();
 void send("new");

@@ -1,105 +1,108 @@
 # Crownfront · Design and development plan
 
-**Working title · First design pass · 17 December 2026**
+**Working title · Rules revision 2 · 18 December 2026**
 
-> You place the army. You play the king. Win ground across successive battles, or risk everything to strike down the other crown.
+> You place the army. You play the king. How much ground will you give up to keep the crown?
 
-**Start here** — [Run the practice game](README.md) · [Explore both original prototypes](docs/prototypes.md) · [Review the decisions](#decisions-to-make-first) · [Plan the next build](#roadmap)
+[Play locally](README.md) · [Prototype evidence](docs/prototypes.md) · [Decisions still open](#decisions-still-open) · [Roadmap](#roadmap)
 
-## The game worth testing
+This is a developer document. It describes behaviours and values kept out of the player interface.
 
-Two players see the whole field. Each has five seconds to give **one order**. A king can hold, step one square in any direction, or strike an adjacent enemy. The army follows simple rules that both players can learn. The server keeps orders secret until the deadline, then resolves the turn for both sides.
+## What changed after the first playtest
 
-Imagine your wounded king beside a friendly healer. An enemy knight is one step away. You could fall back, but moving towards your own archer might draw the knight into bow range. If you can predict **why** the knight will turn, one small move feels like commanding an army. If you cannot, the same move feels like watching dice roll. That is the first design test.
+**Plan together, act in sequence.** Both kings commit an order for the same turn. The first piece changes the board that the next one sees. A blow can silence a later action, an empty square can become a melee encounter and a spell can put another piece at the head of the line. This is the heart of the design.
 
-### What to preserve from your conversation
+The first build froze targets and combined damage. Its C5 collision and D6 deployment examples belong to that build. They no longer predict the outcome. The playable revision restores the original preference for alternating sides, immediate effects and simple local navigation. The browser shows this same order, one action at a time.
 
-- **Before a battle**, choose a limited force and place it carefully. The enemy's formation matters. Placement should create several viable plans.
-- **During a turn**, only the king takes orders. The board is small, fully visible, and lightly chess-inspired. Each other piece has one readable action. The suspense comes from the other king's choice and the interactions between simple behaviours.
-- **After a battle**, when a side is gone or has fled through its rear, the winner pushes the front according to how far it reached. The new line becomes the origin for the next battle.
-- **Across the war**, reach the territorial objective or kill the other king. A dead king ends the entire war immediately, even one square short of conquest. There is no replacement king.
-- **For the audience**, make the first move obvious to a newcomer and the fifth rematch interesting to a strategist. Preserve time to learn with an untimed practice mode.
+**Discovery is part of play.** The whole board is visible. The player learns what a piece does by watching it. The Field Guide and selection cards tell stories. Keep targeting logic, future plans, damage numbers, remaining health, wound indicators and healing limits out of normal play. A report of visible events, a slower replay and practice rewind help players test their own theories.
 
-A **turn** is one pair of orders. A **battle** runs from deployment to a withdrawal or defeat. A **war** spans battles on one signed territorial track. These names replace the ambiguous *round* and *game* in the earlier sources.
+A **turn** starts with two orders and ends after the last action or an interruption. A **battle** is one round on the current field. A **war** continues across battles until a king falls or retreats into the sea.
 
-## What the first build already shows
+## Rules in the playable build
 
-Try [two reproducible experiments](README.md#two-experiments-worth-trying) in local practice. In the default opening, holding every turn loses the king on turn 11. Changing just the D6 knight's deployment to E2 turns that into two squares for Gold. Keeping the original formation and contesting C5 on turn 9 after a step to B5 on turn 7 also wins ground. The king **fails to move** at C5, keeping a hostile knight in bow range for a second shot.
+### 1. Deployment and orders
 
-That last example is worth watching over someone's shoulder. Can they foresee the collision? Do they feel they bought time for the archer, or think the game ignored their click? Let their answer guide the next change to the movement preview.
+- The practice field is 10 × 7. Gold deploys in A–E and Red in F–J. Each side has one king and four followers. First deployment is untimed. Try formation presets before imposing a deployment deadline.
+- A king holds, steps one square in eight directions, strikes an adjacent opponent, or exits through its home edge. An order names a square. At execution the king steps into an empty square or attacks its current enemy occupant without advancing. The first king can therefore dodge by vacating a square, or arrive first and be struck by the second king.
+- The practice opponent chooses from the board before either order is executed. In timed mode, the last valid order received before the server's five-second deadline stands. Missing input holds. Untimed practice commits immediately when Gold chooses.
+- The current practice bot can panic and run into the sea when it has no knights or archers left. This lets a solo player test a coastal victory. It is a bot decision. A human king is always free to stay.
+- The prototype rejects stepping onto a friendly piece, leaving a side edge, jumping and submitting an order from an earlier turn.
 
-The practice opponent initially rushed the king into combat. In a repeatable 1,000-formation check with Gold holding, only 5 deployments yielded ground for Gold. After moving two Red starting pieces and making the Red king fall back when wounded or short of escorts, that rose to 74. These are smoke tests against a scripted opponent with random Gold formations. Human playtesting is still needed.
+### 2. Initiative and interruptions
 
-## Decisions to make first
+1. Gold leads the first turn. The lead alternates every turn and carries into the next battle. Build each side's list with king first, then stable roster slots. Interleave the lists, then finish the longer one.
+2. Take the next living piece. Only now choose its action from the current state. Resolve movement, combat, healing or retreat immediately. Removed pieces lose any pending actions.
+3. A Sorcerer can insert an eligible ally's action immediately after its own. The ally keeps its ordinary slot, whether it already acted or is still waiting. Re-evaluate from the current board on each activation. Excluding kings and other Sorcerers bounds the chain.
+4. A king's death ends the war on that hit. A king stepping off the rear ends the battle on that step. Discard all later actions. If both kings try to leave, the first to act leaves first. Losing all followers does not force a king off the field.
+5. Record each visible action as it happens. Playback and rewind must reproduce its actual order. Never let animation timing choose a winner.
 
-Everything in the trial column is reversible. The practice build deliberately compresses the war. The detailed [source review](docs/prototypes.md) distinguishes actual behaviours, unfinished code and notes.
+### 3. Wounds and recovery
 
-| Priority | Open question | Trial and evidence to collect |
+Each unit owns four independent current values and four maximum values. A unit dies the moment **any current value reaches zero or falls below it**, just as in the original demos.
+
+| Role | Starting L / C / F / E | Effect per successful action |
 |---|---|---|
-| 1 | **How can a player lose ground while keeping the king?** Python allows a king to step off the rear edge into reserve. A king who must stay until everyone dies makes conquest nearly impossible. | Try voluntary withdrawal at the home edge plus automatic evacuation of the king and support when the last fighter falls. Compare with a version where the king must walk home under fire. Count escapes, intentional sacrifices and regicides. |
-| 2 | **When does an attack connect?** The demos can move the king before another piece chooses. | Lock targets from the starting board. All attacks and eligible heals land together, then survivors move. Ask players whether they expected a sidestep to dodge a sword. If most do, test movement before targeting as a separate rules version. |
-| 3 | **Which square did we win?** Furthest ever reached, last surviving position, or the king's position? | Start with the deepest surviving winner at battle close. Keep a one-square minimum. Compare with a high-water mark using a wolf that sprints ahead and dies. A disposable scout should not decide every campaign. |
-| 4 | **How long is a satisfying war?** Python checks strictly beyond ±16. The later idea suggests 100 or 256. | Try ±6 in practice, then ±16 on a larger field. With a mean advance of 3 even 100 takes 34 straight wins. Measure battle length and reversals before choosing a long campaign target. |
-| 5 | **What travels with the line?** Old code shifts survivors and corpses. Reserves return healthy. | Start with fresh formations each battle. Then compare against sliding survivors with persistent wounds and one free reserve deployment. Watch whether the first win predicts the whole war. |
-| 6 | **How much can I read in five seconds?** Both demos use a 16 × 16 board and 50 starting gold. | Start with 10 × 7 and four followers per king. Compare 12 × 8 and 16 × 16 on a phone and desktop. Test 5, 8 and untimed seconds. Track missed orders separately from deliberate holds. |
+| King | 80 / 80 / 80 / 80 | Deals 17 / 17 / 1 / 1 |
+| Knight | 170 / 130 / 100 / 60 | Deals 25 / 10 / 1 / 1 |
+| Archer | 100 / 80 / 80 / 100 | Deals 10 / 2 / 1 / 1 |
+| Healer | 80 / 50 / 90 / 100 | Restores up to 16 / 15 / 10 / 5 |
+| Sorcerer | 50 / 70 / 130 / 130 | Grants one immediate activation |
 
-**Recommended first decision** — Test withdrawal before balancing damage. A king who can always escape may make regicide irrelevant. A king who never can may erase the territorial game. This choice changes the value of every piece.
+L is laceration or piercing, C is contusion or impact, F is fire and E is electricity. A piece is wounded if any current value is below its own current maximum. Check all four channels, including an isolated cut. The old Python early return is corrected.
 
-### A scoring example you can challenge
+**Healing fatigue.** For each wounded channel, lower its maximum by one, then add the healing amount capped at that new maximum. A full channel stays untouched. A cut at 79/80 becomes 79/79. A deeper cut at 60/80 becomes 76/79. Further healing can restore less over time. This applies separately to every healing action, including extra actions. A healer acting early can save a king. A later healer cannot revive one.
 
-On a ten-file field, Gold begins on A–E and Red on F–J. A Gold knight reaches I but dies. When Red retreats, Gold's leading survivor is on H. Count F, G, H for **+3**, not the dead knight's +4. A prior line of −2 becomes +1. A Red win ending on C would subtract 3. Never award distance to both sides in one battle.
+**Between rounds.** On-board survivors retain all eight values. When a withdrawn or displaced reserve returns, reset current and maximum values to the original profile. A fresh recruit starts at full values.
 
-## A proposed rules contract
+### 4. Piece rules for implementation
 
-Use this as a testable starting point. Record accepted changes with a rules version, an example and a test.
+- **Navigation.** Use squared Euclidean distance to find the nearest target, breaking ties by its stable roster slot. Check range by the larger axis difference. Walk one step in the sign of each coordinate difference. If blocked, try clockwise one eighth-turn, counterclockwise one, then two in each direction. Backing away tries the full compass. Hold if no candidate works. Preserve this local behaviour even when a longer route exists.
+- **Knight.** Close on the nearest enemy or strike at contact. If the last friendly knight is below any threshold in 55 / 55 / 35 / 35, head home instead.
+- **Archer.** Retreat under the same thresholds regardless of other archers. Otherwise back off at contact, shoot through range three, or approach. Allies do not obstruct arrows in this build.
+- **Healer.** Seek the nearest wounded non-healer ally, including the king. Heal at contact. Otherwise follow the nearest combatant or king. Test stacking later. The current formation limit is one healer.
+- **Sorcerer.** Seek the nearest friendly piece other than a king or Sorcerer. Cast within two, approach from farther away, or retreat without an eligible ally.
+- **Ordinary retreat.** Move toward the home edge, then exit to reserve on the next retreat action from that edge. Reconsider eligibility at each activation. A follower leaving has no immediate effect on the front.
 
-1. **Deploy.** Validate one king, a legal force, unique cells and home territory. In multiplayer, try sealed deployment for 30 seconds, then reveal both armies. A valid default formation avoids an accidental forfeit. Compare with visible placement and alternate picks.
-2. **Plan.** Present the same snapshot to both clients. Keep each player's last legal order received before the server deadline. Missing input holds. Check the seat, battle, turn and order revision. Reject stale or impossible commands without erasing a valid choice.
-3. **Choose.** Every actor alive at the start chooses once. Use eight-direction step distance, then geometric proximity and a declared tie-break. No array order, wall clock, network arrival order or random choice in the simulation.
-4. **Resolve.** Sum attacks and healing on starting targets. A healer can save a wounded unit in the same exchange. A unit killed now still delivers its chosen blow. Remove casualties together. One fallen king ends the war, two mean a draw. Skip all later scoring on regicide.
-5. **Move.** A step needs an initially empty, in-bounds destination. No following into vacated squares or swapping. A contested destination stops all surviving claimants. Crossing diagonals can pass. A strike never also moves the attacker. Check retreats after damage.
-6. **Score.** With both kings alive, resolve withdrawal, simultaneous rout or stalemate, then update the signed front once. Crossing or reaching the target ends the war. Otherwise show the reason, preview new ground and redeploy.
-7. **Explain.** Show who struck, who healed, why a piece stayed, and what changed the front. Keep the final board inspectable. Animation can shorten or skip without changing the result.
+### 5. The moving front and the sea
 
-### Piece behaviour and unresolved exceptions
+- The retreating king enters reserve and its opponent wins the battle. Count the furthest currently surviving **winner**, including the king and support pieces. A dead scout's earlier high point and the losing army's positions do not count.
+- The centre lies between E and F. Gold reaching H gains three files. Red reaching C gains three in the opposite direction. Award at least one even when all winners are behind the line. Translate all remaining pieces by the opposite distance. The leading winner normally lands on E for Gold or F for Red.
+- **Example.** Red withdraws. Gold leads on H and the front was −2. The front becomes +1 and everyone shifts three files left. A Gold archer on B joins the reserve. A Red knight on C dies. A survivor on D moves to A with its wounds unchanged.
+- Clamp the signed front to **±24** for this test. If the last advance would overshoot the coast, slide only by the land remaining. Reaching the coast grants the defender a last stand. A king choosing to step off its home edge while already backed against the sea loses the war immediately. There is no reserve, shift or next battle for that exit.
+- After a normal withdrawal, survivors keep their shifted squares, even behind enemy lines. Returning reserves keep their identities and roles. They receive suggested free home squares and can be repositioned. Dead followers have no reserve entry. Vacancies receive new recruits under the provisional practice economy. This keeps both armies playable while we decide the cost of losses.
 
-| Role | First readable rule | Decision to test |
+## Playback and server design
+
+The Node engine builds an ordered event list and a final snapshot. An event identifies the actor and its position **at that instant**, plus any destination, target, death, exit or field shift. Later activations cannot change an earlier event. The browser starts from the last visible board and animates each event once. Replaying a turn never submits another order.
+
+- **Orders.** Keep the options around the king. Mark the king’s own square for Hold. On the home file, show a withdrawal arrow just off the board in the same row. At the coast, turn it red and warn that retreat ends the war.
+- **Pacing.** Allow 400 ms per activation, including holds. Show the current actor, play a short sound alongside the motion or effect, then show the changed board. A shift gets 500 ms. The suggested first turn has eleven activations, about 4.4 seconds. Untimed replay uses 800 ms per activation. Skip stops sound and animation and lands on the same server snapshot.
+- **Clock.** Local practice waits for playback acknowledgement before opening the next five seconds. A sleeping tab can miss one order. For multiplayer, set a server-owned playback interval from the public event list and broadcast the next deadline. A stalled client must not hold the room open indefinitely.
+- **Information.** Normal snapshots and events omit health and stats. The browser receives public coordinates and legal king controls. Only the local developer session includes current and maximum values. Keep developer access separate from any future competitive service.
+- **Recovery.** Keep 100 undo points per local battle. Rewind restores initiative, front, units, damage and reserves together and turns off the timer. A new battle clears the history. For online matches, store versioned formations and accepted orders. Rebuild with the same rules version and reconnect with a public snapshot.
+
+## Decisions still open
+
+| Priority | Question | Next experiment |
 |---|---|---|
-| King | Hold, step, or strike an adjacent enemy without advancing. Low health. | Is withdrawal a separate action, automatic, or triggered by stepping off? Should a king count toward distance? |
-| Knight | Strike a touching enemy, otherwise close on the nearest. | Bring back courage while another knight survives? Test two wounded knights against one. |
-| Archer | Back away at contact, shoot at distance 2–3, otherwise close. | Can arrows cross allies or terrain? If cornered, hold or use a weak dagger? |
-| Healer | Seek the closest injured non-healer, heal at contact, otherwise escort a fighter. | Permit healing the king? Can stacked healers stall indefinitely? Compare single HP with the original four wound tracks before adding armour. |
-| Mercenary and elf | Reuse melee and bow targeting with different morale. | Does paying less compensate for retreating earlier? Give each an unmistakable retreat tell. |
-| Wolf and samurai | Test speed and area damage separately. | Can two steps form one sprint with no attack? Does a sweep consume the whole turn? |
-| Zombie and necromancer | Test conversion first, then contested corpses and raised skeletons. | Resolve only after checking kings. Reserve each corpse once, define credit on joint kills, and delay new actors until next turn. |
-| Sorcerer and later magic | Prototype an ally boost after the basic roster is legible. | Compare a bounded next-turn bonus with the old immediate extra turn. No recursive casts or second king order. |
-
-**Still open** — fixed slots versus gold and duplicate limits, post-battle income, reserve capacity, neutral blockers, pathfinding around a crowd, side symmetry in ties, previewing enemy intent, repeated positions, mutual retreats, disconnect grace, surrender, and whether the war can span sessions. Keep the legacy wishlist in the archive until a specific playtest needs it.
+| 1 | Can players follow the second half of an action sequence? | Watch five people play the first two turns at 400 ms. Ask which piece moved twice, what changed and whether replay helped. Compare with sound muted and with the previous 200 ms pace. |
+| 2 | How much control should players have over activation order? | Compare fixed roster slots with deployment order. Keep alternating sides and the two kings first. Measure side advantage by swapping openings. |
+| 3 | What makes a reserve valuable? | Compare free replacement with a finite purse and a reinforcement allowance. Track deliberate retreats, retained wounds, lost pieces and comeback rates. |
+| 4 | Can healing or fleeing still stall a battle? | Run repeated encounters with multiple healers and spellcasters. Log loops in development. There is no arbitrary turn-24 draw in the current build. Decide on a truce or repetition rule if needed. |
+| 5 | Is the continent the right size? | Measure turns and battles to reach the coast. Compare 24 and 32 with the same armies. Count regicides, successful escapes and coastal reversals separately. |
+| 6 | How much can be discovered in one session? | Start without explanations. Ask players to describe one pattern they noticed and try to exploit it in a rematch. Test keyboard, touch, sound off and reduced motion. |
 
 ## Roadmap
 
-| Stage | Build in order | Evidence to advance |
+| Stage | Work | Evidence to advance |
 |---|---|---|
-| 0 · Recovery and practice | Read both games. Build a deterministic TypeScript resolver, a local Node host and a browser board with deployment, an opponent and rewind. | From a clean checkout, build and test. Play a move, rewind and branch. Demonstrate regicide and territorial progress independently. |
-| 1 · Prove the hook | Build three short positions below. Compare withdrawal rules, targeting order and clock length one at a time. Add reason labels to confusing outcomes. | At least four of five first-time testers predict a knight, archer and healer action after one teaching battle. Record where they hesitate and whether they ask for another game. |
-| 2 · Two human players | Add guest invite rooms, private formation drafts, server deadlines, order acknowledgements, reconnection and a versioned event log. | Two separate browsers survive late, duplicate and reordered messages, tab sleep and reconnect. Neither sees the other's uncommitted order. Replaying a match reproduces the final board. |
-| 3 · The moving war | Show the physical slide and reserve tray. Compare fresh deployments with persistent survivors, then tune spending, morale, line distance and anti-stall rules. | Both victory paths occur in human matches. Test a comeback, simultaneous escape, exact threshold and a winning side pushed back across zero. Agree on a session-length target. |
-| 4 · One polished battle | Produce one finished arena, four readable roles, two sides, animation, sound, onboarding and a rematch screen. Test on touch, mouse and keyboard. | At normal zoom, a newcomer can identify both kings, danger, time remaining and the decisive action without relying on colour or audio. Profile on the slowest supported device. |
-| 5 · Expand deliberately | Add one distinctive role at a time, match history, training challenges and stronger bots. Decide if factions need unique rules. | New units create a counterplay choice. Automated mirrored matches and human replays show no dominant opening or endless loop. |
-| 6 · Public test and release | Choose hosting regions, persistence and recovery, invite safety, moderation if chat exists, privacy and asset provenance. Add matchmaking only after measuring demand. | Load-test concurrent rooms and restart recovery. Test rollback against saved replays. Verify accessibility, localisation, licensing, working-title clearance and browser support before release. |
-
-### Three positions for the next playtest
-
-1. **The borrowed square.** Put a wounded king beside a healer and an enemy knight. Compare holding, striking and stepping away. Ask which piece will act, then rewind. Did the player understand why the king lived?
-2. **The last bridge.** Put a king one move from home with a lone knight about to fall. Does choosing to escape feel clever? Replay with no automatic evacuation. Record whether a territorial loss ever feels preferable to staying.
-3. **One square from victory.** Start one short of conquest. Give the losing side a lethal strike on the opposing king in the same exchange that costs its final fighter. The kill must end the war. Ask both players to explain the outcome.
-
-## Engineering plan
-
-- **Shared TypeScript.** Keep rules independent of network, DOM, animation, clocks and persistence. Pass state and orders in, return the next state and reasons. Preserve a stable unit identity through movement. Unit tests cover mirrored coordinates, input permutations, simultaneous kills, healing, collisions, blocked movement and victory precedence.
-- **Node server.** Start with local HTTP practice. For live matches use one authoritative room per match over WebSockets. Use server time for acceptance, send remaining time and acknowledge the current revision privately. Store a rules version, starting formation and accepted orders. Derive outcomes on the server. Reconnect with the latest snapshot and subsequent events. Start in memory, then persist before inviting players who expect recovery.
-- **Web client.** Keep rendering replaceable. Start with HTML, CSS and SVG. Use the same rule functions for legal highlights and practice explanations. Separate draft orders from accepted orders. Support pointer, keyboard and touch. Compare Canvas or WebGL only when the art trial or performance calls for it.
-- **Quality and operations.** Test generated legal formations for overlaps, out-of-bounds movement, nontermination and side bias. Track timeouts, frame time, action readability and why battles ended. Save small reproducible cases with permission. Keep personal data out of gameplay logs. Simulate high latency, clock drift and disconnects before public play.
+| 0 · Local practice | Implement alternating turns, four health channels, extra activations, retreat, sliding terrain, reserves, clock, replay and rewind. | Current build. Exercise both directions of the front, death at zero HP, interrupted actions and restoration from reserve. |
+| 1 · Readability | Tune timing first, then initiative and army size. Preserve discovery. | Players can identify the decisive actions and intentionally change a later outcome without a rules overlay. |
+| 2 · Two human players | Add guest invite rooms over WebSockets, private deployment, shared deadlines, private acknowledgements, reconnection and a versioned event log. | Test latency, late and duplicate orders, sleeping tabs and disconnects in separate browsers. Confirm identical playback and no leaked orders or stats. |
+| 3 · Campaign economy | Tune reserves, reinforcement costs, morale and front distance. | Verify both routes to victory, a comeback from the coast and a line pushed back through zero. |
+| 4 · Polished battle | Finish one arena, five roles, two sides, effects, sound, onboarding and rematch. | Recognise both kings, sides and the decisive event at actual phone and desktop sizes. Profile the slowest supported device. |
+| 5 · Expand deliberately | Recover wolves, samurai, mercenaries and elves. Then test undead conversion, corpses and summons. | Decide when new actors join the queue. Test a wolf's second step, a sweep interrupted by regicide and two casters reaching the same body. |
+| 6 · Public test | Plan hosting, recovery, matchmaking, privacy, moderation, licensing and working-title clearance. | Load-test rooms, restart recovery and version rollback. Check accessibility, localisation and device support. |
 
 ## Art, motion and sound
 
@@ -107,22 +110,21 @@ Treat the current board as a disposable usability study. Keep a hint of a chessb
 
 | Direction to compare | Small experiment | Main risk |
 |---|---|---|
-| Illuminated war map | Painted top-down figures, inked terrain and heraldic banners. Use Inkscape for shapes and GIMP for paint. | Ornament can compete with movement and HP cues. |
+| Illuminated war map | Painted top-down figures, inked terrain and heraldic banners. Use Inkscape for shapes and GIMP for paint. | Ornament can compete with movement and the active piece. |
 | Sculpted tabletop | Orthographic Blender miniatures, painted bases, soft contact shadows. Try a pre-rendered sheet beside a real-time model. | Foreshortening, pieces hiding one another and mobile cost. |
 | Living storybook | Bold silhouettes with short hand-drawn poses and restrained magic. | Animation effort per new role and visual noise in crowds. |
 
-Make the **same** crowded frame in each direction with a king, knight, archer and healer on both sides. Compare at phone size, in greyscale, with reduced motion and under a five-second timer. Score role recognition, team recognition, mood, production time and frame cost. Pick one direction and write a one-page style guide. Only then invest in the logo, final models, factions or a trailer.
+Make the **same** crowded frame in each direction with a king, knight, archer, healer and sorcerer on both sides. Compare at phone size, in greyscale, with reduced motion and under a five-second timer. Score role recognition, team recognition, mood, production time and frame cost. Pick one direction and write a one-page style guide. Only then invest in the logo, final models, factions or a trailer.
 
-- **Motion** — Telegraph intent, resolve simultaneous actions in one readable beat, then let the board settle before the next decision. A threatened crown, collision and retreat need distinct shapes. Avoid camera movement during input.
-- **Audio** — Start with order acceptance, a subtle final-second cue, bow, blade, heal, retreat and a unique falling-crown sound. Limit overlapping hits and prioritise king danger. Try a quiet musical layer that changes with the front. Provide separate music and effects levels, mute, and visual equivalents.
-- **Access and onboarding** — Aim for one playable lesson before introducing the economy. Give the opponent a distinct outline, support larger text and high contrast, show a visible focus ring, and keep untimed practice available. Test with sound off and one hand.
+- **Motion** — Highlight the current actor, then the effect and target. Keep each action distinct at 400 ms. Avoid health-dependent stances, threat forecasts and damage numbers. Avoid camera movement during input.
+- **Audio** — The prototype synthesizes steps, hoofbeats, holds, bow and blade strikes, healing, casting, withdrawal and field movement. The speaker button mutes all effects. Test how well these cues help people follow a turn. Later, try order acceptance, a subtle final-second cue, a falling crown and quiet music that changes with the front. Provide separate music and effects levels and visual equivalents.
+- **Access and onboarding** — Teach the controls in one short playable scene. Leave unit rules for players to discover. Give the opponent a distinct outline, support larger text and high contrast, show a visible focus ring, and keep untimed practice available. Test with sound off and one hand.
+
 
 ## Decision log
 
-Keep the next review short. Change a proposal here only when the design or playtest warrants it.
-
-| Status | Decision | Reason or next evidence |
-|---|---|---|
-| Agreed direction | Crownfront is a working name. Browser play, Node server, single controlled king, simultaneous orders, two routes to victory. | From the linked title conversation and project brief. |
-| Trial | Small practice battlefield, simplified health, fresh armies, short front, provisional symbols. | Remove distractions while testing whether one king order matters. |
-| Next review | Choose how kings escape, what locks a hit, and what counts as ground. | Play the three positions above before expanding the roster. |
+| Date | Decision |
+|---|---|
+| 17 Dec 2026 | Crownfront remains the working name. Browser and Node, autonomous armies, one king order per side and a moving front. Initial local experiment used simultaneous outcomes. |
+| 18 Dec 2026 | Confirmed serial execution, alternating sides, extra actions, voluntary royal withdrawal, the coast, persistent survivors, four hidden wound tracks, declining healing limits and a lore-only Field Guide. |
+| Next review | Evaluate the feel of the new sequence, how roster order is chosen, and how the cost of losing a piece should differ from saving it. |

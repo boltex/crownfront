@@ -5,10 +5,13 @@ import { Practice } from "./practice.js";
 
 const files = new Map<string, [string, string]>([
   ["/", ["client/index.html", "text/html"]],
+  ["/?debug=1", ["client/index.html", "text/html"]],
   ["/style.css", ["client/style.css", "text/css"]],
   ["/icons.svg", ["client/icons.svg", "image/svg+xml"]],
   ["/client/main.js", ["dist/client/main.js", "text/javascript"]],
-  ["/shared/game.js", ["dist/shared/game.js", "text/javascript"]],
+  ["/client/audio.js", ["dist/client/audio.js", "text/javascript"]],
+  ["/client/playback.js", ["dist/client/playback.js", "text/javascript"]],
+  ["/shared/board.js", ["dist/shared/board.js", "text/javascript"]],
   ["/shared/protocol.js", ["dist/shared/protocol.js", "text/javascript"]],
 ]);
 
@@ -34,14 +37,14 @@ export function createApp() {
       if (req.method === "POST" && req.headers["content-type"] !== "application/json") {
         return reply(415, { error: "Expected JSON" });
       }
-      if (path === "/api/practice" && req.method === "POST") {
+      if ((path === "/api/practice" || path === "/api/practice?debug=1") && req.method === "POST") {
         const id = randomUUID();
         const now = performance.now();
         for (const [key, session] of sessions) {
           if (now - session.seen > 30 * 60_000) sessions.delete(key);
         }
         if (sessions.size >= 64) sessions.delete(sessions.keys().next().value!);
-        const game = new Practice();
+        const game = new Practice(path.endsWith("?debug=1"));
         sessions.set(id, { game, seen: now });
         return reply(201, game.view(id, now));
       }

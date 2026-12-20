@@ -1,0 +1,111 @@
+import { home, inside, square } from "../shared/board.js";
+import type { Event, Piece } from "../shared/board.js";
+import { ACTION_MS, SHIFT_MS } from "../shared/protocol.js";
+import type { VisibleUnit } from "../shared/protocol.js";
+
+export const title = (value: string) => value[0]!.toUpperCase() + value.slice(1);
+
+export function describe(event: Event) {
+  if (event.kind === "shift") {
+    const distance = Math.abs(event.gain);
+    let text = (event.gain > 0 ? "Gold" : "Red") + " took " + distance + (distance === 1 ? " square." : " squares.");
+    for (const u of event.banked) text += " " + title(u.role) + " " + square(u) + " joined the reserve.";
+    for (const u of event.lost) text += " " + title(u.role) + " " + square(u) + " was lost.";
+    return text;
+  }
+  const name = title(event.actor.side) + " " + event.actor.role + " " + square(event.actor);
+  switch (event.kind) {
+    case "move": return name + " → " + square(event.to);
+    case "hold": return name + " held.";
+    case "withdraw": return name + " left the field.";
+    case "cast": return name + " cast on " + square(event.target) + ".";
+    case "heal": return name + " healed " + square(event.target) + ".";
+    case "hit": return name + (event.lethal ? " slew " : " struck ") + event.target.role + " " + square(event.target) + ".";
+  }
+}
+
+// A replay only changes the visible position. No browser-side targeting or hit calculation.
+export function afterEvent(units: VisibleUnit[], event: Event): VisibleUnit[] {
+  if (event.kind === "shift") return units.map(u => ({ ...u, x: u.x - event.gain })).filter(inside);
+  if (event.kind === "withdraw") return units.filter(u => u.id !== event.actor.id);
+  if (event.kind === "move") return units.map(u => u.id === event.actor.id ? { ...u, ...event.to } : u);
+  if (event.kind === "hit" && event.lethal) return units.filter(u => u.id !== event.target.id);
+  return units;
+}
+
+const token = (piece: Piece) => document.getElementById("piece-" + piece.id)!;
+const translate = (x: number, y: number) => "translate(" + x * 100 + "%," + y * 100 + "%)";
+
+export function eventDuration(event: Event, replay: boolean) {
+  return event.kind === "shift" ? SHIFT_MS : ACTION_MS * (replay ? 2 : 1);
+}
+
+export async function animateEvent(event: Event, signal: AbortSignal, duration: number) {
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const animations: Animation[] = [];
+  const paths = document.getElementById("paths")!;
+  function animate(element: Element, frames: Keyframe[], span = duration, delay = 0) {
+    const animation = element.animate(frames, { duration: span, delay, easing: "ease-in-out", fill: "forwards" });
+    animations.push(animation);
+  }
+  if (event.kind === "shift") {
+    const layer = document.getElementById("pieces")!;
+    for (const p of layer.children) {
+      animate(p, reduced ? [{ opacity: 1 }, { opacity: .55 }] :
+        [{ transform: "none" }, { transform: translate(-event.gain, 0) }]);
+    }
+  } else {
+    const actor = token(event.actor);
+    actor.classList.add("acting");
+    const move = event.kind === "move" || event.kind === "withdraw";
+    if (move && !reduced) {
+      const dx = event.kind === "move" ? event.to.x - event.actor.x : home(event.actor.side) ? 1 : -1;
+      const dy = event.kind === "move" ? event.to.y - event.actor.y : 0;
+      animate(actor, [{ transform: "none" }, { transform: translate(dx / 2, dy / 2) + " scale(1.13)" },
+        { transform: translate(dx, dy) }]);
+    } else {
+      animate(actor, reduced ? [{ opacity: .8 }, { opacity: 1 }] :
+        [{ transform: "none" }, { transform: "scale(1.15)" }, { transform: "none" }]);
+    }
+    if ("target" in event) {
+      const target = token(event.target);
+      const color = { hit: "#ff6339", heal: "#56ffbc", cast: "#bda0ff" }[event.kind];
+      const dx = (event.target.x - event.actor.x) * 100;
+      const dy = (event.target.y - event.actor.y) * 100;
+      const x = event.actor.x * 100 + 50;
+      const y = event.actor.y * 100 + 50;
+      const length = Math.hypot(dx, dy);
+      const angle = Math.atan2(dy, dx) * 180 / Math.PI;
+      const icon = event.kind === "heal" ? "M-5 -20H5V-5H20V5H5V20H-5V5H-20V-5H-5Z"
+        : event.kind === "cast" ? "M0 -26L7 -7L26 0L7 7L0 26L-7 7L-26 0L-7 -7Z" : "M-24 12L18 -21L5 -4L24 -12L-18 21L-5 4Z";
+      paths.innerHTML = `<g transform="translate(${x} ${y}) rotate(${angle})">
+        <path d="M26 0H${length-22}" stroke="#312719" stroke-width="10" stroke-linecap="round"/>
+        <path d="M26 0H${length-22}" stroke="${color}" stroke-width="6" stroke-linecap="round"/>
+        <path d="M-16 -6L8 0L-16 6Z" fill="#fff9de"/></g>
+        <g transform="translate(${x + dx} ${y + dy})">
+          <path d="${icon}" fill="${color}" stroke="#34283b" stroke-width="2.5"/>
+        </g>`;
+      const spark = paths.querySelector("g path:last-child")!;
+      if (!reduced) animate(spark, [{ transform: "translateX(30px)" }, { transform: "translateX(" + (length-20) + "px)" }], duration * .6);
+      animate(target, [
+        { filter: "brightness(1)" },
+        { filter: "brightness(1.75) drop-shadow(0 0 8px " + color + ")" },
+        { filter: "brightness(1)", opacity: event.lethal ? 0 : 1 },
+      ], duration * .7, duration * .3);
+    }
+  }
+  // A browser can delay animation.finished until its next paint. Keep the
+  // action clock independent of that frame rate and cancel on Skip.
+  await new Promise<void>(resolve => {
+    function finish() {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", finish);
+      resolve();
+    }
+    const timer = setTimeout(finish, duration);
+    signal.addEventListener("abort", finish);
+  });
+  for (const animation of animations) animation.cancel();
+  paths.replaceChildren();
+  document.querySelector(".acting")?.classList.remove("acting");
+}

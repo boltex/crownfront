@@ -1,0 +1,127 @@
+import type { Event } from "../shared/board.js";
+
+export function cueFor(event: Event) {
+  if (event.kind === "move" && event.actor.role === "knight") return "hoof";
+  if (event.kind === "hit") return event.actor.role === "archer" ? "bow" : "blade";
+  return event.kind;
+}
+
+type Cue = ReturnType<typeof cueFor>;
+export const SAMPLE_RATE = 24000;
+
+// Synthesize short, mono effects locally. The impact follows the animated spark
+// even in slow replay, while the instruments keep their normal pitch and decay.
+export function synthesize(cue: Cue, durationMs: number) {
+  const samples = new Float32Array(Math.round(SAMPLE_RATE * durationMs / 1000));
+  const impact = durationMs * .0006;
+  let seed = 41;
+  function layer(start: number, length: number, volume: number, from: number, to = from) {
+    let phase = 0;
+    let noise = 0;
+    const offset = Math.round(start * SAMPLE_RATE);
+    const count = Math.round(length * SAMPLE_RATE);
+    for (let i = 0; i < count; i++) {
+      const t = i / count;
+      const envelope = Math.min(1, i / 72) * (1 - t) ** 3;
+      if (from === 0) {
+        seed = seed * 16807 % 2147483647;
+        noise = noise * .65 + .35 * (2 * seed / 2147483647 - 1);
+      } else {
+        phase += 2 * Math.PI * (from + (to - from) * t) / SAMPLE_RATE;
+      }
+      samples[offset + i]! += volume * envelope * (from === 0 ? noise : Math.sin(phase));
+    }
+  }
+  function tap(start: number, pitch: number, level: number) {
+    layer(start, .105, level, pitch, pitch * .38);
+    layer(start, .054, level * .7, 0);
+    layer(start, .052, level * .3, pitch * 3);
+  }
+  switch (cue) {
+    case "hold":
+      layer(0, .18, .095, 392);
+      layer(0, .095, .038, 784);
+      break;
+    case "move":
+      layer(0, .17, .095, 0);
+      tap(.115, 260, .18);
+      break;
+    case "hoof":
+      tap(0, 214, .19);
+      tap(.092, 165, .22);
+      break;
+    case "blade":
+      layer(0, .21, .23, 0);
+      tap(impact, 184, .2);
+      layer(impact, .15, .104, 1180, 1120);
+      layer(impact, .09, .044, 1820);
+      break;
+    case "bow":
+      layer(0, .15, .15, 680, 240);
+      layer(.03, .18, .13, 0);
+      tap(impact, 310, .22);
+      break;
+    case "heal":
+      layer(0, .22, .105, 523);
+      layer(.075, .24, .095, 659);
+      layer(.15, .23, .085, 784);
+      break;
+    case "cast":
+      layer(0, .34, .125, 262, 1047);
+      layer(.05, .33, .09, 392, 1568);
+      break;
+    case "withdraw":
+      layer(0, .23, .125, 392, 330);
+      layer(.14, .25, .13, 294, 196);
+      break;
+    case "shift":
+      layer(0, .49, .21, 0);
+      layer(.045, .44, .2, 134, 52);
+      break;
+  }
+  return samples;
+}
+
+export class BattleSounds {
+  private context?: AudioContext;
+  private current?: AudioBufferSourceNode;
+  private buffers = new Map<string, AudioBuffer>();
+  enabled = true;
+
+  // Called synchronously from a player gesture, before any server round trip.
+  unlock() {
+    if (!this.enabled) return;
+    try {
+      this.context ??= new AudioContext();
+      if (this.context.state !== "running") void this.context.resume().catch(() => {});
+    } catch {
+      // A browser without audio output can still run the entire battle.
+      this.enabled = false;
+    }
+  }
+
+  stop() {
+    this.current?.stop();
+    this.current = undefined;
+  }
+
+  play(event: Event, durationMs: number) {
+    const context = this.context;
+    if (!this.enabled || !context || context.state !== "running") return;
+    this.stop();
+    const cue = cueFor(event);
+    const key = cue + durationMs;
+    let buffer = this.buffers.get(key);
+    if (!buffer) {
+      const samples = synthesize(cue, durationMs);
+      buffer = context.createBuffer(1, samples.length, SAMPLE_RATE);
+      buffer.copyToChannel(samples, 0);
+      this.buffers.set(key, buffer);
+    }
+    const source = context.createBufferSource();
+    source.buffer = buffer;
+    source.connect(context.destination);
+    source.start();
+    this.current = source;
+  }
+}

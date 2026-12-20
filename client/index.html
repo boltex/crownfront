@@ -30,14 +30,17 @@
           <div id="ranks" aria-hidden="true"></div>
           <div id="files" aria-hidden="true"></div>
           <div id="board" role="group" aria-label="Board. Use the arrow keys to navigate and Enter to select."></div>
+          <button id="withdraw" hidden><svg aria-hidden="true"><use href="/icons.svg#withdraw"/></svg></button>
           <div id="pieces" aria-hidden="true"></div>
           <svg id="paths" viewBox="0 0 1000 700" aria-hidden="true"></svg>
         </div>
       </div>
       <div class="tools">
-        <label><input id="forecast" type="checkbox">Show army plans</label>
+        <button id="replay" disabled><svg aria-hidden="true"><use href="/icons.svg#replay"/></svg>Replay turn</button>
+        <button id="sound" aria-label="Sound effects" aria-pressed="true"></button>
         <button id="undo" disabled><svg aria-hidden="true"><use href="/icons.svg#rewind"/></svg>Rewind turn</button>
       </div>
+      <div id="reserve" hidden></div>
     </section>
     <aside>
       <div class="eyebrow"><span id="round">Battle 01</span><span id="turn"></span></div>
@@ -45,23 +48,17 @@
       <p id="hint"></p>
       <div id="details"></div>
       <div id="actions"></div>
+      <div id="debug" hidden></div>
       <div id="alert" role="alert"></div>
     </aside>
   </main>
   <dialog id="guide">
     <form method="dialog"><button aria-label="Close guide">×</button></form>
-    <div class="eyebrow">Crownfront · Practice</div>
+    <div class="eyebrow">Leaves from the royal archive</div>
     <h2>Field guide</h2>
-    <p>You lead Gold. Kill the Red king or push the front six squares right. A fallen king ends the war immediately. If both fall, the war is drawn.</p>
-    <h3>Before battle</h3>
-    <p>Tap a gold piece, then any square on the left half to move or swap it. You may change each follower’s role. Bring at most one healer.</p>
+    <p>There is a road between the two seas. Every spring the surveyors walk it again, carrying fresh stones to mark the border. Some years they find their grandfathers’ stones.</p>
     <div id="roles"></div>
-    <h3>Simultaneous orders</h3>
-    <p>Choose a marked square to step, strike or hold. In timed play, revise your order until the five seconds expire. No order means hold. Army plans show intended actions before collisions, excluding kings. Ivory arrows show movement, red shows attacks and green shows healing.</p>
-    <p>All hits and heals land together, even against a moving target. Only survivors move. Two claims on one square block each other. Rewind restores the last turn and pauses the clock for the rest of the battle.</p>
-    <h3>Giving ground</h3>
-    <p>Withdraw from column A or lose your last knight and archer to concede the battle. Your king and remaining support escape. The winner gains one square per file reached beyond the centre, at least one. Both sides deploy fresh armies next battle. A mutual rout earns no ground. Turn 24 without a result draws the war.</p>
-    <p>Use arrow keys to browse the board and Enter to select. Escape closes this guide. The clock keeps running.</p>
+    <p class="signature">From the journals of Orra, keeper of the west road</p>
   </dialog>
   <script type="module" src="/client/main.js"></script>
 </body>

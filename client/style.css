@@ -39,7 +39,7 @@ main {
   gap: clamp(24px, 3.5vw, 50px);
   align-items: center;
 }
-.field { min-width: 0 }
+.field { min-width: 0; container-type: inline-size }
 .score { margin: 0 0 16px; padding: 0 3px; text-shadow: 0 2px 6px #0006 }
 .team { gap: 9px; font: 24px/1 var(--serif); width: 115px }
 .team svg { width: 34px; height: 34px }
@@ -53,8 +53,8 @@ small { color: #d0d7ca; margin-top: 5px; font-size: 10px }
 .track { text-align: center; width: 42%; color: #ddd9bf }
 #meter { display: flex; gap: 4px; align-items: center; margin-top: 9px }
 #meter i { height: 5px; background: #061818ad; flex: 1; border-bottom: 1px solid #e2dcc033 }
-#meter .gain { background: var(--brass) }
-#meter .loss { background: var(--red) }
+#meter .gain { background: linear-gradient(to right, var(--brass) var(--gain), #061818ad var(--gain)) }
+#meter .loss { background: linear-gradient(to left, var(--red) var(--loss), #061818ad var(--loss)) }
 #meter b { width: 10px; height: 10px; border: 1px solid #e3ca8e; transform: rotate(45deg); margin: 0 3px; background: #9e8355 }
 .frame {
   position: relative; padding: 3%; border: 2px solid #b09666; border-radius: 6px;
@@ -88,7 +88,7 @@ small { color: #d0d7ca; margin-top: 5px; font-size: 10px }
 #pieces, #paths { pointer-events: none }
 .piece {
   display: grid; place-items: center; position: absolute; width: 10%; height: calc(100% / 7);
-  transition: left .32s ease, top .32s ease; filter: drop-shadow(0 3px 2px #27190366);
+  filter: drop-shadow(0 3px 2px #27190366);
 }
 .token {
   display: grid; place-items: center; width: 75%; aspect-ratio: 1; border-radius: 50%;
@@ -99,10 +99,41 @@ small { color: #d0d7ca; margin-top: 5px; font-size: 10px }
   border-radius: 25% 25% 46% 46%; box-shadow: inset 0 0 0 2px #e28364, inset 0 0 0 3px #681e1e, 0 2px #3d1414 }
 .token svg { width: 72%; height: 72% }
 .king .token { width: 82%; outline: 2px solid #fff0b2; outline-offset: 1px }
-.life { display: flex; gap: 2px; position: absolute; bottom: 1%; background: #22221a; padding: 2px; width: 66%; height: 11%; min-height: 5px; border-radius: 2px }
-.life i { background: #625849; flex: 1 }
-.life i.live { background: #ffebad }
+
+.hold, #withdraw {
+  background: #103e36; border: 1px solid #ffe3a0; color: #fff1c5;
+  box-shadow: 0 1px 3px #0e1718a1, 0 0 0 1px #16312b;
+}
+.hold {
+  position: absolute; bottom: 1%; padding: 2px 6px; border-radius: 12px;
+  font: bold clamp(9px, 1.42cqw, 12px)/1 "Segoe UI", sans-serif; letter-spacing: .05em; text-transform: uppercase;
+}
+#withdraw {
+  position: absolute; z-index: 2; right: calc(100% + 3px); transform: translateY(-50%);
+  width: clamp(36px, 5.6cqw, 46px); aspect-ratio: 1; padding: 0; border-radius: 50%;
+}
+#withdraw[hidden] { display: none }
+#withdraw svg { width: 67%; height: 67% }
+#withdraw.queued { outline: 3px solid #fff2aa; background: #287055 }
+#withdraw.danger { background: #8f2119; color: white }
+#withdraw:hover, .map:has(.selected:hover, .selected:focus-visible) .hold {
+  background: #ffe3a0; color: #14332c;
+}
+#withdraw.danger:hover { background: #b13524; color: white }
+@container (max-width: 500px) {
+  .hold {
+    right: 1%; bottom: 0; font-size: 0; border-radius: 50%;
+    width: 42%; aspect-ratio: 1; padding: 0;
+  }
+  .hold::before {
+    content: ""; position: absolute; inset: 0; margin: auto;
+    width: 18%; height: 55%; border-inline: 2px solid currentColor;
+  }
+}
+
 .tools { color: #e1e4d8; margin: 10px 2px 0; font-size: 14px }
+#sound { min-width: 42px }
+#sound[aria-pressed="false"] { color: var(--muted) }
 label { gap: 9px; cursor: pointer }
 input { accent-color: var(--brass); width: 17px; height: 17px; margin: 0 }
 aside, dialog {
@@ -115,7 +146,7 @@ h1, h2 { font: 32px/1.14 var(--serif); margin: 16px 0 10px }
 h3 { color: var(--brass); margin: 18px 0 10px }
 p { margin: 0 0 16px; color: #c4cec5 }
 #details, #actions { border-top: 1px solid var(--line); margin-top: 19px; padding-top: 16px }
-#details:empty { display: none }
+#details:empty, #actions:empty { display: none }
 .row { gap: 12px; margin-bottom: 8px }
 .row svg { width: 26px; height: 26px; color: var(--brass) }
 .row strong { flex: 1; font: 19px var(--serif) }
@@ -128,7 +159,7 @@ p { margin: 0 0 16px; color: #c4cec5 }
 }
 .primary:hover { color: #231706; filter: brightness(1.09) }
 .secondary { width: 100%; margin-top: 8px; border: 1px solid var(--line); border-radius: 4px }
-.choices { display: flex; gap: 6px; margin-top: 14px }
+.choices { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 14px }
 .choices button { flex: 1; border: 1px solid var(--line); font-size: 14px; border-radius: 3px }
 .choices .current { background: #dbaf6130; color: #f5ce83; border-color: #dfb166a3 }
 #alert { color: #ffc493; font-size: 14px }
@@ -173,8 +204,37 @@ dialog button { font-size: 32px; padding: 0; line-height: 1 }
   #files { bottom: -5.5% }
   .token, .token.red { border-width: 1px; box-shadow: inset 0 0 0 1px #ffc97f80 }
   .king .token { outline-width: 1px }
-  .life { padding: 1px; gap: 1px; min-height: 4px; bottom: -1% }
+
   .tools { font-size: 13px }
+  #sound span { display: none }
   aside { padding: 18px }
 }
-@media (prefers-reduced-motion: reduce) { .piece { transition: none } }
+/* Leave the off-board retreat target a full hit area even on narrow phones. */
+.frame { padding-left: max(3%, 41px - 3vw) }
+
+#pieces { overflow: hidden }
+.piece.acting { z-index: 2; filter: drop-shadow(0 0 7px #fffac5) }
+.acting .token { outline: 3px solid #fffac5; outline-offset: 1px }
+.badge {
+  position: absolute; bottom: 3%; right: 3%; padding: 1px 4px;
+  font: bold clamp(9px,1vw,13px) "Segoe UI", sans-serif;
+  background: #143131; border: 1px solid var(--brass); color: #faeac2; border-radius: 4px;
+}
+#reserve:not([hidden]) {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 12px;
+  padding: 8px 12px; border-top: 1px solid var(--line); font-size: 14px;
+}
+#reserve svg { width: 21px; height: 21px; vertical-align: middle; margin-right: 4px }
+#debug { margin-top: 16px; font: 12px/1.6 Consolas, monospace; white-space: pre; overflow: auto }
+#roles h3 { color: var(--brass); display: flex; gap: 6px; align-items: center }
+.signature { font: italic 16px/1.5 var(--serif); color: var(--brass); margin: 20px 0 0 }
+#details ol { margin-top: 8px }
+.playing #details ol { height: 119px }
+.playing #hint { min-height: 3em }
+.playing .cell { cursor: default }
+.playing .cell:hover { box-shadow: inset 0 0 9px #674d241b }
+#paths { z-index: 3 }
+@media (max-width: 540px) {
+  .track { font-size: 9px; letter-spacing: .07em }
+  #countdown { letter-spacing: .03em }
+}
