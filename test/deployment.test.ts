@@ -1,0 +1,94 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { placementAt, ReserveSelection } from "../client/commands.js";
+import { Practice } from "../server/practice.js";
+import { at } from "../shared/board.js";
+import type { Command } from "../shared/protocol.js";
+
+test("place a new pair right to left before returning to the leftmost reserve", () => {
+  const game = new Practice();
+  let view = game.view("", 0);
+  const selection = new ReserveSelection();
+  selection.update(view.battle.reserve);
+  function send(command: Command) {
+    const previous = view.battle.reserve;
+    assert.equal(game.apply({ ...command, version: view.version }, 0), 200);
+    view = game.view("", 0);
+    selection.update(view.battle.reserve, previous);
+  }
+  function click(x: number, y: number) {
+    const command = placementAt(view.battle, { x, y }, selection.id);
+    assert.ok(command);
+    send(command);
+  }
+
+  const king = view.battle.reserve[0]!.id;
+  assert.equal(selection.id, king);
+  send({ type: "buy", role: "knight" });
+  const knight = selection.id;
+  send({ type: "buy", role: "wolf" });
+  const [first, second] = view.battle.reserve.slice(-2).map(u => u.id);
+  assert.equal(selection.id, second);
+  send({ type: "timer", timed: true });
+  assert.equal(selection.id, second);
+  click(3, 3);
+  assert.equal(at(view.battle.units, { x: 3, y: 3 })?.id, second);
+  assert.equal(selection.id, first);
+  click(2, 3);
+  assert.equal(at(view.battle.units, { x: 2, y: 3 })?.id, first);
+  assert.equal(selection.id, king);
+
+  // Clicking the occupied square picks up that exact wolf, even with the king selected.
+  click(3, 3);
+  assert.equal(at(view.battle.units, { x: 3, y: 3 }), undefined);
+  assert.deepEqual(view.battle.reserve.map(u => u.id), [king, knight, second]);
+  assert.equal(selection.id, second);
+  click(4, 3);
+  assert.equal(selection.id, king);
+  click(0, 3);
+  assert.equal(selection.id, knight);
+  click(1, 3);
+  assert.equal(selection.id, "");
+  assert.equal(placementAt(view.battle, { x: 0, y: 0 }, selection.id), undefined);
+  click(0, 3);
+  assert.equal(selection.id, king);
+  assert.equal(view.battle.coins.gold, 8);
+});
+
+test("new purchases take priority over older pairs and manual selection overrides the sequence", () => {
+  const king = new Practice().view("", 0).battle.reserve[0]!;
+  const wolf = (id: string) => ({ ...king, id, role: "wolf" as const });
+  const older = [king, wolf("A"), wolf("B")];
+  const both = [...older, wolf("C"), wolf("D")];
+  const selection = new ReserveSelection();
+  selection.update(older);
+  assert.equal(selection.id, king.id);
+  selection.update(both, older);
+  assert.equal(selection.id, "D");
+  selection.update(both.slice(0, -1), both);
+  assert.equal(selection.id, "C");
+  selection.update(older, both.slice(0, -1));
+  assert.equal(selection.id, king.id);
+
+  selection.update(both, older);
+  selection.select("A");
+  selection.update(both, both);
+  assert.equal(selection.id, "A");
+  selection.update(both.filter(u => u.id !== "A"), both);
+  assert.equal(selection.id, king.id);
+});
+
+test("only friendly reserves and movable gold pieces participate in placement", () => {
+  const battle = new Practice().view("", 0).battle;
+  const king = battle.reserve[0]!;
+  const enemy = { ...king, id: "red", side: "red" as const };
+  const selection = new ReserveSelection();
+  selection.update([enemy, king]);
+  assert.equal(selection.id, king.id);
+  selection.update([enemy], [enemy, king]);
+  assert.equal(selection.id, "");
+  battle.units.push({ ...king, id: "fixed", source: "survivor", x: 1, y: 1 }, { ...enemy, x: 2, y: 2 });
+  for (const cell of [battle.pillars[0]!, { x: 1, y: 1 }, { x: 2, y: 2 }, { x: 5, y: 3 }]) {
+    assert.equal(placementAt(battle, cell, king.id), undefined);
+  }
+});

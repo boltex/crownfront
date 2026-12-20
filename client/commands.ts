@@ -1,4 +1,39 @@
+import { at, friendlyHalf, inside } from "../shared/board.js";
 import type { Cell, Order } from "../shared/board.js";
+import type { Command, View, VisibleUnit } from "../shared/protocol.js";
+
+export class ReserveSelection {
+  private queue: string[] = [];
+
+  get id() { return this.queue[0] ?? ""; }
+
+  select(id: string) {
+    if (id !== this.id) this.queue = [id];
+  }
+
+  update(reserve: VisibleUnit[], previous?: VisibleUnit[]) {
+    const gold = reserve.filter(u => u.side === "gold").map(u => u.id);
+    // A fresh deployment starts on the left. Only pieces arriving together
+    // during deployment (one purchase) get placed from right to left.
+    const arrivals = previous ? gold.filter(id => !previous.some(old => old.id === id)) : [];
+    if (arrivals.length) this.queue = arrivals.reverse();
+    else if (previous) this.queue = this.queue.filter(id => gold.includes(id));
+    if (!previous || !this.queue.length) this.queue = gold.slice(0, 1);
+  }
+}
+
+export function placementAt(battle: View["battle"], cell: Cell, selected: string):
+    Extract<Command, { type: "place" }> | undefined {
+  if (!inside(cell) || !friendlyHalf(cell, "gold") || at(battle.pillars, cell)) return;
+  const occupant = at(battle.units, cell);
+  if (occupant) {
+    if (occupant.side !== "gold" || occupant.source === "survivor") return;
+    return { type: "place", id: occupant.id, to: null };
+  }
+  if (battle.reserve.some(u => u.side === "gold" && u.id === selected)) {
+    return { type: "place", id: selected, to: cell };
+  }
+}
 
 const directions = new Map([
   ["ArrowLeft", 4], ["ArrowRight", 6], ["ArrowUp", 8], ["ArrowDown", 2],

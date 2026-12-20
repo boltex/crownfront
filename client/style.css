@@ -124,6 +124,9 @@ small { color: #d0d7ca; margin-top: 5px; font-size: 10px }
   border: 1px solid #294d3445; background: #cff48915;
 }
 .cell.available:hover::after { border-color: #fcf8cd; background: #fff69d42 }
+.deploying .cell { cursor: default }
+.deploying .cell.returnable { cursor: grab }
+.cell.available:has(.placement-cursor) { cursor: none }
 :where(#board:not(.keyboard-order)) .cell:hover, .cell.selected { box-shadow: inset 0 0 0 3px #fff1af, inset 0 0 30px #f6cd6aab }
 /* Keep focused squares under the pieces. Only the move dot sits above the bones. */
 .cell:focus-visible { outline-offset: -4px; z-index: auto }
@@ -137,7 +140,7 @@ small { color: #d0d7ca; margin-top: 5px; font-size: 10px }
 }
 .piece { z-index: 1; filter: drop-shadow(0 3px 2px #27190366) }
 .pillar svg { width: 88%; height: 88%; filter: drop-shadow(1px 3px 1px #30272170) }
-.cell.blocked { cursor: not-allowed }
+.cell.blocked, .deploying .cell.enemyHalf { cursor: not-allowed }
 .fallen { color: #493a27 }
 .fallen svg { width: 85%; height: 85%; opacity: .45 }
 .fallen b {
@@ -153,6 +156,12 @@ small { color: #d0d7ca; margin-top: 5px; font-size: 10px }
 .token.red { background: linear-gradient(145deg,#b44039,#641e24); color: #ffe6c3; border-color: #4c161b;
   border-radius: 25% 25% 46% 46%; box-shadow: inset 0 0 0 2px #e28364, inset 0 0 0 3px #681e1e, 0 2px #3d1414 }
 .token svg { width: 72%; height: 72% }
+.placement-cursor {
+  display: none; position: absolute; z-index: 2; pointer-events: none;
+  transform: translate(-50%, -50%); width: min(67%, 44px); opacity: .85;
+  outline: 2px dashed #fff7cd; outline-offset: 2px; filter: drop-shadow(0 4px 3px #29140680);
+}
+.cell.available:is(:hover, :focus-visible) .placement-cursor { display: grid }
 .king .token { width: 82%; outline: 2px solid #fff0b2; outline-offset: 1px }
 
 .hold, #withdraw {
@@ -232,7 +241,6 @@ p { margin: 0 0 16px; color: #c4cec5 }
 #offers button:last-child:nth-child(odd) { grid-column: 1 / -1 }
 #offers button > svg { color: var(--brass); flex-shrink: 0; width: 21px; height: 21px }
 #offers button:enabled:hover, button.reserve-unit:hover { background: #dbae5520; border-color: #dbba78aa }
-.deploying #actions .secondary { margin: 0 0 14px }
 .muster-note { margin: 10px 0 0; font-size: 13px; text-align: center; color: var(--muted) }
 #alert { color: #ffc493; font-size: 14px }
 #alert:not(:empty) { margin-top: 12px }
@@ -304,22 +312,17 @@ dialog button { font-size: 32px; padding: 0; line-height: 1 }
   border: 1px solid var(--line); border-radius: 5px; font-size: 13px;
 }
 .deploying #reserve { min-height: 60px }
-#reserve .eyebrow { margin: 0 6px; letter-spacing: .1em }
 #reserve em { color: var(--muted) }
-.reserve-unit { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px }
-.reserve-unit svg { width: 22px; height: 22px }
+.reserve-unit { display: grid; place-items: center; width: 36px; height: 36px; padding: 0 }
+button.reserve-unit { width: 44px; height: 44px }
+.reserve-unit svg { width: 26px; height: 26px }
 button.reserve-unit[aria-pressed="true"] {
-  color: #fff1c5; border-color: #ffe491; background: #cd943b45; box-shadow: inset 0 0 0 2px #e0b76c3b;
-}
-@container (max-width: 640px) {
-  #reserve:has(.reserve-unit:nth-of-type(4)) .reserve-unit span { display: none }
+  color: #402607; border-color: #fff0b4; background: linear-gradient(#ffeba2,#d69b3b);
+  box-shadow: inset 0 0 0 2px #a46b26, 0 0 8px #e0b76c45;
 }
 @container (max-width: 520px) {
-  .reserve-unit { padding: 3px 5px; gap: 2px }
-  .reserve-unit span { display: none }
-  button.reserve-unit { min-width: 39px }
+  button.reserve-unit { width: 40px }
   #reserve:not([hidden]) { gap: 4px; padding-inline: 5px }
-  #reserve .eyebrow { margin: 0 3px; font-size: 10px }
 }
 #debug { margin-top: 16px; font: 12px/1.6 Consolas, monospace; white-space: pre; overflow: auto }
 #roles h3 { color: var(--brass); display: flex; gap: 6px; align-items: center }
@@ -342,5 +345,5 @@ button.reserve-unit[aria-pressed="true"] {
   .deploying #actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 9px; padding-top: 9px }
   .deploying #actions label { font-size: 13px; gap: 5px; margin: 0 }
   .deploying #actions .primary { flex: 1; white-space: nowrap; padding: 11px 8px; font-size: 14px }
-  .deploying #actions .secondary, .muster-note { width: 100%; margin: 0 }
+  .muster-note { width: 100%; margin: 0 }
 }

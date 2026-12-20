@@ -1,9 +1,9 @@
-import { at, atSea, COAST, fallenAfter, FOLLOWER_COST, friendlyHalf, HEIGHT, inside, king, legal,
+import { at, atSea, COAST, fallenAfter, FOLLOWER_COST, HEIGHT, inside, king, legal,
   pillarsAfter, recruitCount, RECRUITS, ROLES, same, square, WIDTH } from "../shared/board.js";
 import type { Cell, Order, Role } from "../shared/board.js";
 import type { Command, View, VisibleUnit } from "../shared/protocol.js";
 import { DEPLOY_MS, WINDOW_MS } from "../shared/protocol.js";
-import { KingKeys } from "./commands.js";
+import { KingKeys, placementAt, ReserveSelection } from "./commands.js";
 import { afterEvent, animateEvent, describe, eventDuration, title } from "./playback.js";
 import { BattleSounds } from "./audio.js";
 
@@ -40,7 +40,7 @@ let fallen: Cell[] = [];
 let pillars: Cell[] = [];
 let replayStart: View["battle"] | null = null;
 let playing = false;
-let focusId = "";
+const selection = new ReserveSelection();
 let placementDeadline: number | null = null;
 let busy = false;
 let deadline: number | null = null;
@@ -87,6 +87,16 @@ function scenery() {
 // Only deployment uses a movable keyboard focus on the grid.
 let cursorIndex = WIDTH * 3 + 1;
 let navigating = false;
+// Use the same SVG as the actual token. The cursor never intercepts a click.
+const placementCursor = document.createElement("span");
+placementCursor.className = "token gold placement-cursor";
+placementCursor.setAttribute("aria-hidden", "true");
+function pointAt(cell: HTMLButtonElement, x = "50%", y = "50%") {
+  if (placementCursor.parentElement !== cell) cell.append(placementCursor);
+  placementCursor.style.left = x;
+  placementCursor.style.top = y;
+}
+
 const cells = Array.from({ length: WIDTH * HEIGHT }, (_, i) => {
   const cell = { x: i % WIDTH, y: Math.floor(i / WIDTH) };
   const button = document.createElement("button");
@@ -97,6 +107,7 @@ const cells = Array.from({ length: WIDTH * HEIGHT }, (_, i) => {
     cells[cursorIndex]!.button.tabIndex = -1;
     cursorIndex = i;
     button.tabIndex = 0;
+    if (button.matches(":focus-visible")) pointAt(button);
   };
   button.onkeydown = e => {
     if (!navigating) {
@@ -144,21 +155,22 @@ document.addEventListener("keydown", e => {
 }, true);
 document.addEventListener("keyup", e => keys.keyUp(e.key));
 window.addEventListener("blur", () => keys.clear());
-board.onpointermove = board.onpointerdown = () => board.classList.remove("keyboard-order");
+board.onpointermove = board.onpointerdown = event => {
+  board.classList.remove("keyboard-order");
+  if (!navigating || event.pointerType === "touch") return;
+  if (event.target instanceof HTMLButtonElement) {
+    pointAt(event.target, event.offsetX + "px", event.offsetY + "px");
+  }
+};
+board.onpointerleave = () => placementCursor.remove();
 
 function choose(cell: Cell) {
   if (!view || (busy && deadline === null) || playing || view.battle.result || at(pillars, cell)) return;
-  const other = at(draft, cell);
   if (view.deploying) {
-    if (other?.side === "red") return;
-    const actor = draft.find(u => u.id === focusId);
-    if (focusId && friendlyHalf(cell, "gold") && actor?.source !== "survivor" &&
-        (!other || (actor && actor !== other && other.source !== "survivor"))) {
-      void send({ type: "place", id: focusId, to: cell });
-      return;
-    }
-    focusId = other?.id === focusId ? "" : other?.id ?? "";
-    render();
+    const command = placementAt(view.battle, cell, selection.id);
+    if (command) return void send(command);
+    const unit = at(draft, cell);
+    if (unit?.side === "gold" && unit.source === "survivor") describeUnit(unit);
   } else if (legal(draft, "gold", cell, pillars)) {
     void send({ type: "order", order: cell });
   }
@@ -170,11 +182,15 @@ function drawBoard() {
   cells[cursorIndex]!.button.tabIndex = navigating ? 0 : -1;
   if (navigating) board.classList.remove("keyboard-order");
   board.setAttribute("aria-label", playing || battle.result ? "Board" : deploying
-    ? "Board. Use the arrow keys to navigate and Enter to select."
+    ? "Board. Use arrows to navigate and Enter to place a piece or return it to reserve."
     : "Board. Arrows or the number pad command your king. Press 5 to hold.");
   const commander = !deploying && !playing && !battle.result ? king(draft, "gold") : undefined;
-  const selected = deploying ? focusId : commander?.id;
-  const placing = deploying && battle.reserve.some(u => u.id === focusId);
+  const ready = deploying ? battle.reserve.find(u => u.id === selection.id) : undefined;
+  if (ready && placementCursor.dataset.role !== ready.role) {
+    placementCursor.dataset.role = ready.role;
+    placementCursor.innerHTML = icon(ready.role);
+  }
+  if (!deploying) placementCursor.remove();
   withdraw.hidden = !commander || !legal(draft, "gold", "withdraw", pillars);
   if (commander && !withdraw.hidden) {
     const sea = atSea(battle.front, "gold");
@@ -217,18 +233,21 @@ function drawBoard() {
       }
       marker.querySelector("b")!.textContent = count > 1 ? String(count) : "";
     }
-    const active = !playing && !battle.result && u && selected === u.id;
+    const active = commander && u === commander;
     const pillar = at(pillars, cell);
+    const placement = deploying ? placementAt(battle, cell, selection.id) : undefined;
     const choice = !playing && !deploying && !battle.result && legal(draft, "gold", cell, pillars);
     button.className = ["cell", (cell.x + cell.y) % 2 ? "dark" : "",
       deploying && cell.x >= WIDTH / 2 ? "enemyHalf" : "",
-      pillar ? "blocked" : placing && !u && friendlyHalf(cell, "gold") ? "available" : "",
+      pillar ? "blocked" : placement?.to ? "available" : placement ? "returnable" : "",
       active ? "selected" : choice ? u ? "attack" : "choice" : "",
       !playing && queued && queued !== "withdraw" && same(queued, cell) ? "queued" : ""].join(" ");
     const info = pillar ? " · Pillar" : u ? " · " + u.side + " " + u.role + (deploying ? " · " + u.source : "") : "";
-    button.title = location + info + (count ? " · " + count + " fallen" : "") +
+    const label = location + info + (count ? " · " + count + " fallen" : "") +
+      (placement?.to === null ? " · Return to reserve" : "") +
       (choice ? active ? " · Hold" : u ? " · Strike" : " · Step" : "");
-    button.setAttribute("aria-label", button.title);
+    button.title = placement?.to ? "" : label;
+    button.setAttribute("aria-label", label);
   }
   for (const piece of el("pieces").querySelectorAll(".piece")) {
     if (!draft.some(u => "piece-" + u.id === piece.id)) piece.remove();
@@ -270,33 +289,28 @@ function drawReserve() {
   const tray = el("reserve");
   const { battle, deploying } = view;
   tray.hidden = !deploying && !battle.reserve.length;
-  tray.innerHTML = '<span class="eyebrow">Reserve</span>';
-  for (const side of ["gold", "red"] as const) {
-    if (deploying && side === "red") continue;
-    for (const role of ROLES) {
-      const group = battle.reserve.filter(u => u.side === side && u.role === role);
-      if (!group.length) continue;
-      const item = document.createElement(deploying ? "button" : "span");
-      item.className = "reserve-unit " + side;
-      const name = title(role);
-      item.innerHTML = icon(role) + '<span>' + name + '</span>' +
-        (group.length > 1 ? "<b>×" + group.length + "</b>" : "");
-      item.title = title(side) + " " + name + " · " + group.length + " in reserve";
-      item.setAttribute("aria-label", item.title);
-      if (deploying) {
-        const selected = group.some(u => u.id === focusId);
-        item.setAttribute("aria-pressed", String(selected));
-        item.onclick = event => {
-          if (busy) return;
-          focusId = selected ? "" : group[0]!.id;
-          render();
-          if (event.detail === 0) cells[cursorIndex]!.button.focus();
-        };
-      }
-      tray.append(item);
+  tray.replaceChildren();
+  for (const unit of battle.reserve) {
+    if (deploying && unit.side !== "gold") continue;
+    const item = document.createElement(deploying ? "button" : "span");
+    item.className = "reserve-unit " + unit.side;
+    item.innerHTML = icon(unit.role);
+    item.title = title(unit.side) + " " + title(unit.role);
+    item.setAttribute("aria-label", item.title + " · Reserve position " + (tray.childElementCount + 1));
+    if (deploying) {
+      item.setAttribute("aria-pressed", String(unit.id === selection.id));
+      item.onclick = event => {
+        if (busy) return;
+        selection.select(unit.id);
+        render();
+        if (event.detail === 0) cells[cursorIndex]!.button.focus();
+      };
+    } else {
+      item.setAttribute("role", "img");
     }
+    tray.append(item);
   }
-  if (tray.childElementCount === 1) tray.insertAdjacentHTML("beforeend", "<em>Empty</em>");
+  if (!tray.childElementCount) tray.innerHTML = "<em>Reserve empty</em>";
 }
 
 for (const role of RECRUITS) {
@@ -308,30 +322,23 @@ for (const role of RECRUITS) {
   offer.innerHTML = icon(role) + label;
   offer.onclick = async event => {
     await send({ type: "buy", role });
-    if (event.detail === 0 && view.deploying && focusId) cells[cursorIndex]!.button.focus();
+    if (event.detail === 0 && view.deploying && selection.id) cells[cursorIndex]!.button.focus();
   };
   el("offers").append(offer);
 }
 
 function deployment() {
   el("phase").textContent = "Deploy your army";
-  const { coins, reserve, round } = view.battle;
-  const placed = draft.find(u => u.id === focusId);
-  const ready = reserve.find(u => u.id === focusId);
+  const { coins, reserve } = view.battle;
+  const ready = reserve.find(u => u.id === selection.id);
   el("price").innerHTML = icon("coin") + FOLLOWER_COST + " per purchase";
   el("purse").innerHTML = icon("coin") + coins.gold + (coins.gold === 1 ? " coin" : " coins");
   for (const offer of el("offers").querySelectorAll("button")) offer.disabled = coins.gold < FOLLOWER_COST;
-  el("hint").textContent = placed?.source === "survivor"
-    ? "Survivors (◆) hold their ground and keep their wounds."
-    : placed ? "Select a free square to move, or another movable piece to swap."
-    : ready ? "Place your " + ready.role + " on a free square in A–E, or leave it in reserve."
-    : round > 1 ? "Survivors (◆) stay put. Select a reserve or buy a follower to place in A–E."
-    : "Buy a follower or select a reserve, then choose a free square in A–E.";
-  if (placed) describeUnit(placed);
-  if (placed && placed.source !== "survivor") {
-    actionButton("Return " + title(placed.role) + " to reserve", () =>
-      void send({ type: "place", id: placed.id, to: null }), false);
-  }
+  const instruction = ready ? "Place your " + ready.role + " in A–E or choose another reserve icon."
+    : coins.gold >= FOLLOWER_COST ? "Buy a follower or begin battle." : "Your reserve is empty.";
+  const fixed = draft.some(u => u.side === "gold" && u.source === "survivor");
+  el("hint").textContent = instruction + " Tap a placed piece to pick it up." +
+    (fixed ? " Survivors (◆) stay put." : "");
   const label = document.createElement("label");
   label.innerHTML = '<input type="checkbox" id="timed">Five-second turns';
   const timer = label.querySelector("input")!;
@@ -495,14 +502,8 @@ async function send(command: Command | "new" | "refresh") {
     deadline = view.remaining === null ? null : now + view.remaining;
     placementDeadline = view.placementRemaining === null ? null : now + view.placementRemaining;
     updateClock();
-    if (view.deploying && typeof command === "object" && command.type === "buy") {
-      focusId = view.battle.reserve.find(u => u.side === "gold" && u.role === command.role)?.id ?? "";
-    } else if (view.deploying && typeof command === "object" && command.type === "place") {
-      const placed = previous.battle.reserve.find(u => u.id === command.id);
-      focusId = view.battle.reserve.find(u => u.side === "gold" && u.role === placed?.role)?.id ?? "";
-    } else if (typeof command !== "object" || command.type !== "timer" || !view.deploying) {
-      focusId = "";
-    }
+    const sameDeployment = previous?.deploying && previous.id === view.id && view.deploying;
+    selection.update(view.deploying ? view.battle.reserve : [], sameDeployment ? previous.battle.reserve : undefined);
     if (previous?.id === view.id && previous.battle.round === view.battle.round &&
         previous.battle.turn + 1 === view.battle.turn) {
       replayStart = previous.battle;
