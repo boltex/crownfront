@@ -21,15 +21,22 @@ If you still have the earlier build open, reload once after restarting. Each loa
 2. **Command.** Choose **Begin battle**. Tap a marked square to step or an adjacent enemy to strike. Tap anywhere on your king’s square to **Hold**. On small boards a pause symbol marks that square. You can also navigate with arrow keys and select with Enter. Red is a practice opponent.
 3. **Watch and listen.** Both kings commit their orders together. Each piece then gets 0.4 seconds and a short sound cue. Use the speaker below the board to mute or restore effects. Gold opens the first turn. The lead alternates. The turn report shows what just happened. Discover the pieces through play. The **Field guide** contains stories from the kingdom.
 4. **Experiment.** In untimed play, **Replay turn** shows the same sequence at half speed. **Skip playback** goes straight to the outcome. **Rewind turn** takes you back one turn so you can try another choice, even after defeat. You can undo up to 100 turns within the current battle.
-5. **Try the clock.** Enable **Five-second turns** before deployment. The server keeps your latest valid order until the deadline. No order means hold. Playback happens between decision windows. The next five seconds start when playback finishes or you skip it. Rewind switches that battle to untimed play.
+5. **Try the clock.** Enable **Five-second turns** before deployment. Five lights along the top of the board count down toward Gold. The last light turns red. Your latest valid order stands when the lights go out. Without an order, your king holds. The next five seconds start when playback finishes or you skip it. Rewind switches that battle to untimed play.
+
+During those five seconds, press an arrow key to queue an order immediately. Press two arrows together for a diagonal, or use the number pad with Num Lock on or off. Each order starts from your king’s current square. You can change it until time runs out.
+
+| 7 ↖ | 8 ↑ | 9 ↗ |
+|:---:|:---:|:---:|
+| **4 ←** | **5 Hold** | **6 →** |
+| **1 ↙** | **2 ↓** | **3 ↘** |
 
 ## The war between the seas
 
-The death of a king ends the war immediately. A king left alone can still fight. To save yours, move back to column A. On a subsequent turn, click the **←** just outside the board beside your king to withdraw to reserve. With the keyboard, press Left from the king’s square, then Enter. A successful withdrawal ends the battle on the spot. Red retreats through column J.
+The death of a king ends the war immediately. A king left alone can still fight. To save yours, move back to column A. On a subsequent turn, click the **←** just outside the board beside your king to withdraw to reserve. In timed play, **Left** or **4** from column A queues withdrawal immediately. In untimed play, press Left from the king’s square, then Enter. A successful withdrawal ends the battle on the spot. Red retreats through column J.
 
 The victor gains ground based on its furthest surviving piece, with a minimum of one square. Watch the field slide. Pieces cut off beyond the edge go to the winner’s reserve or die if they belong to the defeated side. Survivors marked **◆** keep their ground and their wounds. Returning reserves marked **R** recover and can be placed again. For now, vacant slots get new recruits at no cost.
 
-The coast is 24 squares from the original front in either direction. You can still fight back when you reach it. The withdrawal arrow turns red at the coast. Retreating into the sea loses the war.
+The coast is 16 squares from the original front in either direction. You can still fight back when you reach it. The withdrawal arrow turns red at the coast. Retreating into the sea loses the war.
 
 **A quick first experiment** — Start untimed. Move B4 to A4 on turn one. Replay that turn, then withdraw. Look at the new line and the reserve. Before deploying again, rewind the withdrawal and try staying on the field.
 

@@ -1,6 +1,8 @@
 import { at, atSea, COAST, friendlyHalf, HEIGHT, king, legal, ROLES, same, square, WIDTH } from "../shared/board.js";
 import type { Cell, Order, Role } from "../shared/board.js";
 import type { Command, View, VisibleUnit } from "../shared/protocol.js";
+import { WINDOW_MS } from "../shared/protocol.js";
+import { kingOrder } from "./commands.js";
 import { afterEvent, animateEvent, describe, eventDuration, title } from "./playback.js";
 import { BattleSounds } from "./audio.js";
 
@@ -16,6 +18,9 @@ const el = (id: string) => document.getElementById(id)!;
 const icon = (name: string) => '<svg aria-hidden="true"><use href="/icons.svg#' + name + '"/></svg>';
 const pad = (n: number) => String(n).padStart(2, "0");
 const board = el("board");
+const clock = el("clock");
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+const held = new Set<string>();
 const guide = el("guide") as HTMLDialogElement;
 
 const button = (id: string) => el(id) as HTMLButtonElement;
@@ -29,6 +34,7 @@ let focusId = "";
 let timed = false;
 let busy = false;
 let deadline: number | null = null;
+let pendingOrder: Order | null = null;
 
 function soundControl() {
   const control = button("sound");
@@ -102,8 +108,28 @@ withdraw.onkeydown = e => {
 };
 withdraw.onclick = () => void send({ type: "order", order: "withdraw" });
 
+// Capture before the board's focus navigation. Timed orders need no click or Enter.
+document.addEventListener("keydown", e => {
+  if (deadline === null || playing || guide.open || e.defaultPrevented || e.isComposing ||
+      e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  if (e.target instanceof HTMLElement && (e.target.isContentEditable || e.target.matches("input, textarea, select"))) return;
+  // Space on a focused toolbar button should still activate that button.
+  if (e.key === " " && e.target instanceof HTMLButtonElement && !board.contains(e.target)) return;
+  const k = king(draft, "gold");
+  if (!k) return;
+  const order = kingOrder(k, e.key, e.code, held);
+  if (!order) return;
+  e.preventDefault();
+  e.stopPropagation();
+  if (e.repeat || performance.now() >= deadline) return;
+  if (e.key.startsWith("Arrow") && !e.code.startsWith("Numpad")) held.add(e.key);
+  if (legal(draft, "gold", order)) void send({ type: "order", order });
+}, true);
+document.addEventListener("keyup", e => held.delete(e.key));
+window.addEventListener("blur", () => held.clear());
+
 function choose(cell: Cell) {
-  if (!view || busy || playing || view.battle.result) return;
+  if (!view || (busy && deadline === null) || playing || view.battle.result) return;
   const actor = draft.find(u => u.id === focusId);
   const other = at(draft, cell);
   if (view.deploying) {
@@ -126,6 +152,9 @@ function choose(cell: Cell) {
 
 function drawBoard() {
   const { deploying, battle, queued } = view;
+  board.setAttribute("aria-label", playing || battle.result ? "Board" : deadline === null
+    ? "Board. Use the arrow keys to navigate and Enter to select."
+    : "Board. Arrows or the number pad queue an order immediately. Press 5 to hold.");
   const commander = !deploying && !playing && !battle.result ? king(draft, "gold") : undefined;
   const selected = deploying ? focusId : commander?.id;
   withdraw.hidden = !commander || !legal(draft, "gold", "withdraw");
@@ -219,9 +248,9 @@ function deployment() {
     el("details").innerHTML = "<p>Slay the Red king or drive him into the sea. The coast lies " + COAST + " squares from the starting line.</p>";
   }
   el("actions").innerHTML = '<label><input type="checkbox" id="timed">Five-second turns</label>';
-  const clock = el("timed") as HTMLInputElement;
-  clock.checked = timed;
-  clock.onchange = () => { timed = clock.checked; };
+  const timedOption = el("timed") as HTMLInputElement;
+  timedOption.checked = timed;
+  timedOption.onchange = () => { timed = timedOption.checked; };
   actionButton(icon("swords") + " Begin battle", () => {
     sounds.unlock();
     soundControl();
@@ -231,7 +260,7 @@ function deployment() {
 }
 
 function orderLabel(order: Order | null) {
-  if (order === "withdraw") return "Withdraw";
+  if (order === "withdraw") return atSea(view.battle.front, "gold") ? "Surrender" : "Withdraw";
   const k = king(draft, "gold")!;
   if (!order || same(k, order)) return "Hold";
   return (at(draft, order) ? "Strike " : "Step to ") + square(order);
@@ -251,7 +280,7 @@ function report(heading: string, lines: string[]) {
 }
 
 function battlePanel() {
-  const { battle, remaining, queued } = view;
+  const { battle, remaining } = view;
   const { result } = battle;
   const k = king(draft, "gold");
   if (result) {
@@ -268,10 +297,11 @@ function battlePanel() {
   } else if (k) {
     el("phase").textContent = "Command your king";
     const lead = title(battle.first) + " acts first. ";
-    el("hint").textContent = lead + "Tap a marked square to step or strike, or your king to hold." +
+    const controls = remaining === null ? "Tap a marked square to step or strike, or your king to hold."
+      : "Each light lasts one second. Use arrows, the number pad or a marked square. Press 5 or tap your king to hold.";
+    el("hint").textContent = lead + controls +
       (atSea(battle.front, "gold") ? " The sea is behind you. Retreating loses the war."
-        : !withdraw.hidden ? " Use the arrow to your king’s left to withdraw to reserve." : "");
-    if (remaining !== null) el("turn").innerHTML = '<span id="countdown" data-order="' + orderLabel(queued) + '"></span>';
+        : !withdraw.hidden ? " Use the left arrow to withdraw to reserve." : "");
   }
   if (battle.events.length) report("Turn " + pad(battle.turn - 1) + " report", battle.events.map(describe));
   else if (k) describeUnit(k);
@@ -284,7 +314,8 @@ function render() {
   el("meter").style.setProperty("--loss", Math.max(0, -front) / COAST * 100 + "%");
   el("meter").style.setProperty("--gain", Math.max(0, front) / COAST * 100 + "%");
   el("round").textContent = "Battle " + pad(round);
-  el("turn").textContent = view.deploying ? "Practice" : "Turn " + pad(result ? turn - 1 : turn);
+  const order = view.remaining === null ? "" : " · " + orderLabel(view.queued);
+  el("turn").textContent = view.deploying ? "Practice" : "Turn " + pad(result ? turn - 1 : turn) + order;
   button("undo").disabled = !view.canRewind;
   button("replay").disabled = !replayStart || view.remaining !== null;
   button("reset").disabled = false;
@@ -341,7 +372,15 @@ async function playback(start: VisibleUnit[], events: View["battle"]["events"], 
 }
 
 async function send(command: Command | "new" | "refresh") {
-  if (busy || playing) return;
+  if (playing) return;
+  const isOrder = typeof command === "object" && command.type === "order";
+  if (isOrder && deadline !== null && performance.now() >= deadline) return;
+  if (busy) {
+    // A second direction can arrive before the first order is acknowledged.
+    if (isOrder && deadline !== null) pendingOrder = command.order;
+    return;
+  }
+  const previous = view;
   busy = true;
   el("alert").textContent = "";
   try {
@@ -352,9 +391,9 @@ async function send(command: Command | "new" | "refresh") {
     });
     if (response.status === 404) throw new Error("This practice session expired. Start a new war.");
     if (!response.ok && response.status !== 409) throw new Error("Order declined. Try again.");
-    const previous = view;
     view = await response.json() as View;
     deadline = view.remaining === null ? null : performance.now() + view.remaining;
+    updateClock();
     focusId = "";
     if (previous?.id === view.id && previous.battle.round === view.battle.round &&
         previous.battle.turn + 1 === view.battle.turn) {
@@ -373,20 +412,40 @@ async function send(command: Command | "new" | "refresh") {
     if (response.status === 409) el("alert").textContent = "That turn has already closed.";
   } catch (error) {
     deadline = null;
+    updateClock();
     button("reset").disabled = false;
     el("alert").textContent = error instanceof TypeError ? "Can't reach the local server. Check the terminal and reload."
       : error instanceof Error ? error.message : "Please reload.";
   } finally {
     busy = false;
+    const next = pendingOrder;
+    pendingOrder = null;
+    if (isOrder && next && deadline !== null && view.battle.turn === previous.battle.turn) {
+      void send({ type: "order", order: next });
+    }
   }
 }
 
-setInterval(() => {
-  if (deadline === null) return;
+function updateClock() {
+  clock.hidden = deadline === null;
+  if (deadline === null) {
+    held.clear();
+    return;
+  }
   const left = Math.max(0, deadline - performance.now());
-  const display = el("countdown");
-  if (display) display.textContent = "T" + pad(view.battle.turn) + " · " + display.dataset.order + " · " + (left / 1000).toFixed(1) + " s";
+  const seconds = Math.ceil(left / 1000);
+  const shown = reducedMotion.matches ? seconds * 1000 : left;
+  clock.style.setProperty("--left", shown / WINDOW_MS * 100 + "%");
+  if (clock.dataset.seconds !== String(seconds)) {
+    clock.dataset.seconds = String(seconds);
+    clock.setAttribute("aria-valuenow", String(seconds));
+    clock.setAttribute("aria-valuetext", seconds + (seconds === 1 ? " second left" : " seconds left"));
+  }
   if (!left && !busy) void send("refresh");
+}
+
+setInterval(() => {
+  if (deadline !== null) updateClock();
 }, 50);
 
 el("ranks").innerHTML = Array.from({ length: HEIGHT }, (_, i) => "<span>" + (i + 1) + "</span>").join("");

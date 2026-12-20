@@ -1,7 +1,7 @@
 // Public board vocabulary. Combat rules and health stay on the server.
 export const WIDTH = 10;
 export const HEIGHT = 7;
-export const COAST = 24;
+export const COAST = 16;
 export const ROLES = ["king", "knight", "archer", "healer", "sorcerer"] as const;
 export type Role = typeof ROLES[number];
 export type Side = "gold" | "red";

@@ -66,6 +66,36 @@ small { color: #d0d7ca; margin-top: 5px; font-size: 10px }
   background: var(--brass); transform: rotate(45deg);
 }
 .frame::after { inset: auto 1.1% 1.6% auto }
+/* Five gold inlays in the upper rail, one for each second of a timed order. */
+#clock {
+  --light: #ffc44e; --shade: #b3651b;
+  position: absolute; top: calc(var(--rail) / 2); left: 4%; right: 4%; transform: translateY(-50%);
+  height: clamp(8px, 1.35cqw, 12px); pointer-events: none; border-radius: 6px;
+  background: #110f0b; box-shadow: 0 1px 0 #b39353, 0 -1px 1px #000;
+}
+#clock[data-seconds="2"] { --light: #ff9439; --shade: #bd410d }
+#clock[data-seconds="1"] { --light: #ff5e46; --shade: #c3190a }
+.frame:has(#clock[data-seconds="1"]:not([hidden])) {
+  border-color: #ff8e6d; outline: 2px solid #ff60428f;
+}
+.lights {
+  display: flex; height: 100%; gap: 3px; clip-path: inset(-6px calc(100% - var(--left)) -6px 0);
+  filter: drop-shadow(0 0 4px var(--light)); transition: clip-path 50ms linear;
+}
+.lights i {
+  flex: 1; clip-path: polygon(0 50%, 5px 0, calc(100% - 5px) 0, 100% 50%, calc(100% - 5px) 100%, 5px 100%);
+  background: linear-gradient(#fff5be, var(--light) 35%, var(--light) 55%, var(--shade));
+}
+#clock::after {
+  content: ""; position: absolute; left: var(--left); top: 50%; width: clamp(9px, 1.6cqw, 14px);
+  aspect-ratio: 1; transform: translate(-50%, -50%) rotate(45deg); transition: left 50ms linear;
+  background: #fff9d1; border: 1px solid var(--light);
+  box-shadow: 0 0 4px white, 0 0 10px 3px var(--light), inset 0 0 3px var(--shade);
+}
+@media (prefers-reduced-motion: reduce) {
+  .lights { transition: none }
+  #clock::after { display: none }
+}
 .map { position: relative; aspect-ratio: 10 / 7; box-shadow: 0 0 0 1px #a28951, 0 0 0 3px #151a15, 0 1px 9px #000 }
 #board, #pieces, #paths { position: absolute; inset: 0; width: 100%; height: 100% }
 #ranks, #files { display: flex; justify-content: space-around; position: absolute; align-items: center; font: clamp(9px,1vw,13px) var(--serif); color: #d8c89d }
@@ -164,7 +194,7 @@ p { margin: 0 0 16px; color: #c4cec5 }
 .choices .current { background: #dbaf6130; color: #f5ce83; border-color: #dfb166a3 }
 #alert { color: #ffc493; font-size: 14px }
 #alert:not(:empty) { margin-top: 12px }
-#countdown { color: var(--brass); letter-spacing: .07em; font-variant-numeric: tabular-nums }
+#turn { letter-spacing: .07em }
 ol { padding-left: 20px; max-height: 119px; overflow-y: auto; color: #d1d8cc; font-size: 14px; margin: 0; scrollbar-color: #a88e58 transparent }
 dialog { color: var(--paper); width: min(92vw, 550px); max-height: 86vh }
 dialog::backdrop { background: #030d10b8 }
@@ -210,7 +240,7 @@ dialog button { font-size: 32px; padding: 0; line-height: 1 }
   aside { padding: 18px }
 }
 /* Leave the off-board retreat target a full hit area even on narrow phones. */
-.frame { padding-left: max(3%, 41px - 3vw) }
+.frame { --rail: clamp(20px, 3.3cqw, 30px); padding-top: var(--rail); padding-left: max(3%, 41px - 3vw) }
 
 #pieces { overflow: hidden }
 .piece.acting { z-index: 2; filter: drop-shadow(0 0 7px #fffac5) }
@@ -236,5 +266,5 @@ dialog button { font-size: 32px; padding: 0; line-height: 1 }
 #paths { z-index: 3 }
 @media (max-width: 540px) {
   .track { font-size: 9px; letter-spacing: .07em }
-  #countdown { letter-spacing: .03em }
+  #turn { letter-spacing: .03em }
 }

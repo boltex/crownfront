@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Crownfront · Practice</title>
   <link rel="stylesheet" href="/style.css">
-  <link rel="icon" href="data:,">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 </head>
 <body>
   <svg id="scenery" aria-hidden="true" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMax slice"></svg>
@@ -26,10 +26,13 @@
         <div class="team red"><div>Red<small>Opponent</small></div><svg aria-hidden="true"><use href="/icons.svg#king"/></svg></div>
       </div>
       <div class="frame">
+        <div id="clock" hidden role="progressbar" aria-label="Time left to order your king" aria-valuemin="0" aria-valuemax="5">
+          <div class="lights"><i></i><i></i><i></i><i></i><i></i></div>
+        </div>
         <div class="map">
           <div id="ranks" aria-hidden="true"></div>
           <div id="files" aria-hidden="true"></div>
-          <div id="board" role="group" aria-label="Board. Use the arrow keys to navigate and Enter to select."></div>
+          <div id="board" role="group" aria-label="Board"></div>
           <button id="withdraw" hidden><svg aria-hidden="true"><use href="/icons.svg#withdraw"/></svg></button>
           <div id="pieces" aria-hidden="true"></div>
           <svg id="paths" viewBox="0 0 1000 700" aria-hidden="true"></svg>
@@ -43,7 +46,7 @@
       <div id="reserve" hidden></div>
     </section>
     <aside>
-      <div class="eyebrow"><span id="round">Battle 01</span><span id="turn"></span></div>
+      <div class="eyebrow"><span id="round">Battle 01</span><span id="turn" aria-live="polite" aria-atomic="true"></span></div>
       <h1 id="phase" aria-live="polite">Preparing…</h1>
       <p id="hint"></p>
       <div id="details"></div>

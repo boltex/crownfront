@@ -130,10 +130,20 @@ test("HTTP serves only published assets and rejects malformed, oversized and dup
   const address = server.address();
   assert.ok(address && typeof address === "object");
   const root = "http://127.0.0.1:" + address.port;
-  for (const path of ["/", "/client/main.js", "/icons.svg", "/style.css", "/shared/board.js", "/client/playback.js", "/client/audio.js", "/?debug=1"]) {
+  for (const path of ["/", "/client/main.js", "/icons.svg", "/style.css", "/shared/board.js",
+    "/client/playback.js", "/client/audio.js", "/client/commands.js", "/favicon.svg", "/?debug=1"]) {
     const res = await fetch(root + path);
     assert.equal(res.status, 200);
-    assert.ok((await res.text()).length > 100);
+    const contents = await res.text();
+    assert.ok(contents.length > 100);
+    if (path === "/favicon.svg") {
+      assert.match(res.headers.get("content-type")!, /^image\/svg\+xml/);
+      assert.match(contents, /<svg /);
+    }
+    if (path === "/" || path === "/?debug=1") {
+      assert.match(contents, /rel="icon"[^>]*href="\/favicon\.svg"/);
+      assert.match(res.headers.get("content-security-policy")!, /default-src 'self'/);
+    }
   }
   assert.equal((await fetch(root + "/server/main.ts")).status, 404);
   const post = (url: string, body: string) => fetch(url, {
