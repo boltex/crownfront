@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { afterEvent } from "../client/playback.js";
-import { COAST, fallenAfter, inside, king, legal, square, WIDTH } from "../shared/board.js";
+import { COAST, fallenAfter, inside, king, legal, pillarsAfter, square, WIDTH } from "../shared/board.js";
 import type { Role, Side } from "../shared/board.js";
 import { advance, buy, deployKing, initiative, nextBattle, opening, opponent, place, prepareOpponent,
   resolve, restore, wounded } from "../shared/game.js";
@@ -16,7 +16,7 @@ function unit(side: Side, role: Role, x: number, y: number, slot = role === "kin
 }
 
 function position(...units: Unit[]): Battle {
-  return { ...opening(), units, reserve: [] };
+  return { ...opening(), units, reserve: [], pillars: [] };
 }
 
 function formation() {
@@ -179,6 +179,34 @@ test("a blocked advance tries the clockwise sidestep first", () => {
   assert.equal(square(n.units.find(u => u.id === "gold1")!), "E5");
 });
 
+test("equal distances favour the earlier enemy slot even if the later slot was placed first", () => {
+  const attacker = unit("gold", "knight", 4, 3);
+  const earlier = unit("red", "knight", 5, 3, 1);
+  const later = unit("red", "knight", 4, 4, 2);
+  const b = flank(attacker, later, earlier);
+  const strike = resolve(b, hold(b)).events[2];
+  assert.ok(strike?.kind === "hit");
+  assert.equal(strike.target.id, earlier.id);
+});
+
+test("a wounded archer retreats while a wounded knight with another knight still fights", () => {
+  const knight = unit("gold", "knight", 3, 3);
+  const archer = unit("gold", "archer", 3, 4, 2);
+  knight.hp[2] = archer.hp[2] = 34;
+  const b = flank(knight, archer, unit("gold", "knight", 1, 1, 3), unit("red", "knight", 4, 3));
+  const n = resolve(b, hold(b));
+  assert.equal(n.events[2]?.kind, "hit");
+  assert.equal(square(n.units.find(u => u.id === archer.id)!), "C5");
+});
+
+test("a healer holds beside a healthy escort while a necromancer without a body sidesteps", () => {
+  for (const role of ["healer", "necromancer"] as const) {
+    const b = flank(unit("gold", role, 2, 3), unit("gold", "knight", 3, 3, 2));
+    const n = resolve(b, hold(b));
+    assert.equal(square(n.units.find(u => u.role === role)!), role === "healer" ? "C4" : "D5");
+  }
+});
+
 test("a wounded last knight can retreat into reserve without ending the battle", () => {
   const knight = unit("gold", "knight", 0, 3);
   knight.hp[1] = 54;
@@ -277,7 +305,7 @@ test("public events replay the final board exactly and never disclose hidden val
       const choices = [];
       for (let x = k.x - 1; x <= k.x + 1; x++) {
         for (let y = k.y - 1; y <= k.y + 1; y++) {
-          if (legal(b.units, "gold", { x, y })) choices.push({ x, y });
+          if (legal(b.units, "gold", { x, y }, b.pillars)) choices.push({ x, y });
         }
       }
       const gold = i % 3 === 0 && k.x === 0 ? "withdraw" : choices[(i + step) % choices.length]!;
@@ -467,6 +495,163 @@ test("raised skeletons follow the same survivor and reserve rules as other follo
   assert.ok(!place(next, "gold", banked.id, { x: 1, y: 3 })); // The caster survived on B4.
   assert.ok(place(next, "gold", banked.id, { x: 2, y: 3 }));
   assert.deepEqual(next.coins, b.coins);
+});
+
+test("mercenaries retreat even in company, but fight at exactly the courage threshold", () => {
+  const mercenary = unit("gold", "mercenary", 0, 3);
+  const b = flank(mercenary, unit("gold", "mercenary", 1, 6, 2), unit("red", "knight", 1, 3));
+  mercenary.hp[0] = 55;
+  const hit = resolve(b, hold(b));
+  assert.deepEqual(hit.units.find(u => u.role === "knight")!.hp, [150, 115, 99, 59]);
+  mercenary.hp[0]--;
+  assert.equal(resolve(b, hold(b)).reserve[0]?.id, mercenary.id);
+});
+
+test("only a lone elf retreats at low health, sharing the archer's contact and range rules", () => {
+  const elf = unit("gold", "elf", 2, 3);
+  elf.hp[1] = 54;
+  const b = flank(elf, unit("red", "knight", 5, 3));
+  assert.equal(resolve(b, hold(b)).units.find(u => u.id === elf.id)!.x, 1);
+  b.units.push(unit("gold", "elf", 0, 5, 2));
+  const hit = resolve(b, hold(b));
+  assert.deepEqual(hit.units.find(u => u.role === "knight")!.hp, [158, 128, 99, 59]);
+  b.units.find(u => u.role === "knight")!.x = 3;
+  assert.equal(resolve(b, hold(b)).units.find(u => u.id === elf.id)!.x, 1);
+});
+
+test("wolves run up to two steps, stop at contact and bite only when starting in reach", () => {
+  for (const distance of [1, 2, 3, 4]) {
+    const wolf = unit("gold", "wolf", 2, 3);
+    const enemy = unit("red", "knight", 2 + distance, 3);
+    const b = flank(wolf, enemy);
+    const n = resolve(b, hold(b));
+    const actions = n.events.filter(e => e.kind !== "shift" && e.actor.id === wolf.id);
+    assert.deepEqual(actions.map(e => e.kind), distance === 1 ? ["hit"] : distance === 2 ? ["move"] : ["move", "move"]);
+    assert.equal(n.units.find(u => u.id === wolf.id)!.x, 2 + Math.min(2, distance - 1));
+    assert.deepEqual(n.units.find(u => u.id === enemy.id)!.hp, distance === 1 ? [160,124,99,59] : enemy.hp);
+  }
+});
+
+test("a wolf checks the new square before its second step and sorcery grants another whole action", () => {
+  const wolf = unit("gold", "wolf", 2, 3, 2);
+  const b = flank(unit("gold", "sorcerer", 1, 3), wolf, unit("red", "knight", 8, 3));
+  b.pillars = [{ x: 4, y: 3 }];
+  const n = resolve(b, hold(b));
+  const path = n.events.flatMap(e => e.kind === "move" && e.actor.id === wolf.id ? [square(e.to)] : []);
+  // Red's knight closes on E5 between the bonus and regular activations.
+  assert.equal(square(n.units.find(u => u.role === "knight")!), "H5");
+  assert.deepEqual(path, ["D4", "E5", "F5", "G5"]);
+});
+
+test("a conversion replaces only the victim, without a body or an inherited activation", () => {
+  const victim = unit("red", "knight", 4, 3);
+  victim.hp[3] = 6;
+  const b = flank(unit("gold", "zombie", 3, 3), victim);
+  b.fallen = [{ x: 4, y: 3 }];
+  const n = resolve(b, hold(b));
+  assert.deepEqual(n.events.map(e => e.kind), ["hold", "hold", "convert"]);
+  const convert = n.units.find(u => u.source === "converted")!;
+  assert.deepEqual([convert.side, convert.role, square(convert)], ["gold", "zombie", "E4"]);
+  assert.deepEqual(convert.hp, [100, 100, 100, 100]);
+  assert.deepEqual(convert.hp, convert.max);
+  assert.ok(actorIds(resolve(n, hold(n))).includes(convert.id));
+  assert.deepEqual(n.fallen, b.fallen);
+  assert.deepEqual(n.events.reduce(fallenAfter, b.fallen), n.fallen);
+  const visible = ({ id, side, role, source, x, y }: Unit) => ({ id, side, role, source, x, y });
+  assert.deepEqual(n.events.reduce(afterEvent, b.units.map(visible)), n.units.map(visible));
+  assert.doesNotMatch(JSON.stringify(n.events), /"(hp|max|slot|damage)":/);
+});
+
+test("zombies cannot convert other zombies, skeletons or kings", () => {
+  for (const role of ["zombie", "skeleton", "king"] as const) {
+    const victim = unit("red", role, 4, 3);
+    victim.hp[0] = 16;
+    const b = position(unit("gold", "king", 0, 0), unit("gold", "zombie", 3, 3), victim);
+    if (role !== "king") b.units.push(unit("red", "king", 9, 6));
+    const n = resolve(b, hold(b));
+    assert.equal(n.events.at(-1)?.kind, "hit");
+    assert.equal(n.units.filter(u => u.role === "zombie").length, 1);
+    assert.equal(n.fallen.length, role === "skeleton" ? 0 : 1);
+    assert.equal(n.result?.reason, role === "king" ? "regicide" : undefined);
+  }
+});
+
+test("a samurai sweeps all adjacent enemies in one event, then advances on the cleared square", () => {
+  const samurai = unit("gold", "samurai", 3, 3);
+  const bone = unit("red", "skeleton", 3, 4, 2);
+  const victim = unit("red", "knight", 4, 3);
+  const survivor = unit("red", "mercenary", 4, 4, 3);
+  const ally = unit("gold", "knight", 2, 3, 2);
+  victim.hp[0] = bone.hp[0] = 25;
+  const b = flank(samurai, victim, bone, survivor, ally);
+  const n = resolve(b, hold(b));
+  const sweep = n.events[2];
+  assert.ok(sweep?.kind === "sweep");
+  assert.deepEqual(sweep.hits.map(h => [square(h.target), h.lethal]), [["E4",true], ["D5",true], ["E5",false]]);
+  assert.equal(square(n.units.find(u => u.id === samurai.id)!), "E4");
+  assert.deepEqual(n.fallen, [{ x: 4, y: 3 }]);
+  assert.deepEqual(n.units.find(u => u.id === survivor.id)!.hp, [95,119,69,59]);
+  assert.deepEqual(n.units.find(u => u.id === ally.id)!.hp, ally.hp);
+  assert.deepEqual(n.events.reduce(fallenAfter, b.fallen), n.fallen);
+  const visible = ({ id, side, role, source, x, y }: Unit) => ({ id, side, role, source, x, y });
+  assert.deepEqual(n.events.reduce(afterEvent, b.units.map(visible)), n.units.map(visible));
+  assert.doesNotMatch(JSON.stringify(n.events), /"(hp|max|slot|damage)":/);
+});
+
+test("a sweep finishes every hit on regicide but stops before the samurai can move", () => {
+  const b = position(unit("gold", "king", 0, 0), unit("gold", "samurai", 3, 3),
+    unit("red", "king", 4, 3), unit("red", "elf", 3, 2));
+  for (const u of b.units) if (u.side === "red") u.hp[0] = 25;
+  const n = resolve(b, hold(b));
+  assert.equal(n.result?.reason, "regicide");
+  assert.deepEqual(n.events.map(e => e.kind), ["hold", "hold", "sweep"]);
+  assert.equal(n.fallen.length, 2);
+  assert.equal(n.units.filter(u => u.side === "red").length, 0);
+});
+
+test("only healers next to the acting healer on the same side boost a heal, with one fatigue cost", () => {
+  const b = flank(unit("gold", "healer", 1, 1), unit("gold", "healer", 2, 2, 2),
+    unit("gold", "healer", 5, 5, 3), unit("red", "healer", 2, 1));
+  king(b.units, "gold")!.hp = [20, 20, 20, 20];
+  const n = resolve(b, hold(b));
+  const patient = king(n.units, "gold")!;
+  assert.deepEqual(patient.hp, [40, 39, 33, 26]);
+  assert.deepEqual(patient.max, [79, 79, 79, 79]);
+  assert.doesNotMatch(JSON.stringify(n.events), /strength/);
+});
+
+test("neutral pillars stop deployment and steps, stay out of initiative and leave shots clear", () => {
+  const b = opening();
+  const pillar = b.pillars[0]!;
+  assert.equal(buy(b, "gold", "pillar"), undefined);
+  assert.ok(!place(b, "gold", king(b.reserve, "gold")!.id, pillar));
+  const field = position(unit("gold", "king", 1, 4), unit("red", "king", 4, 5),
+    unit("gold", "elf", 1, 5));
+  field.pillars = [pillar];
+  assert.ok(!legal(field.units, "gold", pillar, field.pillars));
+  assert.throws(() => resolve(field, { ...hold(field), gold: pillar }));
+  const n = resolve(field, hold(field));
+  assert.deepEqual(n.events.map(e => e.kind), ["hold", "hold", "hit"]);
+  assert.equal(king(n.units, "red")!.hp[0], 68);
+  field.units[2]!.role = "knight";
+  assert.equal(square(resolve(field, hold(field)).units[2]!), "C7");
+});
+
+test("pillars scroll off the field and return without becoming bodies or reserves", () => {
+  const b = flank();
+  b.pillars = [{ x: 0, y: 3 }];
+  const shifted = resolve(b, { ...hold(b), red: "withdraw" });
+  assert.deepEqual(shifted.pillars, [{ x: -1, y: 3 }]);
+  assert.deepEqual(shifted.events.reduce(pillarsAfter, b.pillars), shifted.pillars);
+  const next = nextBattle(shifted);
+  deployKing(next, "gold");
+  deployKing(next, "red");
+  const back = resolve(next, { ...hold(next), gold: "withdraw" });
+  assert.deepEqual(back.pillars, b.pillars);
+  assert.deepEqual(back.fallen, []);
+  const again = nextBattle(back);
+  deployKing(again, "gold");
+  assert.equal(square(king(again.units, "gold")!), "A3");
 });
 
 test("Red reuses reserves before paying for replacements and cannot replace losses for free", () => {

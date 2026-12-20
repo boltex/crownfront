@@ -20,6 +20,9 @@ export function describe(event: Event) {
     case "withdraw": return name + " left the field.";
     case "cast": return name + " cast on " + square(event.target) + ".";
     case "raise": return name + " raised a skeleton at " + square(event.target) + ".";
+    case "convert": return name + " turned the " + event.target.role + " at " + square(event.target) + " into a zombie.";
+    case "sweep": return name + " swept " + event.hits.map(({ target, lethal }) =>
+      square(target) + (!lethal ? "" : shatters(target) ? " (shattered)" : " (slain)")).join(", ") + ".";
     case "heal": return name + " healed " + square(event.target) + ".";
     case "hit": {
       const verb = !event.lethal ? "struck" : shatters(event.target) ? "shattered" : "slew";
@@ -34,6 +37,13 @@ export function afterEvent(units: VisibleUnit[], event: Event): VisibleUnit[] {
   if (event.kind === "withdraw") return units.filter(u => u.id !== event.actor.id);
   if (event.kind === "move") return units.map(u => u.id === event.actor.id ? { ...u, ...event.to } : u);
   if (event.kind === "raise") return [...units, { ...event.target, source: "raised" }];
+  if (event.kind === "convert") {
+    return [...units.filter(u => u.id !== event.target.id), { ...event.zombie, source: "converted" }];
+  }
+  if (event.kind === "sweep") {
+    const killed = new Set(event.hits.filter(h => h.lethal).map(h => h.target.id));
+    return units.filter(u => !killed.has(u.id));
+  }
   if (event.kind === "hit" && event.lethal) return units.filter(u => u.id !== event.target.id);
   return units;
 }
@@ -72,16 +82,41 @@ export async function animateEvent(event: Event, signal: AbortSignal, duration: 
       animate(actor, reduced ? [{ opacity: .8 }, { opacity: 1 }] :
         [{ transform: "none" }, { transform: "scale(1.15)" }, { transform: "none" }]);
     }
-    if (event.kind === "raise") {
+    if (event.kind === "sweep") {
+      const x = event.actor.x * 100 + 50;
+      const y = event.actor.y * 100 + 50;
+      paths.innerHTML = `<g transform="translate(${x} ${y})">
+        <circle r="74" fill="none" stroke="#fff4c3" stroke-width="6" pathLength="1" stroke-dasharray="1"/>
+        <circle r="81" fill="none" stroke="#ae5726" stroke-width="3" pathLength="1" stroke-dasharray="1"/>
+        </g>` + event.hits.map(({ target }) =>
+          `<g transform="translate(${target.x * 100 + 50} ${target.y * 100 + 50})">
+            <path d="M-41 31Q-12 2 38 -32L6 0 29 -8Q-4 16 -41 31Z" fill="#fff2ac" stroke="#9b341b" stroke-width="3"/>
+          </g>`).join("");
+      if (!reduced) {
+        for (const ring of paths.querySelectorAll("circle")) {
+          animate(ring, [{ strokeDashoffset: "1" }, { strokeDashoffset: "0", offset: .6 }, { opacity: 0 }]);
+        }
+        for (const cut of paths.querySelectorAll("path")) {
+          animate(cut, [{ opacity: 0 }, { opacity: 0, offset: .4 }, { opacity: 1, offset: .6 }, { opacity: 0 }]);
+        }
+      }
+      for (const hit of event.hits) {
+        animate(token(hit.target), [{ filter: "brightness(1)" }, { filter: "brightness(2)" },
+          { filter: "brightness(1)", opacity: hit.lethal ? 0 : 1 }], duration * .7, duration * .3);
+      }
+    } else if (event.kind === "raise" || event.kind === "convert") {
       // The new token doesn't exist until this action finishes.
+      const converting = event.kind === "convert";
+      const glow = converting ? "#d1fb73" : "#aeffdf";
+      if (converting) animate(token(event.target), [{ opacity: 1 }, { opacity: 0 }], duration * .5);
       const x = event.target.x * 100 + 50;
       const y = event.target.y * 100 + 50;
       const arc = `M${event.actor.x * 100 + 50} ${event.actor.y * 100 + 50} Q${x} ${y - 75} ${x} ${y}`;
       paths.innerHTML = `<path d="${arc}" fill="none" stroke="#18504a" stroke-width="9"/>
-        <path d="${arc}" fill="none" stroke="#89ffe3" stroke-width="5" pathLength="1" stroke-dasharray="1"/>
+        <path d="${arc}" fill="none" stroke="${glow}" stroke-width="5" pathLength="1" stroke-dasharray="1"/>
         <g transform="translate(${x} ${y})">
-          <circle r="40" fill="#0a3834" stroke="#adffdd" stroke-width="4"/>
-          <use href="/icons.svg#skeleton" x="-32" y="-32" width="64" height="64" color="#aeffdf"/>
+          <circle r="40" fill="#0a3834" stroke="${glow}" stroke-width="4"/>
+          <use href="/icons.svg#${converting ? "zombie" : "skeleton"}" x="-32" y="-32" width="64" height="64" color="${glow}"/>
         </g>`;
       if (!reduced) {
         animate(paths.querySelector("path:nth-child(2)")!, [{ strokeDashoffset: "1" }, { strokeDashoffset: "0" }], duration * .6);

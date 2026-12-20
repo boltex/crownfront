@@ -27,6 +27,7 @@ export type View = {
     reserve: VisibleUnit[];
     coins: Record<Side, number>;
     fallen: Cell[];
+    pillars: Cell[];
     turn: number;
     round: number;
     front: number;

@@ -1,7 +1,12 @@
 import { at, atSea, COAST, fallenAfter, FOLLOWER_COST, friendlyHalf, HEIGHT, home, inside, king, legal,
-  other, RECRUITS, STARTING_COINS, steps, WIDTH } from "./board.js";
-import type { Action, Cell, Deployment, Event, Order, Piece, Result, Role, Side } from "./board.js";
+  other, pillarsAfter, recruitCount, RECRUITS, STARTING_COINS, steps, WIDTH } from "./board.js";
+import type { Cell, Deployment, Event, Order, Piece, Result, Role, Side } from "./board.js";
 import type { Pools } from "./protocol.js";
+import { followOrder, isFighter, rules } from "./rules.js";
+import type { Decision } from "./rules.js";
+import { distanceSquared, nearest, retreat, walk } from "./tactics.js";
+
+export { wounded } from "./rules.js";
 
 export type Unit = Piece & {
   slot: number;
@@ -15,6 +20,7 @@ export type Battle = {
   reserve: Unit[];
   coins: Record<Side, number>;
   fallen: Cell[];
+  pillars: Cell[];
   first: Side;
   turn: number;
   round: number;
@@ -25,16 +31,31 @@ export type Battle = {
 
 // Laceration, contusion, fire, electricity. Each piece owns both arrays.
 const base: Record<Role, Pools> = {
-  king: [80, 80, 80, 80], knight: [170, 130, 100, 60], archer: [100, 80, 80, 100],
-  healer: [80, 50, 90, 100], sorcerer: [50, 70, 130, 130],
-  necromancer: [50, 50, 90, 90], skeleton: [60, 30, 60, 20],
+  king: [80, 80, 80, 80],
+  knight: [170, 130, 100, 60],
+  mercenary: [120, 120, 70, 60],
+  archer: [100, 80, 80, 100],
+  elf: [110, 90, 90, 120],
+  wolf: [40, 60, 60, 60],
+  samurai: [100, 100, 70, 60],
+  zombie: [100, 100, 100, 100],
+  healer: [80, 50, 90, 100],
+  sorcerer: [50, 70, 130, 130],
+  necromancer: [50, 50, 90, 90],
+  skeleton: [60, 30, 60, 20],
 };
 const damage: Partial<Record<Role, Pools>> = {
-  king: [17, 17, 1, 1], knight: [25, 10, 1, 1], archer: [10, 2, 1, 1],
+  king: [17, 17, 1, 1],
+  knight: [25, 10, 1, 1],
+  mercenary: [20, 15, 1, 1],
+  archer: [10, 2, 1, 1],
+  elf: [12, 2, 1, 1],
+  wolf: [10, 6, 1, 1],
+  samurai: [25, 1, 1, 1],
+  zombie: [16, 6, 3, 6],
   skeleton: [10, 8, 1, 1],
 };
 const healing: Pools = [16, 15, 10, 5];
-const courage: Pools = [55, 55, 35, 35];
 const channels = [0, 1, 2, 3] as const;
 
 export function restore(u: Unit) {
@@ -42,13 +63,11 @@ export function restore(u: Unit) {
   u.max = [...base[u.role]];
 }
 
-export const wounded = (u: Unit) => channels.some(i => u.hp[i] < u.max[i]);
-
-function heal(u: Unit) {
+function heal(u: Unit, strength: number) {
   for (const i of channels) {
     if (u.hp[i] >= u.max[i]) continue;
     u.max[i] = Math.max(0, u.max[i] - 1);
-    u.hp[i] = Math.min(u.max[i], u.hp[i] + healing[i]);
+    u.hp[i] = Math.min(u.max[i], u.hp[i] + Math.round(healing[i] * strength));
   }
 }
 
@@ -62,6 +81,7 @@ export function opening(): Battle {
   return {
     units: [], reserve: [createUnit("gold", "king", 0, 1), createUnit("red", "king", 0, 1)],
     coins: { gold: STARTING_COINS, red: STARTING_COINS }, fallen: [],
+    pillars: [{ x: 2, y: 5 }, { x: 7, y: 1 }],
     first: "gold", round: 1, turn: 1, front: 0, events: [],
   };
 }
@@ -75,10 +95,12 @@ function nextSlot(b: Battle, side: Side) {
 export function buy(b: Battle, side: Side, role: unknown): Unit | undefined {
   const recruit = RECRUITS.find(r => r === role);
   if (b.coins[side] < FOLLOWER_COST || !recruit) return;
-  const u = createUnit(side, recruit, nextSlot(b, side), b.round);
+  const slot = nextSlot(b, side);
+  const recruits = Array.from({ length: recruitCount(recruit) }, (_, i) =>
+    createUnit(side, recruit, slot + i, b.round));
   b.coins[side] -= FOLLOWER_COST;
-  b.reserve.push(u);
-  return u;
+  b.reserve.push(...recruits);
+  return recruits[0];
 }
 
 // Both camps use the same placement rules. A null destination returns a piece
@@ -94,7 +116,7 @@ export function place(b: Battle, side: Side, id: string, to: Cell | null): boole
     b.reserve.push(u);
     return true;
   }
-  if (!inside(to) || !friendlyHalf(to, side)) return false;
+  if (!inside(to) || !friendlyHalf(to, side) || at(b.pillars, to)) return false;
   const { x, y } = to;
   const other = at(b.units, to);
   if (other && (!active || other.side !== side || other.source === "survivor")) return false;
@@ -112,12 +134,14 @@ export function place(b: Battle, side: Side, id: string, to: Cell | null): boole
 }
 
 const cells = Array.from({ length: WIDTH * HEIGHT }, (_, i) => ({ x: i % WIDTH, y: Math.floor(i / WIDTH) }));
+const freeCells = (b: Battle, side: Side) =>
+  cells.filter(c => friendlyHalf(c, side) && !at(b.units, c) && !at(b.pillars, c));
 
 export function deployKing(b: Battle, side: Side) {
   if (king(b.units, side)) return;
   const k = king(b.reserve, side)!;
   // Search the rear file first, from the middle out, then the next file.
-  const free = cells.filter(c => friendlyHalf(c, side) && !at(b.units, c));
+  const free = freeCells(b, side);
   const middle = (HEIGHT - 1) / 2;
   const best = free.sort((a, c) => Math.abs(a.x - home(side)) - Math.abs(c.x - home(side)) ||
     Math.abs(a.y - middle) - Math.abs(c.y - middle))[0]!;
@@ -134,7 +158,7 @@ export function nextBattle(previous: Battle): Battle {
     u.x = u.y = -1;
     restore(u);
   }
-  return { units, reserve, coins: { ...previous.coins }, fallen: [...previous.fallen],
+  return { units, reserve, coins: { ...previous.coins }, fallen: [...previous.fallen], pillars: [...previous.pillars],
     front: previous.front, first: previous.first, round: previous.round + 1, turn: 1, events: [] };
 }
 
@@ -152,104 +176,32 @@ export function prepareOpponent(b: Battle) {
     }
     const u = b.reserve.find(u => u.side === "red" && u.role === role) ?? buy(b, "red", role);
     if (!u) continue;
-    const free = cells.filter(c => friendlyHalf(c, "red") && !at(b.units, c));
-    const best = free.sort((a, c) => distance2(a, { x, y }) - distance2(c, { x, y }))[0];
+    const free = freeCells(b, "red");
+    const best = free.sort((a, c) => distanceSquared(a, { x, y }) - distanceSquared(c, { x, y }))[0];
     if (best) place(b, "red", u.id, best);
   }
 }
 
-const distance2 = (a: Cell, b: Cell) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
-const fighter = (u: Piece) => u.role === "knight" || u.role === "archer" || u.role === "skeleton";
 const piece = ({ id, side, role, x, y }: Piece): Piece => ({ id, side, role, x, y });
-
-// Like the demos, equal distances favour the earlier slot in that side's roster.
-function nearest(a: Unit, candidates: Unit[]) {
-  return candidates.sort((p, q) => distance2(a, p) - distance2(a, q) || p.slot - q.slot)[0];
-}
-
-const compass = [[0,-1], [1,-1], [1,0], [1,1], [0,1], [-1,1], [-1,0], [-1,-1]] as const;
-
-function walk(actor: Unit, target: Cell, units: Unit[], away = false): Action {
-  const sign = away ? -1 : 1;
-  const dx = Math.sign(target.x - actor.x) * sign;
-  const dy = Math.sign(target.y - actor.y) * sign;
-  const heading = compass.findIndex(([x, y]) => dx === x && dy === y);
-  if (heading < 0) return { kind: "hold", actor };
-  // A local sidestep, even if the detour temporarily increases the distance.
-  for (const offset of away ? [0,1,-1,2,-2,3,-3,4] : [0,1,-1,2,-2]) {
-    const [x, y] = compass[(heading + offset + 8) % 8]!;
-    const to = { x: actor.x + x, y: actor.y + y };
-    if (inside(to) && !at(units, to)) return { kind: "move", actor, to };
-  }
-  return { kind: "hold", actor };
-}
-
-function retreat(actor: Unit, units: Unit[]): Action {
-  const x = home(actor.side);
-  return actor.x === x ? { kind: "withdraw", actor } : walk(actor, { x, y: actor.y }, units);
-}
-
-function automatic(actor: Unit, { units, fallen }: Battle): Action | { kind: "raise"; body: Cell } {
-  const allies = units.filter(u => u.side === actor.side);
-  if (actor.role === "necromancer") {
-    // Stable sort gives the oldest available body priority at equal distance.
-    const body = fallen.filter(c => inside(c) && !at(units, c))
-      .sort((p, q) => distance2(actor, p) - distance2(actor, q))[0];
-    if (body) return steps(actor, body) <= 2 ? { kind: "raise", body } : walk(actor, body, units);
-    const escort = nearest(actor, allies.filter(u => fighter(u) || u.role === "king"));
-    return escort ? walk(actor, escort, units) : retreat(actor, units);
-  }
-  if (actor.role === "sorcerer") {
-    const target = nearest(actor, allies.filter(u => u.role !== "sorcerer" && u.role !== "king"));
-    if (!target) return retreat(actor, units);
-    return steps(actor, target) <= 2 ? { kind: "cast", actor, target } : walk(actor, target, units);
-  }
-  if (actor.role === "healer") {
-    const patient = nearest(actor, allies.filter(u => u.role !== "healer" && wounded(u)));
-    const target = patient ?? nearest(actor, allies.filter(u => fighter(u) || u.role === "king"));
-    if (!target) return retreat(actor, units);
-    if (steps(actor, target) > 1) return walk(actor, target, units);
-    return patient ? { kind: "heal", actor, target } : { kind: "hold", actor };
-  }
-  const low = channels.some(i => actor.hp[i] < courage[i]);
-  if (low && (actor.role === "archer" ||
-      (actor.role === "knight" && allies.filter(u => u.role === "knight").length === 1))) {
-    return retreat(actor, units);
-  }
-  const target = nearest(actor, units.filter(u => u.side !== actor.side));
-  if (!target) return { kind: "hold", actor };
-  const range = steps(actor, target);
-  if (actor.role === "archer" && range === 1) return walk(actor, target, units, true);
-  if (range <= (actor.role === "archer" ? 3 : 1)) return { kind: "hit", actor, target };
-  return walk(actor, target, units);
-}
 
 // The bot commits against the starting board. Only its execution sees prior actions.
 export function opponent(b: Battle): Order {
   const k = king(b.units, "red")!;
   const enemy = nearest(k, b.units.filter(u => u.side === "gold"))!;
-  const escorted = b.units.some(u => u.side === "red" && fighter(u));
+  const escorted = b.units.some(u => u.side === "red" && isFighter(u));
   // With no fighters left the practice king flees even at the coast.
   // While escorted, it will stand and fight instead of stepping into the sea.
   if (!escorted || (k.hp[0] < 30 && !atSea(b.front, "red"))) {
-    const exit = retreat(k, b.units);
+    const exit = retreat(k, b);
     if (exit.kind === "withdraw") return "withdraw";
     if (exit.kind === "move") return exit.to;
   }
   if (steps(k, enemy) === 1) return { x: enemy.x, y: enemy.y };
   if (b.turn > 2 && (k.x > WIDTH / 2 + 1 || !escorted)) {
-    const action = walk(k, enemy, b.units);
+    const action = walk(k, enemy, b);
     if (action.kind === "move") return action.to;
   }
   return { x: k.x, y: k.y };
-}
-
-function royal(actor: Unit, order: Order, units: Unit[]): Action {
-  if (order === "withdraw") return { kind: "withdraw", actor };
-  const target = at(units, order);
-  if (!target) return { kind: "move", actor, to: order };
-  if (target.side === actor.side) return { kind: "hold", actor };
-  return { kind: "hit", actor, target };
 }
 
 export function advance(units: Piece[], winner: Side): number {
@@ -263,6 +215,7 @@ export function advance(units: Piece[], winner: Side): number {
 function record(b: Battle, event: Event) {
   b.events.push(event);
   b.fallen = fallenAfter(b.fallen, event);
+  b.pillars = pillarsAfter(b.pillars, event);
 }
 
 function withdraw(b: Battle, actor: Unit) {
@@ -312,52 +265,112 @@ export function initiative(b: Battle): Unit[] {
 }
 
 export function resolve(start: Battle, orders: Record<Side, Order>): Battle {
-  if (start.result || !legal(start.units, "gold", orders.gold) || !legal(start.units, "red", orders.red)) {
+  if (start.result || !legal(start.units, "gold", orders.gold, start.pillars) ||
+      !legal(start.units, "red", orders.red, start.pillars)) {
     throw new Error("Illegal order or finished battle");
   }
-  const b: Battle = { ...start, units: structuredClone(start.units), reserve: [...start.reserve],
-    coins: { ...start.coins }, turn: start.turn + 1, events: [] };
-  const queue = initiative(b);
-  b.first = other(start.first);
-  while (queue.length && !b.result) {
-    const u = queue.shift()!;
-    if (!b.units.includes(u)) continue;
-    const action = u.role === "king" ? royal(u, orders[u.side], b.units) : automatic(u, b);
-    // Copy only public facts, before later slots can move or remove either piece.
-    const actor = piece(u);
-    if (action.kind === "hold" || action.kind === "withdraw") {
-      record(b, { kind: action.kind, actor });
-      if (action.kind === "withdraw") withdraw(b, u);
-    } else if (action.kind === "move") {
-      const to = { x: action.to.x, y: action.to.y };
-      record(b, { kind: "move", actor, to });
-      Object.assign(u, to);
-    } else if (action.kind === "raise") {
-      const skeleton = createUnit(u.side, "skeleton", nextSlot(b, u.side), b.round);
-      // A dead unit's slot can be reused during this battle, but never its ID.
-      skeleton.id += "-" + start.turn + "-" + b.events.length;
-      skeleton.x = action.body.x;
-      skeleton.y = action.body.y;
-      b.units.push(skeleton);
-      record(b, { kind: "raise", actor, target: piece(skeleton) });
-    } else if ("target" in action) {
-      const target = b.units.find(p => p.id === action.target.id)!;
-      if (action.kind === "cast") {
-        // Neither kings nor sorcerers are eligible. The extra slot cannot recurse.
-        queue.unshift(target);
-      } else if (action.kind === "heal") {
-        heal(target);
-      } else {
-        const power = damage[u.role]!;
-        for (const i of channels) target.hp[i] -= power[i];
-      }
-      const lethal = target.hp.some(value => value <= 0);
-      record(b, { kind: action.kind, actor, target: piece(target), lethal });
-      if (lethal) {
-        b.units = b.units.filter(p => p !== target);
-        if (target.role === "king") b.result = { winner: u.side, reason: "regicide", final: true };
-      }
+  const battle: Battle = { ...start, units: structuredClone(start.units), reserve: [...start.reserve],
+    coins: { ...start.coins }, events: [] };
+  const queue = initiative(battle);
+  while (queue.length && !battle.result) {
+    const unit = queue.shift()!;
+    if (!battle.units.includes(unit)) continue;
+
+    const decision = unit.role === "king"
+      ? followOrder(unit, orders[unit.side], battle.units)
+      : rules[unit.role](unit, battle);
+    applyDecision(battle, unit, decision, queue);
+    if (!battle.result && decision.nextStep) {
+      const step = decision.nextStep(unit, battle);
+      if (step.kind === "move") applyDecision(battle, unit, step, queue);
     }
   }
-  return b;
+  battle.first = other(start.first);
+  battle.turn++;
+  return battle;
+}
+
+// Raised and converted units occupy their square immediately. A fresh identity
+// prevents a new unit from inheriting its victim's pending turn.
+function spawn(battle: Battle, side: Side, role: "skeleton" | "zombie", cell: Cell): Piece {
+  const unit = createUnit(side, role, nextSlot(battle, side), battle.round);
+  unit.id += "-" + battle.turn + "-" + battle.events.length;
+  unit.source = role === "skeleton" ? "raised" : "converted";
+  unit.x = cell.x;
+  unit.y = cell.y;
+  battle.units.push(unit);
+  return piece(unit);
+}
+
+function strike(battle: Battle, actor: Unit, victim: Piece) {
+  const target = battle.units.find(u => u.id === victim.id)!;
+  const power = damage[actor.role];
+  if (!power) throw new Error(`Missing damage values for ${actor.role}`);
+  for (const i of channels) target.hp[i] -= power[i];
+  const lethal = target.hp.some(value => value <= 0);
+  if (lethal) {
+    battle.units = battle.units.filter(u => u !== target);
+    if (target.role === "king") battle.result = { winner: actor.side, reason: "regicide", final: true };
+  }
+  return { target: piece(target), lethal };
+}
+
+// Apply one choice immediately. Snapshot only public facts for playback before
+// any later activation can move or remove the pieces involved.
+function applyDecision(battle: Battle, unit: Unit, decision: Decision, queue: Unit[]) {
+  const actor = piece(unit);
+  const { kind } = decision;
+  switch (kind) {
+    case "hold":
+    case "withdraw":
+      record(battle, { kind, actor });
+      if (kind === "withdraw") withdraw(battle, unit);
+      return;
+
+    case "move": {
+      const { x, y } = decision.to;
+      record(battle, { kind, actor, to: { x, y } });
+      unit.x = x;
+      unit.y = y;
+      return;
+    }
+
+    case "raise": {
+      const target = spawn(battle, unit.side, "skeleton", decision.body);
+      record(battle, { kind, actor, target });
+      return;
+    }
+
+    case "sweep": {
+      // Resolve every target, even if one is a king, as a single atomic strike.
+      const hits = decision.targets.map(target => strike(battle, unit, target));
+      record(battle, { kind, actor, hits });
+      return;
+    }
+
+    case "hit": {
+      const hit = strike(battle, unit, decision.target);
+      if (hit.lethal && decision.convertOnKill) {
+        const zombie = spawn(battle, unit.side, "zombie", hit.target);
+        record(battle, { kind: "convert", actor, target: hit.target, zombie });
+      } else {
+        record(battle, { kind, actor, ...hit });
+      }
+      return;
+    }
+
+    case "cast":
+    case "heal": {
+      const target = battle.units.find(u => u.id === decision.target.id)!;
+      if (kind === "cast") {
+        // The target chooses again on the updated field, ahead of the next slot.
+        queue.unshift(target);
+      } else {
+        heal(target, decision.strength);
+      }
+      record(battle, { kind, actor, target: piece(target), lethal: false });
+      return;
+    }
+  }
+  throw new Error(`Unhandled decision ${kind satisfies never}`);
 }

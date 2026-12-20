@@ -8,6 +8,33 @@
     <path fill="currentColor" fill-rule="evenodd" d="M24 1l6 4-2 6h-1v10h11l2-4 5-1-1 10-14 1-6 4-6-4-14-1-1-10 5 1 2 4h11V11h-1l-2-6Zm0 3-2 3 2 2 2-2zm0 17-3 3 3 3 3-3z"/>
     <path fill="currentColor" d="M17 28l6 4v15l-6-4zm14 0-6 4v15l6-4z"/>
   </symbol>
+  <symbol id="mercenary" viewBox="0 0 48 48">
+    <path fill="currentColor" fill-rule="evenodd" d="M24 2Q14 8 4 8L6 26Q9 38 24 46Q39 38 42 26L44 8Q34 8 24 2ZM24 9a12 12 0 1 0 0 24a12 12 0 1 0 0-24Z"/>
+    <path fill="currentColor" fill-rule="evenodd" d="M24 12a9 9 0 1 0 0 18a9 9 0 1 0 0-18ZM24 15l4 6-4 6-4-6Z"/>
+  </symbol>
+  <symbol id="elf" viewBox="0 0 48 48">
+    <path fill="currentColor" d="M24 2C20 10 4 16 7 34l8-4-3 8 9-5-2-12-6 3 8-9Zm0 0c4 8 20 14 17 32l-8-4 3 8-9-5 2-12 6 3-8-9Z"/>
+    <path fill="currentColor" d="M24 17l2 20 5 6-7-3-7 3 5-6Z"/>
+  </symbol>
+  <symbol id="wolf" viewBox="0 0 48 48">
+    <path fill="currentColor" fill-rule="evenodd" d="M3 2l14 9 7-2 7 2 14-9-4 17 4 12-8-3 2 8-8-3-7 13-7-13-8 3 2-8-8 3 4-12ZM9 10l5 4-4 3Zm30 0-5 4 4 3ZM11 20l10 4-1 4-6-3Zm26 0-10 4 1 4 6-3ZM19 33h10l-5 6Z"/>
+  </symbol>
+  <symbol id="samurai" viewBox="0 0 48 48">
+    <path fill="currentColor" d="M3 3Q14 19 24 11Q34 19 45 3Q43 17 28 20H20Q5 17 3 3ZM24 1l5 6-5 3-5-3ZM10 19Q24 26 38 19l4 8Q24 23 6 27ZM7 29l6-1 3 11-13 3Zm34 0-6-1-3 11 13 3Z"/>
+    <path fill="currentColor" fill-rule="evenodd" d="M16 28h16l-2 12-6 6-6-6Zm1 2 6 2v3l-5-2Zm14 0-6 2v3l5-2Zm-10 8h6l-3 3Z"/>
+  </symbol>
+  <symbol id="zombie" viewBox="0 0 48 48">
+    <path fill="currentColor" d="M17 46l1-9-7-7-7-6 1-4 5 1 5 4L9 8l4-2 8 14L19 3l4-2 4 18L30 4l5 1-2 17 6-10 4 2-5 17-7 7-1 8-5-3-3 3Z"/>
+    <path stroke="currentColor" stroke-width="3" stroke-linecap="round" d="M8 41h3m25 0h5"/>
+  </symbol>
+  <symbol id="pillar" viewBox="0 0 48 48">
+    <g stroke="#45433a" stroke-linejoin="round" stroke-width="2">
+      <path fill="#a39d88" d="M13 11h22v27H13Z"/>
+      <path fill="#cec5ad" d="M9 4h30v6l-5 4H14l-5-4zM14 35h20l6 5v4H8v-4z"/>
+      <path fill="none" d="M9 9h30M9 40h30M18 17v15m6-15v15m6-15v15"/>
+    </g>
+    <path fill="#fff8db" d="M10 5h28v2H10ZM14 15h2v19h-2ZM15 36h18l2 2H13Z"/>
+  </symbol>
   <symbol id="archer" viewBox="0 0 48 48">
     <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
       <path stroke-width="4" d="M7 9Q35 7 39 41"/>

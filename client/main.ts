@@ -1,4 +1,5 @@
-import { at, atSea, COAST, fallenAfter, FOLLOWER_COST, friendlyHalf, HEIGHT, inside, king, legal, RECRUITS, ROLES, same, square, WIDTH } from "../shared/board.js";
+import { at, atSea, COAST, fallenAfter, FOLLOWER_COST, friendlyHalf, HEIGHT, inside, king, legal,
+  pillarsAfter, recruitCount, RECRUITS, ROLES, same, square, WIDTH } from "../shared/board.js";
 import type { Cell, Order, Role } from "../shared/board.js";
 import type { Command, View, VisibleUnit } from "../shared/protocol.js";
 import { DEPLOY_MS, WINDOW_MS } from "../shared/protocol.js";
@@ -6,9 +7,15 @@ import { KingKeys } from "./commands.js";
 import { afterEvent, animateEvent, describe, eventDuration, title } from "./playback.js";
 import { BattleSounds } from "./audio.js";
 
-const lore: Record<Role, string> = {
+const lore: Record<Role | "pillar", string> = {
   king: "The little dent above the left ear is older than either kingdom. Each new sovereign promises to have it hammered out.",
   knight: "A strip of blue cloth winds around every sword grip, cut from the sail of the first ship to find this shore.",
+  mercenary: "At the Copper Stag, the innkeeper accepts two kinds of currency. The second is a good story about a bad employer.",
+  elf: "A silver leaf pinned behind the ear marks a promise made before the oldest tree in the valley.",
+  wolf: "The shepherds of the north road still leave a bowl of milk outside on the longest night.",
+  samurai: "Beneath the lacquer of each helm lies a poem. The smith alone has read them all.",
+  zombie: "The gravedigger swears he heard someone humming an old harvest song under the bridge. He knew the voice.",
+  pillar: "The stonecutters carved a name on each capital. Rain has taken all but the first letter.",
   archer: "The yews of the western abbey have a name for every wind. The children there learn them before they learn their letters.",
   healer: "Look closely at the silver leaves on their collars. Each bears the name of a village that has vanished from the maps.",
   sorcerer: "At the college on the headland, the bells sometimes ring thirteen times at noon. Nobody agrees on which bell rang twice.",
@@ -30,6 +37,7 @@ const sounds = new BattleSounds();
 let view: View;
 let draft: VisibleUnit[] = [];
 let fallen: Cell[] = [];
+let pillars: Cell[] = [];
 let replayStart: View["battle"] | null = null;
 let playing = false;
 let focusId = "";
@@ -111,7 +119,7 @@ const cells = Array.from({ length: WIDTH * HEIGHT }, (_, i) => {
 withdraw.onclick = () => void send({ type: "order", order: "withdraw" });
 
 const keys = new KingKeys(order => {
-  if (legal(draft, "gold", order)) void send({ type: "order", order });
+  if (legal(draft, "gold", order, pillars)) void send({ type: "order", order });
 });
 
 // Capture king commands even when focus is outside the board.
@@ -139,7 +147,7 @@ window.addEventListener("blur", () => keys.clear());
 board.onpointermove = board.onpointerdown = () => board.classList.remove("keyboard-order");
 
 function choose(cell: Cell) {
-  if (!view || (busy && deadline === null) || playing || view.battle.result) return;
+  if (!view || (busy && deadline === null) || playing || view.battle.result || at(pillars, cell)) return;
   const other = at(draft, cell);
   if (view.deploying) {
     if (other?.side === "red") return;
@@ -151,7 +159,7 @@ function choose(cell: Cell) {
     }
     focusId = other?.id === focusId ? "" : other?.id ?? "";
     render();
-  } else if (legal(draft, "gold", cell)) {
+  } else if (legal(draft, "gold", cell, pillars)) {
     void send({ type: "order", order: cell });
   }
 }
@@ -167,7 +175,7 @@ function drawBoard() {
   const commander = !deploying && !playing && !battle.result ? king(draft, "gold") : undefined;
   const selected = deploying ? focusId : commander?.id;
   const placing = deploying && battle.reserve.some(u => u.id === focusId);
-  withdraw.hidden = !commander || !legal(draft, "gold", "withdraw");
+  withdraw.hidden = !commander || !legal(draft, "gold", "withdraw", pillars);
   if (commander && !withdraw.hidden) {
     const sea = atSea(battle.front, "gold");
     withdraw.hidden = false;
@@ -178,6 +186,15 @@ function drawBoard() {
     withdraw.setAttribute("aria-label", withdraw.title);
   }
   const layer = el("pieces");
+  for (const p of layer.querySelectorAll(".pillar")) p.remove();
+  for (const p of pillars.filter(inside)) {
+    const stone = document.createElement("div");
+    stone.className = "pillar";
+    stone.style.left = p.x * 100 / WIDTH + "%";
+    stone.style.top = p.y * 100 / HEIGHT + "%";
+    stone.innerHTML = icon("pillar");
+    layer.append(stone);
+  }
   const bodies = new Map<string, number>();
   for (const cell of fallen.filter(inside)) bodies.set(square(cell), (bodies.get(square(cell)) ?? 0) + 1);
   for (const marker of layer.querySelectorAll(".fallen")) {
@@ -201,13 +218,14 @@ function drawBoard() {
       marker.querySelector("b")!.textContent = count > 1 ? String(count) : "";
     }
     const active = !playing && !battle.result && u && selected === u.id;
-    const choice = !playing && !deploying && !battle.result && legal(draft, "gold", cell);
+    const pillar = at(pillars, cell);
+    const choice = !playing && !deploying && !battle.result && legal(draft, "gold", cell, pillars);
     button.className = ["cell", (cell.x + cell.y) % 2 ? "dark" : "",
       deploying && cell.x >= WIDTH / 2 ? "enemyHalf" : "",
-      placing && !u && friendlyHalf(cell, "gold") ? "available" : "",
+      pillar ? "blocked" : placing && !u && friendlyHalf(cell, "gold") ? "available" : "",
       active ? "selected" : choice ? u ? "attack" : "choice" : "",
       !playing && queued && queued !== "withdraw" && same(queued, cell) ? "queued" : ""].join(" ");
-    const info = u ? " · " + u.side + " " + u.role + (deploying ? " · " + u.source : "") : "";
+    const info = pillar ? " · Pillar" : u ? " · " + u.side + " " + u.role + (deploying ? " · " + u.source : "") : "";
     button.title = location + info + (count ? " · " + count + " fallen" : "") +
       (choice ? active ? " · Hold" : u ? " · Strike" : " · Step" : "");
     button.setAttribute("aria-label", button.title);
@@ -283,10 +301,11 @@ function drawReserve() {
 
 for (const role of RECRUITS) {
   const offer = document.createElement("button");
-  const label = title(role);
-  offer.setAttribute("aria-label", "Buy " + label + " for " + FOLLOWER_COST + " coin");
-  offer.title = "Buy " + label + " for the reserve";
-  offer.innerHTML = icon(role) + label + "<span>" + FOLLOWER_COST + icon("coin") + "</span>";
+  const count = recruitCount(role);
+  const label = title(role) + (count > 1 ? " ×" + count : "");
+  offer.title = "Buy " + label + " for " + FOLLOWER_COST + " coin";
+  offer.setAttribute("aria-label", offer.title);
+  offer.innerHTML = icon(role) + label;
   offer.onclick = async event => {
     await send({ type: "buy", role });
     if (event.detail === 0 && view.deploying && focusId) cells[cursorIndex]!.button.focus();
@@ -299,6 +318,7 @@ function deployment() {
   const { coins, reserve, round } = view.battle;
   const placed = draft.find(u => u.id === focusId);
   const ready = reserve.find(u => u.id === focusId);
+  el("price").innerHTML = icon("coin") + FOLLOWER_COST + " per purchase";
   el("purse").innerHTML = icon("coin") + coins.gold + (coins.gold === 1 ? " coin" : " coins");
   for (const offer of el("offers").querySelectorAll("button")) offer.disabled = coins.gold < FOLLOWER_COST;
   el("hint").textContent = placed?.source === "survivor"
@@ -414,6 +434,7 @@ async function playback(start: View["battle"], events: View["battle"]["events"],
   document.body.classList.add("playing");
   draft = start.units;
   fallen = start.fallen;
+  pillars = start.pillars;
   button("undo").disabled = button("replay").disabled = button("reset").disabled = true;
   el("debug").hidden = true;
   el("actions").replaceChildren();
@@ -436,6 +457,7 @@ async function playback(start: View["battle"], events: View["battle"]["events"],
       await animateEvent(event, controller.signal, duration);
       draft = afterEvent(draft, event);
       fallen = fallenAfter(fallen, event);
+      pillars = pillarsAfter(pillars, event);
       drawBoard();
     }
   } finally {
@@ -443,6 +465,7 @@ async function playback(start: View["battle"], events: View["battle"]["events"],
     document.body.classList.remove("playing");
     draft = structuredClone(view.battle.units);
     fallen = view.battle.fallen;
+    pillars = view.battle.pillars;
   }
 }
 
@@ -494,6 +517,7 @@ async function send(command: Command | "new" | "refresh") {
     }
     draft = structuredClone(view.battle.units);
     fallen = view.battle.fallen;
+    pillars = view.battle.pillars;
     render();
     if (response.status === 409) el("alert").textContent = previous.deploying
       ? "Placement ended before that change arrived." : "That turn has already closed.";
@@ -545,7 +569,7 @@ setInterval(() => {
 
 el("ranks").innerHTML = Array.from({ length: HEIGHT }, (_, i) => "<span>" + (i + 1) + "</span>").join("");
 el("files").innerHTML = cells.slice(0, WIDTH).map(({ cell }) => "<span>" + square(cell)[0] + "</span>").join("");
-el("roles").innerHTML = ROLES.map(r =>
+el("roles").innerHTML = ([...ROLES, "pillar"] as const).map(r =>
   "<h3>" + icon(r) + title(r) + "</h3><p>" + lore[r] + "</p>").join("");
 button("replay").onclick = async () => {
   if (!replayStart || busy || playing || view.remaining !== null) return;

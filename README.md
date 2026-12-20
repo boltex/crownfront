@@ -17,11 +17,11 @@ If you still have the earlier build open, reload once after restarting. Each loa
 
 ## Play your first battle
 
-1. **Recruit.** You lead Gold on the left. Your half starts empty. Your king is free and waits in the reserve below the board. Spend up to **10 coins for the whole war**. Knights, archers, healers, sorcerers and necromancers cost one coin each. You can buy any mix, including several of the same kind. Red pays from its own purse.
-2. **Deploy.** You have **30 seconds** before each battle. Buying selects a follower in reserve. Click a free square in A–E to place it, or leave it for later. Select your king or another reserve to place it the same way. Select a piece you just placed to move it, swap it with another movable piece or return it to reserve. Purchases are permanent.
+1. **Recruit.** You lead Gold on the left. Your army starts in reserve. Two neutral pillars stand on the field. Your king is free and waits in the reserve below the board. Spend up to **10 coins for the whole war**. Each purchase costs one coin. **Wolf ×2** gives you two wolves to place independently. You can buy any mix, including several of the same kind. Red pays from its own purse.
+2. **Deploy.** You have **30 seconds** before each battle. Buying selects a follower in reserve. Click a free square in A–E to place it, or leave it for later. Pillars block placement and movement. Select your king or another reserve to place it the same way. Select a piece you just placed to move it, swap it with another movable piece or return it to reserve. Purchases are permanent.
 3. **Begin battle** starts early. When battle starts, any missing king takes the nearest open rear square, starting the search at A4 for Gold. Unplaced followers stay in reserve.
 4. **Command.** Tap a marked square to step or an adjacent enemy to strike. Tap anywhere on your king’s square to **Hold**. On small boards a pause symbol marks that square. Arrow keys command the king directly. Red is a practice opponent.
-5. **Watch and listen.** Both kings commit their orders together. Each piece then gets 0.4 seconds and a short sound cue. Use the speaker below the board to mute or restore effects. Gold opens the first turn. The lead alternates. The turn report shows what just happened. Discover the pieces through play. The **Field guide** contains stories from the kingdom.
+5. **Watch and listen.** Both kings commit their orders together. Each visible action takes 0.4 seconds and has a short sound cue. Use the speaker below the board to mute or restore effects. Gold opens the first turn. The lead alternates. The turn report shows what just happened. Discover the pieces through play. The **Field guide** contains stories from the kingdom.
 6. **Experiment.** In untimed play, **Replay turn** shows the same sequence at half speed. **Skip playback** goes straight to the outcome. **Rewind turn** takes you back one turn so you can try another choice, even after defeat. You can undo up to 100 turns within the current battle.
 7. **Try the clock.** Enable **Five-second turns** during deployment. Five lights along the top of the board count down toward Gold. The last light turns red. Your latest valid order stands when the lights go out. Without an order, your king holds. The next five seconds start when playback finishes or you skip it. Rewind switches that battle to untimed play.
 
@@ -39,7 +39,7 @@ During deployment, use arrows to navigate and Enter to select a square. In battl
 
 The death of a king ends the war immediately. A king left alone can still fight. To save yours, move back to column A. On a subsequent turn, press **Left** or **4**, or click the **←** just outside the board beside your king to withdraw to reserve. A successful withdrawal ends the battle on the spot. Red retreats through column J.
 
-The victor gains ground based on its furthest surviving piece, with a minimum of one square. Watch the field slide. Pieces cut off beyond the edge go to the winner’s reserve or die if they belong to the defeated side. Survivors marked **◆** keep their ground and their wounds. Returning reserves marked **R** recover and can be placed again for free. Unspent coins carry over. Each replacement costs one coin, and there is no income yet.
+The victor gains ground based on its furthest surviving piece, with a minimum of one square. Watch the field slide. Pieces cut off beyond the edge go to the winner’s reserve or die if they belong to the defeated side. Survivors marked **◆** keep their ground and their wounds. Returning reserves marked **R** recover and can be placed again for free. Unspent coins carry over. There is no income yet.
 
 Faded crossbones mark a square with a body on it. Destroyed skeletons shatter without leaving a body. A number counts multiple bodies on the same square. You can walk across or deploy onto that square. The bones stay on the ground beneath passing pieces and move with the land as the front shifts.
 
@@ -54,6 +54,8 @@ The player view omits health, damage values and advance previews of army behavio
 | Path or command | Purpose |
 |---|---|
 | `shared/board.ts` | Public pieces, coordinates, events and legal king orders |
+| `shared/rules.ts` | One decision function per autonomous role and a separate function for king orders |
+| `shared/tactics.ts` | Shared target selection, movement and retreat |
 | `shared/game.ts` | Server-side resolver, roster, practice opponent, health and moving field |
 | `shared/protocol.ts` | Protocol types, action timing and public snapshots |
 | `server/` | Local HTTP host, deployment validation, timer, history and developer sessions |
@@ -63,8 +65,12 @@ The player view omits health, damage values and advance previews of army behavio
 | `npm.cmd run simulate` | Sample 1,000 repeatable formations with a stationary Gold king. Stop observing each after 100 turns. |
 | `npm.cmd run build` | Compile TypeScript into ignored `dist/`. Restart for server changes and reload for client changes. |
 
+To follow a turn, start at `resolve()` in `shared/game.ts`. Each piece reads the current field when its turn comes. Its rule returns one decision. `applyDecision()` updates the battle and records what the client can replay. An extra turn runs the rule again on the updated field.
+
+To add a role, register it in `RECRUITS` if it can be bought or directly in `ROLES` if it can only be summoned. Add its stats, rule, icon, Field Guide story and tests. A role that uses existing actions needs no new code in the turn loop. An optional `nextStep` lets a piece check the updated field once more before the next activation.
+
 ## Scope
 
 This is **single-player local practice**. The Node host listens on loopback. There are no accounts, saved campaigns or human matchmaking yet. The server stores wars in memory and checks deadlines on requests. A sleeping tab can miss one order before playback waits for the browser to return. The observation cutoff in the simulation has no effect on live battles.
 
-The artwork, army size, free replacements, opponent and coast distance are provisional.
+The artwork, recruitment prices, terrain layout, opponent and coast distance are provisional.

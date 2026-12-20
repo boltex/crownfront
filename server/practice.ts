@@ -75,7 +75,7 @@ export class Practice {
       remaining: this.deadline === null ? null : this.deadline - now,
       awaitingPlayback: this.awaitingPlayback, queued: this.queued,
       battle: { ...this.battle, coins: { ...this.battle.coins },
-        fallen: this.battle.fallen.filter(inside),
+        fallen: this.battle.fallen.filter(inside), pillars: this.battle.pillars.filter(inside),
         units: this.battle.units.map(visible), reserve: this.battle.reserve.map(visible) },
     };
   }
@@ -105,7 +105,7 @@ export class Practice {
       case "order": {
         const order = readOrder(input.order);
         if (this.placementEnds !== null || this.battle.result || this.awaitingPlayback || !order ||
-            !legal(this.battle.units, "gold", order)) return 400;
+            !legal(this.battle.units, "gold", order, this.battle.pillars)) return 400;
         if (this.deadline === null) {
           this.play(order);
           return 200;

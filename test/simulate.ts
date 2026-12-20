@@ -9,7 +9,7 @@ const totals: Record<string, number> = {};
 for (let i = 0; i < 1000; i++) {
   let state = opening();
   prepareOpponent(state);
-  const taken = new Set<string>();
+  const taken = new Set(state.pillars.map(square));
   for (const role of ["king", "knight", "sorcerer", "archer", "healer"]) {
     let choice = role;
     if (role === "knight" || role === "archer") choice = random() < 0.5 ? "archer" : "knight";
