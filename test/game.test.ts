@@ -1,9 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { afterEvent } from "../client/playback.js";
-import { COAST, inside, king, legal, square, WIDTH } from "../shared/board.js";
+import { COAST, fallenAfter, inside, king, legal, square, WIDTH } from "../shared/board.js";
 import type { Role, Side } from "../shared/board.js";
-import { advance, initiative, nextBattle, opening, opponent, resolve, restore, wounded } from "../shared/game.js";
+import { advance, buy, deployKing, initiative, nextBattle, opening, opponent, place, prepareOpponent,
+  resolve, restore, wounded } from "../shared/game.js";
 import type { Battle, Unit } from "../shared/game.js";
 import type { VisibleUnit } from "../shared/protocol.js";
 
@@ -15,7 +16,17 @@ function unit(side: Side, role: Role, x: number, y: number, slot = role === "kin
 }
 
 function position(...units: Unit[]): Battle {
-  return { ...opening(), units };
+  return { ...opening(), units, reserve: [] };
+}
+
+function formation() {
+  const b = opening();
+  prepareOpponent(b);
+  place(b, "gold", king(b.reserve, "gold")!.id, { x: 1, y: 3 });
+  for (const [role, x, y] of [["knight",3,2], ["sorcerer",2,2], ["archer",2,1], ["healer",2,4]] as const) {
+    place(b, "gold", buy(b, "gold", role)!.id, { x, y });
+  }
+  return b;
 }
 
 function hold(b: Battle) {
@@ -31,7 +42,7 @@ function actorIds(b: Battle) {
 }
 
 test("only unoccupied neighbours, adjacent enemies and the king's square are legal", () => {
-  const u = opening().units;
+  const u = formation().units;
   assert.ok(legal(u, "gold", { x: 1, y: 3 }));
   assert.ok(legal(u, "gold", { x: 0, y: 2 }));
   assert.ok(!legal(u, "gold", { x: 2, y: 4 }));
@@ -203,11 +214,12 @@ test("withdrawal stops the queue, shifts survivors, banks the winner's straggler
     assert.deepEqual(n.reserve.map(u => u.id).sort(), ["gold0","gold2","red0"]);
     assert.ok(![...n.units, ...n.reserve].some(u => u.id === "red1"));
     const fresh = nextBattle(n);
-    assert.equal(fresh.units.length, 10);
-    assert.equal(new Set(fresh.units.map(square)).size, 10);
-    assert.equal(king(fresh.units, loser)!.source, "reserve");
-    assert.deepEqual(king(fresh.units, loser)!.hp, [80,80,80,80]);
-    assert.deepEqual(king(fresh.units, loser)!.max, [80,80,80,80]);
+    assert.equal(fresh.units.length, 2);
+    assert.equal(new Set(fresh.units.map(square)).size, 2);
+    assert.deepEqual(fresh.reserve.map(u => u.id).sort(), ["gold0","gold2","red0"]);
+    assert.equal(king(fresh.reserve, loser)!.source, "reserve");
+    assert.deepEqual(king(fresh.reserve, loser)!.hp, [80,80,80,80]);
+    assert.deepEqual(king(fresh.reserve, loser)!.max, [80,80,80,80]);
     const kept = fresh.units.find(u => u.id === veteran.id)!;
     assert.equal(kept.hp[2], 17);
     assert.equal(kept.max[2], 75);
@@ -234,6 +246,8 @@ test("reaching either coast allows a last stand. The next retreat into the sea l
     assert.equal(n.front, direction * COAST);
     assert.equal(n.result?.final, false);
     const fresh = nextBattle(n);
+    deployKing(fresh, "gold");
+    deployKing(fresh, "red");
     const k = king(fresh.units, side)!;
     k.x = side === "gold" ? 0 : WIDTH - 1;
     k.y = 5;
@@ -257,7 +271,7 @@ test("the practice king can choose a fatal retreat, but a human in the same posi
 
 test("public events replay the final board exactly and never disclose hidden values", () => {
   for (let i = 0; i < 35; i++) {
-    let b = opening();
+    let b = formation();
     for (let step = 0; step < 40 && !b.result; step++) {
       const k = king(b.units, "gold")!;
       const choices = [];
@@ -270,10 +284,56 @@ test("public events replay the final board exactly and never disclose hidden val
       const n = resolve(b, { gold, red: opponent(b) });
       const visible = ({ id, x, y, side, role, source }: Unit): VisibleUnit => ({ id, x, y, side, role, source });
       assert.deepEqual(n.events.reduce(afterEvent, b.units.map(visible)), n.units.map(visible));
+      assert.deepEqual(n.events.reduce(fallenAfter, b.fallen), n.fallen);
       assert.doesNotMatch(JSON.stringify(n.events), /"(hp|max|power|damage)":/);
       assert.equal(new Set(n.units.map(square)).size, n.units.length);
       assert.ok(n.units.every(u => inside(u) && u.hp.every((v, j) => v > 0 && v <= u.max[j]!)));
       b = n;
     }
   }
+});
+
+test("fallen pieces stack anonymously and do not block a step or deployment", () => {
+  const target = unit("red", "knight", 4, 2);
+  target.hp[0] = 17;
+  const b = position(unit("gold", "king", 3, 2), target, unit("red", "king", 9, 5));
+  const cell = { x: 4, y: 2 };
+  b.fallen = [cell];
+  const n = resolve(b, { ...hold(b), gold: cell });
+  assert.deepEqual(n.fallen, [cell, cell]);
+  assert.deepEqual(b.fallen, [cell]);
+  const step = resolve(n, { ...hold(n), gold: cell });
+  assert.equal(square(king(step.units, "gold")!), "E3");
+  assert.deepEqual(step.fallen, n.fallen);
+  const fresh = opening();
+  fresh.fallen = n.fallen;
+  assert.ok(place(fresh, "gold", buy(fresh, "gold", "healer")!.id, cell));
+  assert.equal(fresh.fallen.length, 2);
+});
+
+test("the front carries bodies, including losses beyond the edge, back into view", () => {
+  const b = flank(unit("red", "knight", 0, 2));
+  b.fallen = [{ x: 0, y: 1 }, { x: 4, y: 1 }];
+  const n = resolve(b, { ...hold(b), red: "withdraw" });
+  assert.deepEqual(n.fallen, [{ x: -1, y: 1 }, { x: 3, y: 1 }, { x: -1, y: 2 }]);
+  const next = nextBattle(n);
+  deployKing(next, "gold");
+  deployKing(next, "red");
+  const back = resolve(next, { ...hold(next), gold: "withdraw" });
+  assert.deepEqual(back.fallen, [...b.fallen, { x: 0, y: 2 }]);
+});
+
+test("Red reuses reserves before paying for replacements and cannot replace losses for free", () => {
+  const b = formation();
+  assert.equal(b.coins.red, 6);
+  const saved = b.units.find(u => u.side === "red" && u.role === "archer")!;
+  b.units = b.units.filter(u => u !== saved);
+  b.reserve.push(saved);
+  prepareOpponent(b);
+  assert.ok(b.units.includes(saved));
+  assert.equal(b.coins.red, 6);
+  b.units = b.units.filter(u => u !== saved);
+  b.coins.red = 0;
+  prepareOpponent(b);
+  assert.ok(!b.units.some(u => u.side === "red" && u.role === "archer"));
 });

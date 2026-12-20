@@ -17,13 +17,18 @@ If you still have the earlier build open, reload once after restarting. Each loa
 
 ## Play your first battle
 
-1. **Deploy.** You lead Gold on the left. Try the suggested formation first. To change it, select a gold piece, then a destination on your half. Select a new follower to change its role. Bring one king and four followers, with at most one healer.
-2. **Command.** Choose **Begin battle**. Tap a marked square to step or an adjacent enemy to strike. Tap anywhere on your king’s square to **Hold**. On small boards a pause symbol marks that square. You can also navigate with arrow keys and select with Enter. Red is a practice opponent.
-3. **Watch and listen.** Both kings commit their orders together. Each piece then gets 0.4 seconds and a short sound cue. Use the speaker below the board to mute or restore effects. Gold opens the first turn. The lead alternates. The turn report shows what just happened. Discover the pieces through play. The **Field guide** contains stories from the kingdom.
-4. **Experiment.** In untimed play, **Replay turn** shows the same sequence at half speed. **Skip playback** goes straight to the outcome. **Rewind turn** takes you back one turn so you can try another choice, even after defeat. You can undo up to 100 turns within the current battle.
-5. **Try the clock.** Enable **Five-second turns** before deployment. Five lights along the top of the board count down toward Gold. The last light turns red. Your latest valid order stands when the lights go out. Without an order, your king holds. The next five seconds start when playback finishes or you skip it. Rewind switches that battle to untimed play.
+1. **Recruit.** You lead Gold on the left. Your half starts empty. Your king is free and waits in the reserve below the board. Spend up to **10 coins for the whole war**. Each follower costs one coin. You can buy any mix, including several of the same kind. Red pays from its own purse.
+2. **Deploy.** You have **30 seconds** before each battle. Buying selects a follower in reserve. Click a free square in A–E to place it, or leave it for later. Select your king or another reserve to place it the same way. Select a piece you just placed to move it, swap it with another movable piece or return it to reserve. Purchases are permanent.
+3. **Begin battle** starts early. When battle starts, any missing king takes the nearest open rear square, starting the search at A4 for Gold. Unplaced followers stay in reserve.
+4. **Command.** Tap a marked square to step or an adjacent enemy to strike. Tap anywhere on your king’s square to **Hold**. On small boards a pause symbol marks that square. Arrow keys command the king directly. Red is a practice opponent.
+5. **Watch and listen.** Both kings commit their orders together. Each piece then gets 0.4 seconds and a short sound cue. Use the speaker below the board to mute or restore effects. Gold opens the first turn. The lead alternates. The turn report shows what just happened. Discover the pieces through play. The **Field guide** contains stories from the kingdom.
+6. **Experiment.** In untimed play, **Replay turn** shows the same sequence at half speed. **Skip playback** goes straight to the outcome. **Rewind turn** takes you back one turn so you can try another choice, even after defeat. You can undo up to 100 turns within the current battle.
+7. **Try the clock.** Enable **Five-second turns** during deployment. Five lights along the top of the board count down toward Gold. The last light turns red. Your latest valid order stands when the lights go out. Without an order, your king holds. The next five seconds start when playback finishes or you skip it. Rewind switches that battle to untimed play.
 
-During those five seconds, press an arrow key to queue an order immediately. Press two arrows together for a diagonal, or use the number pad with Num Lock on or off. Each order starts from your king’s current square. You can change it until time runs out.
+During deployment, use arrows to navigate and Enter to select a square. In battle, every order starts from your king. Use the number pad with Num Lock on or off, or press **5** to hold.
+
+- **Untimed turns** accept an order 0.2 seconds after the first arrow press. Tap two perpendicular arrows within that window for a diagonal. No Enter needed.
+- **Five-second turns** queue an order immediately. Hold one arrow and press another for a diagonal. You can change your order until time runs out.
 
 | 7 ↖ | 8 ↑ | 9 ↗ |
 |:---:|:---:|:---:|
@@ -32,13 +37,15 @@ During those five seconds, press an arrow key to queue an order immediately. Pre
 
 ## The war between the seas
 
-The death of a king ends the war immediately. A king left alone can still fight. To save yours, move back to column A. On a subsequent turn, click the **←** just outside the board beside your king to withdraw to reserve. In timed play, **Left** or **4** from column A queues withdrawal immediately. In untimed play, press Left from the king’s square, then Enter. A successful withdrawal ends the battle on the spot. Red retreats through column J.
+The death of a king ends the war immediately. A king left alone can still fight. To save yours, move back to column A. On a subsequent turn, press **Left** or **4**, or click the **←** just outside the board beside your king to withdraw to reserve. A successful withdrawal ends the battle on the spot. Red retreats through column J.
 
-The victor gains ground based on its furthest surviving piece, with a minimum of one square. Watch the field slide. Pieces cut off beyond the edge go to the winner’s reserve or die if they belong to the defeated side. Survivors marked **◆** keep their ground and their wounds. Returning reserves marked **R** recover and can be placed again. For now, vacant slots get new recruits at no cost.
+The victor gains ground based on its furthest surviving piece, with a minimum of one square. Watch the field slide. Pieces cut off beyond the edge go to the winner’s reserve or die if they belong to the defeated side. Survivors marked **◆** keep their ground and their wounds. Returning reserves marked **R** recover and can be placed again for free. Unspent coins carry over. Each replacement costs one coin, and there is no income yet.
+
+Faded crossbones mark the centre of a square where a piece fell. A number counts multiple bodies on the same square. You can walk across or deploy onto that square. The bones stay on the ground beneath passing pieces and move with the land as the front shifts.
 
 The coast is 16 squares from the original front in either direction. You can still fight back when you reach it. The withdrawal arrow turns red at the coast. Retreating into the sea loses the war.
 
-**A quick first experiment** — Start untimed. Move B4 to A4 on turn one. Replay that turn, then withdraw. Look at the new line and the reserve. Before deploying again, rewind the withdrawal and try staying on the field.
+**A quick first experiment** — Buy two knights. Place one on D4 and leave the other in reserve. Begin battle with your king still in reserve to have it appear at A4. Withdraw immediately, then choose **Deploy next battle**. Check where the first knight ended up. You should still have eight coins and the second knight to place.
 
 ## Development
 

@@ -38,17 +38,25 @@
           <svg id="paths" viewBox="0 0 1000 700" aria-hidden="true"></svg>
         </div>
       </div>
+      <div id="reserve" role="group" aria-label="Reserve" hidden></div>
       <div class="tools">
         <button id="replay" disabled><svg aria-hidden="true"><use href="/icons.svg#replay"/></svg>Replay turn</button>
         <button id="sound" aria-label="Sound effects" aria-pressed="true"></button>
         <button id="undo" disabled><svg aria-hidden="true"><use href="/icons.svg#rewind"/></svg>Rewind turn</button>
       </div>
-      <div id="reserve" hidden></div>
     </section>
     <aside>
-      <div class="eyebrow"><span id="round">Battle 01</span><span id="turn" aria-live="polite" aria-atomic="true"></span></div>
+      <div class="eyebrow">
+        <span id="round">Battle 01</span>
+        <span id="turn" aria-live="polite" aria-atomic="true"></span>
+        <span id="placement" hidden><svg aria-hidden="true"><use href="/icons.svg#hourglass"/></svg><span id="seconds"></span></span>
+      </div>
       <h1 id="phase" aria-live="polite">Preparing…</h1>
       <p id="hint"></p>
+      <div id="shop" hidden>
+        <div class="shop-title"><span>Recruit</span><strong id="purse" aria-live="polite"></strong></div>
+        <div id="offers"></div>
+      </div>
       <div id="details"></div>
       <div id="actions"></div>
       <div id="debug" hidden></div>

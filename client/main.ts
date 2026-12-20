@@ -1,8 +1,8 @@
-import { at, atSea, COAST, friendlyHalf, HEIGHT, king, legal, ROLES, same, square, WIDTH } from "../shared/board.js";
+import { at, atSea, COAST, fallenAfter, FOLLOWER_COST, friendlyHalf, HEIGHT, inside, king, legal, ROLES, same, square, WIDTH } from "../shared/board.js";
 import type { Cell, Order, Role } from "../shared/board.js";
 import type { Command, View, VisibleUnit } from "../shared/protocol.js";
-import { WINDOW_MS } from "../shared/protocol.js";
-import { kingOrder } from "./commands.js";
+import { DEPLOY_MS, WINDOW_MS } from "../shared/protocol.js";
+import { KingKeys } from "./commands.js";
 import { afterEvent, animateEvent, describe, eventDuration, title } from "./playback.js";
 import { BattleSounds } from "./audio.js";
 
@@ -20,7 +20,6 @@ const pad = (n: number) => String(n).padStart(2, "0");
 const board = el("board");
 const clock = el("clock");
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
-const held = new Set<string>();
 const guide = el("guide") as HTMLDialogElement;
 
 const button = (id: string) => el(id) as HTMLButtonElement;
@@ -28,10 +27,11 @@ const withdraw = button("withdraw");
 const sounds = new BattleSounds();
 let view: View;
 let draft: VisibleUnit[] = [];
-let replayStart: VisibleUnit[] | null = null;
+let fallen: Cell[] = [];
+let replayStart: View["battle"] | null = null;
 let playing = false;
 let focusId = "";
-let timed = false;
+let placementDeadline: number | null = null;
 let busy = false;
 let deadline: number | null = null;
 let pendingOrder: Order | null = null;
@@ -74,7 +74,7 @@ function scenery() {
   el("scenery").innerHTML = svg;
 }
 
-// Only deployment and untimed orders use a movable keyboard focus on the grid.
+// Only deployment uses a movable keyboard focus on the grid.
 let cursorIndex = WIDTH * 3 + 1;
 let navigating = false;
 const cells = Array.from({ length: WIDTH * HEIGHT }, (_, i) => {
@@ -98,11 +98,6 @@ const cells = Array.from({ length: WIDTH * HEIGHT }, (_, i) => {
     else if (e.key === "ArrowDown") next += WIDTH;
     else if (e.key === "ArrowRight" && cell.x < WIDTH - 1) next++;
     else if (e.key === "ArrowLeft" && cell.x > 0) next--;
-    else if (e.key === "ArrowLeft" && !withdraw.hidden && button.classList.contains("selected")) {
-      e.preventDefault();
-      withdraw.focus();
-      return;
-    }
     else return;
     e.preventDefault();
     cells[next]?.button.focus();
@@ -111,14 +106,13 @@ const cells = Array.from({ length: WIDTH * HEIGHT }, (_, i) => {
   return { cell, button };
 });
 
-withdraw.onkeydown = e => {
-  if (!navigating || e.key !== "ArrowRight") return;
-  e.preventDefault();
-  board.querySelector<HTMLButtonElement>(".selected")?.focus();
-};
 withdraw.onclick = () => void send({ type: "order", order: "withdraw" });
 
-// Capture before the board's focus navigation. Timed orders need no click or Enter.
+const keys = new KingKeys(order => {
+  if (legal(draft, "gold", order)) void send({ type: "order", order });
+});
+
+// Capture king commands even when focus is outside the board.
 document.addEventListener("keydown", e => {
   if (guide.open || e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
   if (playing || view?.awaitingPlayback) {
@@ -127,42 +121,33 @@ document.addEventListener("keydown", e => {
     }
     return;
   }
-  if (deadline === null) return;
+  if (!view || view.deploying || view.battle.result || (busy && deadline === null)) return;
   if (e.target instanceof HTMLElement && (e.target.isContentEditable || e.target.matches("input, textarea, select"))) return;
   // Space on a focused toolbar button should still activate that button.
   if (e.key === " " && e.target instanceof HTMLButtonElement && !board.contains(e.target)) return;
   const k = king(draft, "gold");
-  if (!k) return;
-  const order = kingOrder(k, e.key, e.code, held);
-  if (!order) return;
+  if (!k || !keys.keyDown(k, e, view.timed)) return;
   e.preventDefault();
   e.stopPropagation();
   board.classList.add("keyboard-order");
   if (e.target instanceof HTMLButtonElement && (board.contains(e.target) || e.target === withdraw)) e.target.blur();
-  if (e.repeat || performance.now() >= deadline) return;
-  if (e.key.startsWith("Arrow") && !e.code.startsWith("Numpad")) held.add(e.key);
-  if (legal(draft, "gold", order)) void send({ type: "order", order });
 }, true);
-document.addEventListener("keyup", e => held.delete(e.key));
-window.addEventListener("blur", () => held.clear());
+document.addEventListener("keyup", e => keys.keyUp(e.key));
+window.addEventListener("blur", () => keys.clear());
 board.onpointermove = board.onpointerdown = () => board.classList.remove("keyboard-order");
 
 function choose(cell: Cell) {
   if (!view || (busy && deadline === null) || playing || view.battle.result) return;
-  const actor = draft.find(u => u.id === focusId);
   const other = at(draft, cell);
   if (view.deploying) {
-    if (!friendlyHalf(cell, "gold") || other?.side === "red") return;
-    if (actor && !same(actor, cell) && actor.source !== "survivor" && other?.source !== "survivor") {
-      if (other) {
-        other.x = actor.x;
-        other.y = actor.y;
-      }
-      Object.assign(actor, cell);
-      focusId = "";
-    } else {
-      focusId = other?.id === focusId ? "" : other?.id ?? "";
+    if (other?.side === "red") return;
+    const actor = draft.find(u => u.id === focusId);
+    if (focusId && friendlyHalf(cell, "gold") && actor?.source !== "survivor" &&
+        (!other || (actor && actor !== other && other.source !== "survivor"))) {
+      void send({ type: "place", id: focusId, to: cell });
+      return;
     }
+    focusId = other?.id === focusId ? "" : other?.id ?? "";
     render();
   } else if (legal(draft, "gold", cell)) {
     void send({ type: "order", order: cell });
@@ -171,14 +156,15 @@ function choose(cell: Cell) {
 
 function drawBoard() {
   const { deploying, battle, queued } = view;
-  navigating = !playing && !battle.result && !view.awaitingPlayback && view.remaining === null;
+  navigating = deploying;
   cells[cursorIndex]!.button.tabIndex = navigating ? 0 : -1;
   if (navigating) board.classList.remove("keyboard-order");
-  board.setAttribute("aria-label", playing || battle.result ? "Board" : deadline === null
+  board.setAttribute("aria-label", playing || battle.result ? "Board" : deploying
     ? "Board. Use the arrow keys to navigate and Enter to select."
-    : "Board. Arrows or the number pad queue an order immediately. Press 5 to hold.");
+    : "Board. Arrows or the number pad command your king. Press 5 to hold.");
   const commander = !deploying && !playing && !battle.result ? king(draft, "gold") : undefined;
   const selected = deploying ? focusId : commander?.id;
+  const placing = deploying && battle.reserve.some(u => u.id === focusId);
   withdraw.hidden = !commander || !legal(draft, "gold", "withdraw");
   if (commander && !withdraw.hidden) {
     const sea = atSea(battle.front, "gold");
@@ -189,16 +175,40 @@ function drawBoard() {
     withdraw.title = sea ? "Retreat into the sea · Lose war" : "Withdraw to reserve";
     withdraw.setAttribute("aria-label", withdraw.title);
   }
+  const layer = el("pieces");
+  const bodies = new Map<string, number>();
+  for (const cell of fallen.filter(inside)) bodies.set(square(cell), (bodies.get(square(cell)) ?? 0) + 1);
+  for (const marker of layer.querySelectorAll(".fallen")) {
+    if (!bodies.has(marker.id.slice(7))) marker.remove();
+  }
   for (const { cell, button } of cells) {
     const u = at(draft, cell);
+    const location = square(cell);
+    const count = bodies.get(location);
+    if (count) {
+      const id = "fallen-" + location;
+      const marker = el(id) ?? document.createElement("div");
+      marker.id = id;
+      marker.className = "fallen" + (u ? " occupied" : "");
+      marker.style.left = cell.x * 100 / WIDTH + "%";
+      marker.style.top = cell.y * 100 / HEIGHT + "%";
+      if (!marker.isConnected) {
+        marker.innerHTML = icon("fallen") + "<b></b>";
+        layer.append(marker);
+      }
+      marker.querySelector("b")!.textContent = count > 1 ? String(count) : "";
+    }
     const active = !playing && !battle.result && u && selected === u.id;
     const choice = !playing && !deploying && !battle.result && legal(draft, "gold", cell);
     button.className = ["cell", (cell.x + cell.y) % 2 ? "dark" : "",
       deploying && cell.x >= WIDTH / 2 ? "enemyHalf" : "",
+      placing && !u && friendlyHalf(cell, "gold") ? "available" : "",
+      count ? "has-fallen" : "",
       active ? "selected" : choice ? u ? "attack" : "choice" : "",
       !playing && queued && queued !== "withdraw" && same(queued, cell) ? "queued" : ""].join(" ");
     const info = u ? " · " + u.side + " " + u.role + (deploying ? " · " + u.source : "") : "";
-    button.title = square(cell) + info + (choice ? active ? " · Hold" : u ? " · Strike" : " · Step" : "");
+    button.title = location + info + (count ? " · " + count + " fallen" : "") +
+      (choice ? active ? " · Hold" : u ? " · Strike" : " · Step" : "");
     button.setAttribute("aria-label", button.title);
   }
   for (const piece of el("pieces").querySelectorAll(".piece")) {
@@ -237,48 +247,86 @@ function describeUnit(u: VisibleUnit) {
     <span>${title(u.source)}</span></div><p>${lore[u.role]}</p>`;
 }
 
+function drawReserve() {
+  const tray = el("reserve");
+  const { battle, deploying } = view;
+  tray.hidden = !deploying && !battle.reserve.length;
+  tray.innerHTML = '<span class="eyebrow">Reserve</span>';
+  for (const side of ["gold", "red"] as const) {
+    if (deploying && side === "red") continue;
+    for (const role of ROLES) {
+      const group = battle.reserve.filter(u => u.side === side && u.role === role);
+      if (!group.length) continue;
+      const item = document.createElement(deploying ? "button" : "span");
+      item.className = "reserve-unit " + side;
+      const name = title(role);
+      item.innerHTML = icon(role) + '<span>' + name + '</span>' +
+        (group.length > 1 ? "<b>×" + group.length + "</b>" : "");
+      item.title = title(side) + " " + name + " · " + group.length + " in reserve";
+      item.setAttribute("aria-label", item.title);
+      if (deploying) {
+        const selected = group.some(u => u.id === focusId);
+        item.setAttribute("aria-pressed", String(selected));
+        item.onclick = event => {
+          if (busy) return;
+          focusId = selected ? "" : group[0]!.id;
+          render();
+          if (event.detail === 0) cells[cursorIndex]!.button.focus();
+        };
+      }
+      tray.append(item);
+    }
+  }
+  if (tray.childElementCount === 1) tray.insertAdjacentHTML("beforeend", "<em>Empty</em>");
+}
+
+for (const role of ROLES) {
+  if (role === "king") continue;
+  const offer = document.createElement("button");
+  const label = title(role);
+  offer.setAttribute("aria-label", "Buy " + label + " for " + FOLLOWER_COST + " coin");
+  offer.title = "Buy " + label + " for the reserve";
+  offer.innerHTML = icon(role) + label + "<span>" + FOLLOWER_COST + icon("coin") + "</span>";
+  offer.onclick = async event => {
+    await send({ type: "buy", role });
+    if (event.detail === 0 && view.deploying && focusId) cells[cursorIndex]!.button.focus();
+  };
+  el("offers").append(offer);
+}
+
 function deployment() {
   el("phase").textContent = "Deploy your army";
-  const selected = draft.find(u => u.id === focusId);
-  el("hint").textContent = selected?.source === "survivor"
-    ? "This survivor holds the same ground. Select another piece to deploy it."
-    : selected ? "Choose a free square on your half or swap with another movable piece."
-    : view.battle.round > 1 ? "Survivors (◆) hold their ground. Place returning reserves (R) and new recruits."
-    : "Select a gold piece to move it. Select a follower to change its role.";
-  if (selected) {
-    describeUnit(selected);
-    if (selected.role !== "king" && selected.source === "recruit") {
-      const choices = document.createElement("div");
-      choices.className = "choices";
-      for (const role of ROLES) {
-        if (role === "king") continue;
-        const b = document.createElement("button");
-        b.textContent = title(role);
-        b.className = role === selected.role ? "current" : "";
-        b.disabled = role === "healer" && draft.some(u => u.side === "gold" && u.role === "healer" && u !== selected);
-        b.onclick = () => {
-          if (busy) return;
-          selected.role = role;
-          delete selected.debug;
-          render();
-        };
-        choices.append(b);
-      }
-      el("details").append(choices);
-    }
-  } else {
-    el("details").innerHTML = "<p>Slay the Red king or drive him into the sea. The coast lies " + COAST + " squares from the starting line.</p>";
+  const { coins, reserve, round } = view.battle;
+  const placed = draft.find(u => u.id === focusId);
+  const ready = reserve.find(u => u.id === focusId);
+  el("purse").innerHTML = icon("coin") + coins.gold + (coins.gold === 1 ? " coin" : " coins");
+  for (const offer of el("offers").querySelectorAll("button")) offer.disabled = coins.gold < FOLLOWER_COST;
+  el("hint").textContent = placed?.source === "survivor"
+    ? "Survivors (◆) hold their ground and keep their wounds."
+    : placed ? "Select a free square to move, or another movable piece to swap."
+    : ready ? "Place your " + ready.role + " on a free square in A–E, or leave it in reserve."
+    : round > 1 ? "Survivors (◆) stay put. Select a reserve or buy a follower to place in A–E."
+    : "Buy a follower or select a reserve, then choose a free square in A–E.";
+  if (placed) describeUnit(placed);
+  if (placed && placed.source !== "survivor") {
+    actionButton("Return " + title(placed.role) + " to reserve", () =>
+      void send({ type: "place", id: placed.id, to: null }), false);
   }
-  el("actions").innerHTML = '<label><input type="checkbox" id="timed">Five-second turns</label>';
-  const timedOption = el("timed") as HTMLInputElement;
-  timedOption.checked = timed;
-  timedOption.onchange = () => { timed = timedOption.checked; };
+  const label = document.createElement("label");
+  label.innerHTML = '<input type="checkbox" id="timed">Five-second turns';
+  const timer = label.querySelector("input")!;
+  timer.checked = view.timed;
+  timer.onchange = () => void send({ type: "timer", timed: timer.checked });
+  el("actions").append(label);
   actionButton(icon("swords") + " Begin battle", () => {
     sounds.unlock();
     soundControl();
-    const army = draft.filter(u => u.side === "gold").map(({ id, x, y, role }) => ({ id, x, y, role }));
-    void send({ type: "deploy", army, timed });
+    void send({ type: "deploy" });
   });
+  const note = king(draft, "gold")
+    ? "Unspent coins and reserves carry over."
+    : "An unplaced king starts at the rear when battle begins.";
+  el("actions").insertAdjacentHTML("beforeend", '<p class="muster-note">' + note + "</p>");
 }
 
 function orderLabel(order: Order | null) {
@@ -319,8 +367,9 @@ function battlePanel() {
   } else if (k) {
     el("phase").textContent = "Command your king";
     const lead = title(battle.first) + " acts first. ";
-    const controls = remaining === null ? "Tap a marked square to step or strike, or your king to hold."
-      : "Each light lasts one second. Use arrows, the number pad or a marked square. Press 5 or tap your king to hold.";
+    const controls = (remaining === null ? "Press two arrows within 0.2 seconds for a diagonal. "
+      : "Each light lasts one second. ") +
+      "Use arrows, the number pad or a marked square to step or strike. Press 5 or tap your king to hold.";
     el("hint").textContent = lead + controls +
       (atSea(battle.front, "gold") ? " The sea is behind you. Retreating loses the war."
         : !withdraw.hidden ? " Use the left arrow to withdraw to reserve." : "");
@@ -330,20 +379,20 @@ function battlePanel() {
 }
 
 function render() {
-  const { front, round, turn, result, reserve } = view.battle;
+  const { front, round, turn, result } = view.battle;
   el("front").textContent = front ? `Front · ${front > 0 ? "Gold" : "Red"} +${Math.abs(front)} / ${COAST}` : "Front · Even";
   el("meter").innerHTML = '<i class="loss"></i><b></b><i class="gain"></i>';
   el("meter").style.setProperty("--loss", Math.max(0, -front) / COAST * 100 + "%");
   el("meter").style.setProperty("--gain", Math.max(0, front) / COAST * 100 + "%");
   el("round").textContent = "Battle " + pad(round);
   const order = view.remaining === null ? "" : " · " + orderLabel(view.queued);
-  el("turn").textContent = view.deploying ? "Practice" : "Turn " + pad(result ? turn - 1 : turn) + order;
+  el("turn").textContent = view.deploying ? "" : "Turn " + pad(result ? turn - 1 : turn) + order;
+  el("placement").hidden = el("shop").hidden = !view.deploying;
+  document.body.classList.toggle("deploying", view.deploying);
   button("undo").disabled = !view.canRewind;
   button("replay").disabled = !replayStart || view.remaining !== null;
   button("reset").disabled = false;
-  el("reserve").hidden = reserve.length === 0;
-  el("reserve").innerHTML = '<span>Reserve</span>' + reserve.map(u =>
-    '<span class="' + u.side + '">' + icon(u.role) + title(u.side) + " " + u.role + "</span>").join("");
+  drawReserve();
   el("actions").replaceChildren();
   el("details").replaceChildren();
   drawBoard();
@@ -358,11 +407,13 @@ function render() {
   }
 }
 
-async function playback(start: VisibleUnit[], events: View["battle"]["events"], replay: boolean) {
+async function playback(start: View["battle"], events: View["battle"]["events"], replay: boolean) {
+  keys.clear();
   const controller = new AbortController();
   playing = true;
   document.body.classList.add("playing");
-  draft = start;
+  draft = start.units;
+  fallen = start.fallen;
   button("undo").disabled = button("replay").disabled = button("reset").disabled = true;
   el("debug").hidden = true;
   el("actions").replaceChildren();
@@ -384,12 +435,14 @@ async function playback(start: VisibleUnit[], events: View["battle"]["events"], 
       sounds.play(event, duration);
       await animateEvent(event, controller.signal, duration);
       draft = afterEvent(draft, event);
+      fallen = fallenAfter(fallen, event);
       drawBoard();
     }
   } finally {
     playing = false;
     document.body.classList.remove("playing");
     draft = structuredClone(view.battle.units);
+    fallen = view.battle.fallen;
   }
 }
 
@@ -403,6 +456,7 @@ async function send(command: Command | "new" | "refresh") {
     return;
   }
   const previous = view;
+  if (deadline === null) keys.clear();
   busy = true;
   el("alert").textContent = "";
   try {
@@ -414,12 +468,21 @@ async function send(command: Command | "new" | "refresh") {
     if (response.status === 404) throw new Error("This practice session expired. Start a new war.");
     if (!response.ok && response.status !== 409) throw new Error("Order declined. Try again.");
     view = await response.json() as View;
-    deadline = view.remaining === null ? null : performance.now() + view.remaining;
+    const now = performance.now();
+    deadline = view.remaining === null ? null : now + view.remaining;
+    placementDeadline = view.placementRemaining === null ? null : now + view.placementRemaining;
     updateClock();
-    focusId = "";
+    if (view.deploying && typeof command === "object" && command.type === "buy") {
+      focusId = view.battle.reserve.find(u => u.side === "gold" && u.role === command.role)?.id ?? "";
+    } else if (view.deploying && typeof command === "object" && command.type === "place") {
+      const placed = previous.battle.reserve.find(u => u.id === command.id);
+      focusId = view.battle.reserve.find(u => u.side === "gold" && u.role === placed?.role)?.id ?? "";
+    } else if (typeof command !== "object" || command.type !== "timer" || !view.deploying) {
+      focusId = "";
+    }
     if (previous?.id === view.id && previous.battle.round === view.battle.round &&
         previous.battle.turn + 1 === view.battle.turn) {
-      replayStart = previous.battle.units;
+      replayStart = previous.battle;
       await playback(replayStart, view.battle.events, false);
     } else if (command === "new" || (typeof command === "object" && ["rewind", "next", "deploy"].includes(command.type))) {
       replayStart = null;
@@ -430,10 +493,13 @@ async function send(command: Command | "new" | "refresh") {
       return;
     }
     draft = structuredClone(view.battle.units);
+    fallen = view.battle.fallen;
     render();
-    if (response.status === 409) el("alert").textContent = "That turn has already closed.";
+    if (response.status === 409) el("alert").textContent = previous.deploying
+      ? "Placement ended before that change arrived." : "That turn has already closed.";
   } catch (error) {
     deadline = null;
+    placementDeadline = null;
     updateClock();
     button("reset").disabled = false;
     el("alert").textContent = error instanceof TypeError ? "Can't reach the local server. Check the terminal and reload."
@@ -449,16 +515,23 @@ async function send(command: Command | "new" | "refresh") {
 }
 
 function updateClock() {
-  clock.hidden = deadline === null;
-  if (deadline === null) {
-    held.clear();
-    return;
-  }
-  const left = Math.max(0, deadline - performance.now());
+  const end = placementDeadline ?? deadline;
+  if (deadline === null) keys.clear();
+  clock.hidden = end === null;
+  if (end === null) return;
+  const placement = placementDeadline !== null;
+  const duration = placement ? DEPLOY_MS : WINDOW_MS;
+  const left = Math.max(0, end - performance.now());
   const seconds = Math.ceil(left / 1000);
   const shown = reducedMotion.matches ? seconds * 1000 : left;
-  clock.style.setProperty("--left", shown / WINDOW_MS * 100 + "%");
-  if (clock.dataset.seconds !== String(seconds)) {
+  clock.style.setProperty("--left", shown / duration * 100 + "%");
+  if (clock.dataset.seconds !== String(seconds) || clock.getAttribute("aria-valuemax") !== String(duration / 1000)) {
+    if (placement) {
+      el("seconds").textContent = "0:" + pad(seconds);
+      el("placement").classList.toggle("urgent", seconds <= 5);
+    }
+    clock.setAttribute("aria-label", placement ? "Time left to deploy" : "Time left to order your king");
+    clock.setAttribute("aria-valuemax", String(duration / 1000));
     clock.dataset.seconds = String(seconds);
     clock.setAttribute("aria-valuenow", String(seconds));
     clock.setAttribute("aria-valuetext", seconds + (seconds === 1 ? " second left" : " seconds left"));
@@ -467,7 +540,7 @@ function updateClock() {
 }
 
 setInterval(() => {
-  if (deadline !== null) updateClock();
+  if (deadline !== null || placementDeadline !== null) updateClock();
 }, 50);
 
 el("ranks").innerHTML = Array.from({ length: HEIGHT }, (_, i) => "<span>" + (i + 1) + "</span>").join("");
@@ -481,7 +554,10 @@ button("replay").onclick = async () => {
 };
 el("undo").onclick = () => void send({ type: "rewind" });
 el("reset").onclick = () => void send("new");
-el("help").onclick = () => guide.showModal();
+el("help").onclick = () => {
+  keys.clear();
+  guide.showModal();
+};
 soundControl();
 scenery();
 void send("new");

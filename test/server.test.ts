@@ -2,39 +2,109 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createApp } from "../server/http.js";
 import { Practice } from "../server/practice.js";
-import { COAST, king } from "../shared/board.js";
-import { WINDOW_MS } from "../shared/protocol.js";
+import { COAST, king, square } from "../shared/board.js";
+import { DEPLOY_MS, WINDOW_MS } from "../shared/protocol.js";
 import type { View } from "../shared/protocol.js";
 
-function deploy(timed = false, view = new Practice().view("", 0)) {
-  const army = view.battle.units.filter(u => u.side === "gold").map(({ id, x, y, role }) => ({ id, x, y, role }));
-  return { version: view.version, type: "deploy", timed, army };
+function act(g: Practice, input: object, now = 0) {
+  const { version } = g.view("", now);
+  assert.equal(g.apply({ version, ...input }, now), 200);
+  return g.view("", now);
 }
 
-test("deployment validates identity, roles, occupied squares, camps and the king", () => {
-  const game = new Practice();
-  const before = game.view("", 0);
-  for (const bad of [{ x: 7 }, { x: 1.5 }, { y: -1 }, { x: 1, y: 3 }, { role: "king" },
-    { role: "healer" }, { role: "toString" }, { role: "wizard" }, { id: "unknown" }]) {
-    const input = deploy();
-    Object.assign(input.army[1]!, bad);
-    assert.equal(game.apply(input, 0), 400);
-    assert.deepEqual(game.view("", 0), before);
+function placeKing(g: Practice, x = 1, y = 3) {
+  const id = king(g.view("", 0).battle.reserve, "gold")!.id;
+  return act(g, { type: "place", id, to: { x, y } });
+}
+
+test("the shop spends a single war budget, permits ten healers and never sells kings", () => {
+  const g = new Practice();
+  const initial = g.view("", 0);
+  assert.equal(initial.battle.coins.gold, 10);
+  assert.equal(initial.battle.units.filter(u => u.side === "gold").length, 0);
+  assert.deepEqual(initial.battle.reserve.map(u => u.role), ["king"]);
+  for (const role of ["king", "wizard", "toString", null, 0]) {
+    assert.equal(g.apply({ type: "buy", role, version: 0 }, 0), 400);
   }
-  assert.equal(game.apply(deploy(), 0), 200);
-  assert.equal(game.apply({ ...deploy(), version: 1 }, 0), 400);
+  for (let i = 0; i < 10; i++) {
+    const v = act(g, { type: "buy", role: "healer" });
+    assert.equal(v.battle.coins.gold, 9 - i);
+    assert.equal(g.apply({ type: "buy", role: "healer", version: v.version - 1 }, 0), 409);
+    act(g, { type: "place", id: v.battle.reserve.at(-1)!.id, to: { x: i % 5, y: Math.floor(i / 5) } });
+  }
+  assert.equal(g.apply({ type: "buy", role: "archer", version: 20 }, 0), 400);
+  const v = act(g, { type: "deploy" });
+  assert.equal(v.battle.units.filter(u => u.side === "gold" && u.role === "healer").length, 10);
+  assert.equal(v.battle.coins.gold, 0);
+  assert.equal(square(king(v.battle.units, "gold")!), "A4");
+  assert.equal(g.apply({ type: "buy", role: "knight", version: v.version }, 0), 400);
+});
+
+test("deployment rejects forgery, enemy squares and overlaps, and supports swapping and benching", () => {
+  const g = new Practice();
+  const v = act(g, { type: "buy", role: "knight" });
+  const id = v.battle.reserve.at(-1)!.id;
+  const k = placeKing(g);
+  for (const bad of [{ to: { x: 5, y: 1 } }, { to: { x: 1.5, y: 1 } }, { to: { x: 0, y: -1 } },
+    { to: { x: 1, y: 3 } }, { to: "withdraw" }, { to: null }, { id: "unknown" },
+    { id: king(k.battle.units, "red")!.id }, { type: "deploy", army: [] }]) {
+    assert.equal(g.apply({ type: "place", version: k.version, id, to: { x: 0, y: 3 }, ...bad }, 0), 400);
+    assert.deepEqual(g.view("", 0), k);
+  }
+  act(g, { type: "place", id, to: { x: 0, y: 1 } });
+  const swapped = act(g, { type: "place", id, to: { x: 1, y: 3 } });
+  assert.equal(square(king(swapped.battle.units, "gold")!), "A2");
+  const benched = act(g, { type: "place", id, to: null });
+  assert.equal(benched.battle.reserve[0]?.id, id);
+  assert.equal(benched.battle.coins.gold, 9);
+});
+
+test("placement expiry deploys only the missing king, closest to home, without resetting purchases", () => {
+  const g = new Practice(false, 500);
+  const end = 500 + DEPLOY_MS;
+  const v = act(g, { type: "buy", role: "knight" }, 800);
+  act(g, { type: "place", id: v.battle.reserve.at(-1)!.id, to: { x: 0, y: 3 } }, 1000);
+  act(g, { type: "buy", role: "healer" }, 2000);
+  const last = act(g, { type: "timer", timed: true }, end - 1);
+  assert.equal(last.placementRemaining, 1);
+  assert.equal(g.apply({ type: "buy", role: "knight", version: last.version }, end), 409);
+  const start = g.view("", end);
+  assert.equal(start.deploying, false);
+  assert.equal(start.remaining, WINDOW_MS);
+  assert.equal(start.battle.coins.gold, 8);
+  assert.equal(square(king(start.battle.units, "gold")!), "A3");
+  assert.deepEqual(start.battle.reserve.map(u => u.role), ["healer"]);
+  assert.equal(g.apply({ type: "place", id: start.battle.reserve[0]!.id, to: { x: 2, y: 3 }, version: start.version }, end), 400);
+});
+
+test("AFK placement, a full rear file and a manually placed king all end with one king", () => {
+  const empty = new Practice().view("", DEPLOY_MS);
+  assert.equal(empty.battle.coins.gold, 10);
+  assert.equal(square(king(empty.battle.units, "gold")!), "A4");
+  const full = new Practice();
+  for (let y = 0; y < 7; y++) {
+    const v = act(full, { type: "buy", role: "archer" });
+    act(full, { type: "place", id: v.battle.reserve.at(-1)!.id, to: { x: 0, y } });
+  }
+  assert.equal(square(king(full.view("", DEPLOY_MS).battle.units, "gold")!), "B4");
+  const manual = new Practice();
+  placeKing(manual, 4, 5);
+  const deployed = manual.view("", DEPLOY_MS);
+  assert.deepEqual(deployed.battle.units.filter(u => u.side === "gold").map(square), ["E6"]);
 });
 
 test("last valid order wins. Playback takes none of the next five seconds", () => {
   const g = new Practice();
-  assert.equal(g.apply(deploy(true), 0), 200);
-  const order = { type: "order", version: 1, order: { x: 0, y: 2 } };
-  assert.equal(g.apply(order, 100), 200);
-  const second = { ...order, version: 2, order: { x: 2, y: 3 } };
-  assert.equal(g.apply(second, 300), 200);
-  assert.equal(g.apply({ type: "order", version: 3, order: { x: 9, y: 9 } }, 400), 400);
+  placeKing(g);
+  act(g, { type: "timer", timed: true });
+  act(g, { type: "deploy" });
+  const order = { type: "order", order: { x: 0, y: 2 } };
+  act(g, order, 100);
+  const second = { ...order, order: { x: 2, y: 3 } };
+  const { version } = act(g, second, 300);
+  assert.equal(g.apply({ type: "order", version, order: { x: 9, y: 9 } }, 400), 400);
   assert.deepEqual(g.view("", WINDOW_MS - 1).queued, second.order);
-  assert.equal(g.apply({ ...order, version: 3 }, WINDOW_MS), 409);
+  assert.equal(g.apply({ ...order, version }, WINDOW_MS), 409);
   const after = g.view("", WINDOW_MS);
   assert.equal(after.queued, null);
   assert.equal(king(after.battle.units, "gold")?.x, 2);
@@ -48,76 +118,65 @@ test("last valid order wins. Playback takes none of the next five seconds", () =
   assert.equal(king(g.view("", 25000).battle.units, "gold")?.x, 2);
 });
 
-test("rewind restores initiative, pools and the pre-withdrawal position for an untimed branch", () => {
+test("rewind restores initiative, reserves, coins and pools for an untimed branch", () => {
   const g = new Practice(true);
-  const input = deploy(true);
-  input.army[0]!.x = 0;
-  g.apply(input, 0);
-  const before = g.view("", 0);
-  assert.equal(g.apply({ type: "order", version: 1, order: "withdraw" }, 300), 200);
+  act(g, { type: "buy", role: "archer" });
+  act(g, { type: "timer", timed: true });
+  const before = act(g, { type: "deploy" });
+  act(g, { type: "order", order: "withdraw" }, 300);
   const end = g.view("", WINDOW_MS);
   assert.equal(end.battle.result?.reason, "withdrawal");
   assert.equal(end.awaitingPlayback, false);
-  assert.ok(end.battle.reserve.length);
-  assert.equal(g.apply({ type: "rewind", version: end.version }, 9000), 200);
-  const rewound = g.view("", 120000);
+  assert.equal(end.battle.reserve.length, 2);
+  const rewound = act(g, { type: "rewind" }, 9000);
   assert.equal(rewound.remaining, null);
   assert.deepEqual(rewound.battle, before.battle);
-  assert.equal(g.apply({ type: "order", version: rewound.version, order: { x: 1, y: 3 } }, 120000), 200);
-  assert.equal(g.view("", 120000).battle.result, undefined);
+  assert.equal(act(g, { type: "order", order: { x: 1, y: 3 } }, 120000).battle.result, undefined);
 });
 
-test("normal responses contain no health or rules. Developer sessions include independent pools", () => {
+test("normal responses omit health. Developer mode includes independent pools", () => {
   const g = new Practice();
-  assert.equal(g.apply(deploy(), 0), 200);
-  assert.equal(g.apply({ type: "order", version: 1, order: { x: 1, y: 3 } }, 100), 200);
-  assert.doesNotMatch(JSON.stringify(g.view("", 100)), /"(hp|max|debug|damage|rule|power)":/);
-  const debug = new Practice(true);
-  const v = debug.view("", 0);
-  assert.deepEqual(king(v.battle.units, "gold")!.debug?.max, [80,80,80,80]);
-  assert.notEqual(v.battle.units[1]!.debug?.max, v.battle.units[1]!.debug?.hp);
+  act(g, { type: "deploy" });
+  const v = act(g, { type: "order", order: { x: 1, y: 3 } });
+  assert.doesNotMatch(JSON.stringify(v), /"(hp|max|debug|damage|rule|power)":/);
+  const debug = new Practice(true).view("", 0);
+  assert.deepEqual(king(debug.battle.reserve, "gold")!.debug?.max, [80,80,80,80]);
+  assert.notEqual(debug.battle.units[1]!.debug?.max, debug.battle.units[1]!.debug?.hp);
 });
 
-test("only returning reserves and new recruits may be placed, only recruits may change roles", () => {
+test("survivors stay fixed. Unspent money and unused reserves carry to the next battle", () => {
   const g = new Practice();
-  const input = deploy();
-  input.army[0]!.x = 0;
-  assert.equal(g.apply(input, 0), 200);
-  assert.equal(g.apply({ type: "order", version: 1, order: "withdraw" }, 1), 200);
-  assert.equal(g.apply({ type: "next", version: 2 }, 2), 200);
-  const draft = g.view("", 2);
-  assert.equal(draft.battle.round, 2);
-  assert.equal(draft.battle.front, -1);
-  assert.equal(draft.canRewind, false);
-  const changed = deploy(false, draft);
-  const veteran = draft.battle.units.find(u => u.side === "gold" && u.source === "survivor")!;
-  changed.army.find(u => u.id === veteran.id)!.x = 0;
-  assert.equal(g.apply(changed, 3), 400);
-  const swap = deploy(false, draft);
-  swap.army.find(u => u.role === "king")!.role = "knight";
-  assert.equal(g.apply(swap, 4), 400);
-  assert.equal(g.apply(deploy(false, draft), 5), 200);
+  const veteran = act(g, { type: "buy", role: "knight" }).battle.reserve.at(-1)!;
+  act(g, { type: "place", id: veteran.id, to: { x: 2, y: 1 } });
+  const spare = act(g, { type: "buy", role: "healer" }).battle.reserve.at(-1)!;
+  act(g, { type: "deploy" });
+  act(g, { type: "order", order: "withdraw" });
+  const v = act(g, { type: "next" }, 300);
+  assert.equal(v.battle.round, 2);
+  assert.equal(v.battle.front, -1);
+  assert.equal(v.canRewind, false);
+  assert.equal(v.placementRemaining, DEPLOY_MS);
+  assert.equal(v.battle.coins.gold, 8);
+  assert.equal(v.battle.reserve.length, 2);
+  assert.equal(square(v.battle.units.find(u => u.id === veteran.id)!), "D2");
+  for (const to of [null, { x: 1, y: 1 }]) {
+    assert.equal(g.apply({ type: "place", id: veteran.id, to, version: v.version }, 301), 400);
+  }
+  assert.equal(g.apply({ type: "place", id: spare.id, to: { x: 3, y: 1 }, version: v.version }, 301), 400);
+  act(g, { type: "place", id: spare.id, to: { x: 3, y: 2 } }, 302);
+  assert.equal(act(g, { type: "buy", role: "healer" }, 303).battle.coins.gold, 7);
 });
 
 test("repeated retreats reach the coast, then lose at sea, without a deployment dead end", () => {
   const g = new Practice();
-  const command = (input: object) => {
-    const version = g.view("", 0).version;
-    assert.equal(g.apply({ ...input, version }, 0), 200);
-    return g.view("", 0);
-  };
-  let v = g.view("", 0);
   for (let i = 0; i <= COAST; i++) {
-    const input = deploy(false, v);
-    const k = input.army.find(u => u.role === "king")!;
-    k.x = 0;
-    k.y = [0,1,2,3,4,5,6].find(y => !v.battle.units.some(u => u.x === 0 && u.y === y && u.id !== k.id))!;
-    command(input);
-    v = command({ type: "order", order: "withdraw" });
+    act(g, { type: "deploy" });
+    const v = act(g, { type: "order", order: "withdraw" });
     if (v.battle.result?.final) break;
     assert.equal(v.battle.result?.reason, "withdrawal");
-    v = command({ type: "next" });
+    act(g, { type: "next" });
   }
+  const v = g.view("", 0);
   assert.equal(v.battle.front, -COAST);
   assert.deepEqual(v.battle.result, { winner: "red", reason: "sea", final: true });
   assert.equal(g.apply({ type: "next", version: v.version }, 0), 400);
@@ -157,7 +216,7 @@ test("HTTP serves only published assets and rejects malformed, oversized and dup
   const url = base + "/" + game.id;
   assert.equal((await post(url, "bad")).status, 400);
   assert.equal((await post(url, "x".repeat(5000))).status, 413);
-  assert.equal((await post(url, JSON.stringify(deploy()))).status, 200);
+  assert.equal((await post(url, JSON.stringify({ type: "deploy", version: 0 }))).status, 200);
   const body = JSON.stringify({ type: "order", version: 1, order: { x: 1, y: 3 } });
   assert.equal((await post(url, body)).status, 200);
   const stale = await post(url, body);

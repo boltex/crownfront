@@ -1,10 +1,77 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { kingOrder } from "../client/commands.js";
+import { KingKeys, kingOrder } from "../client/commands.js";
 import { legal } from "../shared/board.js";
+import type { Order } from "../shared/board.js";
 
 const king = { id: "gold0", role: "king", side: "gold", x: 1, y: 3 } as const;
 const keys = new Set<string>();
+const press = (key: string, code = key) => ({ key, code, repeat: false });
+
+test("untimed arrows commit once at 200 ms from the first press, including two separate taps", t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const sent: Order[] = [];
+  const input = new KingKeys(order => sent.push(order));
+  input.keyDown(king, press("ArrowUp"), false);
+  input.keyUp("ArrowUp");
+  t.mock.timers.tick(150);
+  input.keyDown(king, press("ArrowRight"), false);
+  t.mock.timers.tick(49);
+  assert.deepEqual(sent, []);
+  t.mock.timers.tick(1);
+  assert.deepEqual(sent, [{ x: 2, y: 2 }]);
+  input.keyDown(king, { ...press("ArrowRight"), repeat: true }, false);
+  t.mock.timers.tick(500);
+  assert.equal(sent.length, 1);
+  input.keyDown(king, press("ArrowDown"), false);
+  t.mock.timers.tick(200);
+  assert.deepEqual(sent[1], { x: 1, y: 4 });
+});
+
+test("only the completed untimed direction can move, strike or withdraw", t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const edge = { ...king, x: 0 };
+  const ally = { ...king, role: "knight", id: "ally" } as const;
+  const sent: Order[] = [];
+  const input = new KingKeys(order => {
+    if (legal([edge, ally], "gold", order)) sent.push(order);
+  });
+  input.keyDown(edge, press("ArrowLeft"), false);
+  input.keyDown(edge, press("ArrowUp"), false);
+  t.mock.timers.tick(200);
+  assert.deepEqual(sent, []); // Off-board diagonal must never surrender.
+  input.keyDown(edge, press("ArrowRight"), false); // Ally blocks a straight step.
+  input.keyDown(edge, press("ArrowDown"), false);
+  t.mock.timers.tick(200);
+  input.keyDown(edge, press("ArrowLeft"), false);
+  t.mock.timers.tick(200);
+  assert.deepEqual(sent, [{ x: 1, y: 4 }, "withdraw"]);
+});
+
+test("cancelling or choosing the keypad leaves no delayed arrow command", t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const sent: Order[] = [];
+  const input = new KingKeys(order => sent.push(order));
+  input.keyDown(king, press("ArrowDown"), false);
+  input.clear();
+  t.mock.timers.tick(250);
+  input.keyDown(king, press("ArrowLeft"), false);
+  input.keyDown(king, press("PageUp", "Numpad9"), false);
+  input.keyDown(king, press("5", "Numpad5"), false);
+  assert.deepEqual(sent, [{ x: 2, y: 2 }, { x: 1, y: 3 }]);
+  t.mock.timers.tick(250);
+  assert.equal(sent.length, 2);
+});
+
+test("timed arrows still queue immediately and combine only while held", () => {
+  const sent: Order[] = [];
+  const input = new KingKeys(order => sent.push(order));
+  input.keyDown(king, press("ArrowRight"), true);
+  input.keyDown(king, press("ArrowUp"), true);
+  input.keyUp("ArrowRight");
+  input.keyDown(king, press("ArrowDown"), true);
+  assert.deepEqual(sent, [{ x: 2, y: 3 }, { x: 2, y: 2 }, { x: 1, y: 4 }]);
+});
 
 test("all nine keypad positions work with Num Lock on or off, including hold", () => {
   const unlocked = ["End", "ArrowDown", "PageDown", "ArrowLeft", "Clear", "ArrowRight", "Home", "ArrowUp", "PageUp"];

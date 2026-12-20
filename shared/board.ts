@@ -2,8 +2,11 @@
 export const WIDTH = 10;
 export const HEIGHT = 7;
 export const COAST = 16;
+export const STARTING_COINS = 10;
+export const FOLLOWER_COST = 1;
 export const ROLES = ["king", "knight", "archer", "healer", "sorcerer"] as const;
 export type Role = typeof ROLES[number];
+export type Follower = Exclude<Role, "king">;
 export type Side = "gold" | "red";
 export type Cell = { x: number; y: number };
 export type Order = Cell | "withdraw";
@@ -27,6 +30,18 @@ export const at = <T extends Cell>(units: T[], cell: Cell) => units.find(u => sa
 export const king = <T extends Piece>(units: T[], side: Side) => units.find(u => u.side === side && u.role === "king");
 export const steps = (a: Cell, b: Cell) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
 export const friendlyHalf = (cell: Cell, side: Side) => side === "gold" ? cell.x < WIDTH / 2 : cell.x >= WIDTH / 2;
+
+// One coordinate per body. Keep off-screen positions so a returning front can
+// uncover the same ground. Neither occupancy nor pathfinding reads this list.
+export function fallenAfter(fallen: Cell[], event: Event): Cell[] {
+  if (event.kind === "hit" && event.lethal) {
+    return [...fallen, { x: event.target.x, y: event.target.y }];
+  }
+  if (event.kind === "shift") {
+    return [...fallen, ...event.lost].map(({ x, y }) => ({ x: x - event.gain, y }));
+  }
+  return fallen;
+}
 
 export function legal(units: Piece[], side: Side, order: Order): boolean {
   const k = king(units, side);

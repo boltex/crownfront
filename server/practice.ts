@@ -1,8 +1,8 @@
-import { friendlyHalf, inside, king, legal, ROLES, square } from "../shared/board.js";
-import type { Order, Role } from "../shared/board.js";
-import { nextBattle, opening, opponent, resolve, restore } from "../shared/game.js";
+import { inside, king, legal } from "../shared/board.js";
+import type { Order } from "../shared/board.js";
+import { buy, deployKing, nextBattle, opening, opponent, place, prepareOpponent, resolve } from "../shared/game.js";
 import type { Battle, Unit } from "../shared/game.js";
-import { WINDOW_MS } from "../shared/protocol.js";
+import { DEPLOY_MS, WINDOW_MS } from "../shared/protocol.js";
 import type { View, VisibleUnit } from "../shared/protocol.js";
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -15,42 +15,27 @@ function readOrder(value: unknown): Order | null {
   return { x: value.x, y: value.y };
 }
 
-function place(current: Unit[], placements: unknown): Unit[] | null {
-  const units = structuredClone(current);
-  const own = units.filter(u => u.side === "gold");
-  if (!Array.isArray(placements) || placements.length !== own.length) return null;
-  for (const u of own) {
-    const p: unknown = placements.find(p => record(p) && p.id === u.id);
-    if (!record(p) || !ROLES.includes(p.role as Role) || typeof p.x !== "number" || typeof p.y !== "number") return null;
-    if (u.source === "survivor") {
-      if (u.x !== p.x || u.y !== p.y || p.role !== u.role) return null;
-      continue;
-    }
-    if (u.role !== p.role) {
-      if (u.source !== "recruit" || u.role === "king" || p.role === "king") return null;
-      u.role = p.role as Role;
-      restore(u);
-    }
-    u.x = p.x;
-    u.y = p.y;
-    if (!inside(u) || !friendlyHalf(u, "gold")) return null;
-  }
-  if (own.filter(u => u.role === "healer").length > 1 || new Set(units.map(square)).size !== units.length) return null;
-  return units;
-}
-
 export class Practice {
   private battle = opening();
   private version = 0;
-  private deploying = true;
+  private placementEnds: number | null;
+  private timed = false;
   private history: Battle[] = [];
   private deadline: number | null = null;
   private queued: Order | null = null;
   private awaitingPlayback = false;
   private readonly debug: boolean;
 
-  constructor(debug = false) {
+  constructor(debug = false, now = 0) {
     this.debug = debug;
+    this.placementEnds = now + DEPLOY_MS;
+    prepareOpponent(this.battle);
+  }
+
+  private begin(now: number) {
+    deployKing(this.battle, "gold");
+    this.placementEnds = null;
+    this.deadline = this.timed ? now + WINDOW_MS : null;
   }
 
   private play(order: Order) {
@@ -66,6 +51,10 @@ export class Practice {
   // In local practice the next five seconds begin on playback acknowledgement.
   // A background tab can miss one order, never an unseen series of turns.
   private expire(now: number) {
+    if (this.placementEnds !== null && now >= this.placementEnds) {
+      this.begin(now);
+      this.version++;
+    }
     if (this.deadline !== null && now >= this.deadline) {
       this.play(this.queued ?? king(this.battle.units, "gold")!);
     }
@@ -80,10 +69,13 @@ export class Practice {
       return unit;
     };
     return {
-      id, version: this.version, deploying: this.deploying, canRewind: this.history.length > 0,
+      id, version: this.version, deploying: this.placementEnds !== null, timed: this.timed,
+      placementRemaining: this.placementEnds === null ? null : this.placementEnds - now,
+      canRewind: this.history.length > 0,
       remaining: this.deadline === null ? null : this.deadline - now,
       awaitingPlayback: this.awaitingPlayback, queued: this.queued,
-      battle: { ...this.battle, units: this.battle.units.map(visible), reserve: this.battle.reserve.map(visible) },
+      battle: { ...this.battle, coins: { ...this.battle.coins }, fallen: this.battle.fallen.filter(inside),
+        units: this.battle.units.map(visible), reserve: this.battle.reserve.map(visible) },
     };
   }
 
@@ -92,18 +84,26 @@ export class Practice {
     if (!record(input)) return 400;
     if (input.version !== this.version) return 409;
     switch (input.type) {
-      case "deploy": {
-        if (!this.deploying || typeof input.timed !== "boolean") return 400;
-        const units = place(this.battle.units, input.army);
-        if (!units) return 400;
-        this.battle = { ...this.battle, units };
-        this.deploying = false;
-        this.deadline = input.timed ? now + WINDOW_MS : null;
+      case "buy":
+        if (this.placementEnds === null || !buy(this.battle, "gold", input.role)) return 400;
+        break;
+      case "place": {
+        if (this.placementEnds === null || typeof input.id !== "string") return 400;
+        const to = readOrder(input.to);
+        if (to === "withdraw" || (!to && input.to !== null) || !place(this.battle, "gold", input.id, to)) return 400;
         break;
       }
+      case "timer":
+        if (this.placementEnds === null || typeof input.timed !== "boolean") return 400;
+        this.timed = input.timed;
+        break;
+      case "deploy":
+        if (this.placementEnds === null || "army" in input) return 400;
+        this.begin(now);
+        break;
       case "order": {
         const order = readOrder(input.order);
-        if (this.deploying || this.battle.result || this.awaitingPlayback || !order ||
+        if (this.placementEnds !== null || this.battle.result || this.awaitingPlayback || !order ||
             !legal(this.battle.units, "gold", order)) return 400;
         if (this.deadline === null) {
           this.play(order);
@@ -121,6 +121,7 @@ export class Practice {
         const previous = this.history.pop();
         if (!previous) return 400;
         this.battle = previous;
+        this.timed = false;
         this.queued = null;
         this.awaitingPlayback = false;
         this.deadline = null;
@@ -130,7 +131,8 @@ export class Practice {
         if (!this.battle.result || this.battle.result.final) return 400;
         this.history = [];
         this.battle = nextBattle(this.battle);
-        this.deploying = true;
+        prepareOpponent(this.battle);
+        this.placementEnds = now + DEPLOY_MS;
         break;
       default: return 400;
     }

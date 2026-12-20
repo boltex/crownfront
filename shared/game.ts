@@ -1,4 +1,5 @@
-import { at, atSea, COAST, friendlyHalf, HEIGHT, home, inside, king, legal, other, steps, WIDTH } from "./board.js";
+import { at, atSea, COAST, fallenAfter, FOLLOWER_COST, friendlyHalf, HEIGHT, home, inside, king, legal,
+  other, ROLES, STARTING_COINS, steps, WIDTH } from "./board.js";
 import type { Action, Cell, Deployment, Event, Order, Piece, Result, Role, Side } from "./board.js";
 import type { Pools } from "./protocol.js";
 
@@ -12,6 +13,8 @@ export type Unit = Piece & {
 export type Battle = {
   units: Unit[];
   reserve: Unit[];
+  coins: Record<Side, number>;
+  fallen: Cell[];
   first: Side;
   turn: number;
   round: number;
@@ -47,50 +50,105 @@ function heal(u: Unit) {
   }
 }
 
-type Slot = [Role, number, number];
-const initial: Record<Side, Slot[]> = {
-  gold: [["king", 1, 3], ["knight", 3, 2], ["sorcerer", 2, 2], ["archer", 2, 1], ["healer", 2, 4]],
-  red: [["king", 8, 3], ["knight", 7, 4], ["knight", 6, 1], ["archer", 7, 5], ["healer", 8, 2]],
-};
-
-function recruit(side: Side, slot: number, round: number): Unit {
-  const [role, x, y] = initial[side][slot]!;
-  return { id: side + "-" + slot + "-" + round, side, role, slot, x, y, source: "recruit",
-    hp: [...base[role]], max: [...base[role]] };
+function recruit(side: Side, role: Role, slot: number, round: number): Unit {
+  return { id: side + "-" + slot + "-" + round, side, role, slot, x: -1, y: -1,
+    source: role === "king" ? "reserve" : "recruit", hp: [...base[role]], max: [...base[role]] };
 }
 
 export function opening(): Battle {
-  const units = (["gold", "red"] as const).flatMap(side => initial[side].map((_, i) => recruit(side, i, 1)));
-  return { units, reserve: [], first: "gold", round: 1, turn: 1, front: 0, events: [] };
+  return {
+    units: [], reserve: [recruit("gold", "king", 0, 1), recruit("red", "king", 0, 1)],
+    coins: { gold: STARTING_COINS, red: STARTING_COINS }, fallen: [],
+    first: "gold", round: 1, turn: 1, front: 0, events: [],
+  };
 }
 
-// Survivors keep even their exact squares. Reserves reclaim their slots before
-// any dead followers are replaced. A blocked muster point uses the nearest vacancy.
+// Purchases are permanent. A living follower keeps its initiative slot in reserve.
+export function buy(b: Battle, side: Side, role: unknown): Unit | undefined {
+  if (b.coins[side] < FOLLOWER_COST || role === "king" || !ROLES.some(r => r === role)) return;
+  const roster = [...b.units, ...b.reserve].filter(u => u.side === side);
+  const slot = 1 + Math.max(0, ...roster.map(u => u.slot));
+  const u = recruit(side, role as Role, slot, b.round);
+  b.coins[side] -= FOLLOWER_COST;
+  b.reserve.push(u);
+  return u;
+}
+
+// Both camps use the same placement rules. A null destination returns a piece
+// to reserve. Exchanging two movable pieces never touches the treasury.
+export function place(b: Battle, side: Side, id: string, to: Cell | null): boolean {
+  const active = b.units.find(u => u.id === id);
+  const u = active ?? b.reserve.find(u => u.id === id);
+  if (!u || u.side !== side || u.source === "survivor") return false;
+  if (to === null) {
+    if (!active) return false;
+    b.units.splice(b.units.indexOf(u), 1);
+    u.x = u.y = -1;
+    b.reserve.push(u);
+    return true;
+  }
+  if (!inside(to) || !friendlyHalf(to, side)) return false;
+  const { x, y } = to;
+  const other = at(b.units, to);
+  if (other && (!active || other.side !== side || other.source === "survivor")) return false;
+  if (other) {
+    other.x = u.x;
+    other.y = u.y;
+  }
+  if (!active) {
+    b.reserve.splice(b.reserve.indexOf(u), 1);
+    b.units.push(u);
+  }
+  u.x = x;
+  u.y = y;
+  return true;
+}
+
+const cells = Array.from({ length: WIDTH * HEIGHT }, (_, i) => ({ x: i % WIDTH, y: Math.floor(i / WIDTH) }));
+
+export function deployKing(b: Battle, side: Side) {
+  if (king(b.units, side)) return;
+  const k = king(b.reserve, side)!;
+  // Search the rear file first, from the middle out, then the next file.
+  const free = cells.filter(c => friendlyHalf(c, side) && !at(b.units, c));
+  const middle = (HEIGHT - 1) / 2;
+  const best = free.sort((a, c) => Math.abs(a.x - home(side)) - Math.abs(c.x - home(side)) ||
+    Math.abs(a.y - middle) - Math.abs(c.y - middle))[0]!;
+  place(b, side, k.id, best);
+}
+
 export function nextBattle(previous: Battle): Battle {
   if (!previous.result || previous.result.final) throw new Error("Cannot redeploy");
-  const round = previous.round + 1;
   const units = structuredClone(previous.units);
   for (const u of units) u.source = "survivor";
-  for (const side of ["gold", "red"] as const) {
-    for (const [slot, [, x, y]] of initial[side].entries()) {
-      if (units.some(u => u.side === side && u.slot === slot)) continue;
-      const saved = previous.reserve.find(u => u.side === side && u.slot === slot);
-      const u = saved ? structuredClone(saved) : recruit(side, slot, round);
-      if (saved) {
-        u.source = "reserve";
-        restore(u);
-      } else if (u.role === "healer" && [...units, ...previous.reserve].some(p => p.side === side && p.role === "healer")) {
-        u.role = "knight";
-        restore(u);
-      }
-      const cells = Array.from({ length: WIDTH * HEIGHT }, (_, i) => ({ x: i % WIDTH, y: Math.floor(i / WIDTH) }));
-      const place = cells.filter(p => friendlyHalf(p, side) && !at(units, p))
-        .sort((p, q) => distance2(p, { x, y }) - distance2(q, { x, y }))[0]!;
-      Object.assign(u, place);
-      units.push(u);
-    }
+  const reserve = structuredClone(previous.reserve);
+  for (const u of reserve) {
+    u.source = "reserve";
+    u.x = u.y = -1;
+    restore(u);
   }
-  return { units, front: previous.front, first: previous.first, round, turn: 1, reserve: [], events: [] };
+  return { units, reserve, coins: { ...previous.coins }, fallen: [...previous.fallen],
+    front: previous.front, first: previous.first, round: previous.round + 1, turn: 1, events: [] };
+}
+
+// Red prefers its old practice formation, using veterans before spending any coins.
+export function prepareOpponent(b: Battle) {
+  const formation: [Role, number, number][] = [
+    ["king", 8, 3], ["knight", 7, 4], ["knight", 6, 1], ["archer", 7, 5], ["healer", 8, 2],
+  ];
+  const remaining = b.units.filter(u => u.side === "red");
+  for (const [role, x, y] of formation) {
+    const index = remaining.findIndex(u => u.role === role);
+    if (index >= 0) {
+      remaining.splice(index, 1);
+      continue;
+    }
+    const u = b.reserve.find(u => u.side === "red" && u.role === role) ?? buy(b, "red", role);
+    if (!u) continue;
+    const free = cells.filter(c => friendlyHalf(c, "red") && !at(b.units, c));
+    const best = free.sort((a, c) => distance2(a, { x, y }) - distance2(c, { x, y }))[0];
+    if (best) place(b, "red", u.id, best);
+  }
 }
 
 const distance2 = (a: Cell, b: Cell) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
@@ -235,7 +293,7 @@ export function resolve(start: Battle, orders: Record<Side, Order>): Battle {
     throw new Error("Illegal order or finished battle");
   }
   const b: Battle = { ...start, units: structuredClone(start.units), reserve: [...start.reserve],
-    turn: start.turn + 1, events: [] };
+    coins: { ...start.coins }, turn: start.turn + 1, events: [] };
   const queue = initiative(b);
   b.first = other(start.first);
   while (queue.length && !b.result) {
@@ -270,5 +328,6 @@ export function resolve(start: Battle, orders: Record<Side, Order>): Battle {
       }
     }
   }
+  b.fallen = b.events.reduce(fallenAfter, start.fallen);
   return b;
 }

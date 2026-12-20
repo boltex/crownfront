@@ -46,7 +46,7 @@ export function createApp() {
           if (now - session.seen > 30 * 60_000) sessions.delete(key);
         }
         if (sessions.size >= 64) sessions.delete(sessions.keys().next().value!);
-        const game = new Practice(path.endsWith("?debug=1"));
+        const game = new Practice(path.endsWith("?debug=1"), now);
         sessions.set(id, { game, seen: now });
         return reply(201, game.view(id, now));
       }

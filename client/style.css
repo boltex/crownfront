@@ -88,6 +88,13 @@ small { color: #d0d7ca; margin-top: 5px; font-size: 10px }
   flex: 1; clip-path: polygon(0 50%, 5px 0, calc(100% - 5px) 0, 100% 50%, calc(100% - 5px) 100%, 5px 100%);
   background: linear-gradient(#fff5be, var(--light) 35%, var(--light) 55%, var(--shade));
 }
+.deploying .lights i + i { display: none }
+#placement:not([hidden]) {
+  display: inline-flex; align-items: center; gap: 5px; color: #ffe3a0;
+  font: 600 16px/1.2 "Segoe UI", sans-serif; font-variant-numeric: tabular-nums; letter-spacing: .04em;
+}
+#placement svg { width: 17px; height: 17px }
+#placement.urgent { color: var(--red) }
 #clock::after {
   content: ""; position: absolute; left: var(--left); top: 50%; width: clamp(9px, 1.6cqw, 14px);
   aspect-ratio: 1; transform: translate(-50%, -50%) rotate(45deg); transition: left 50ms linear;
@@ -113,17 +120,30 @@ small { color: #d0d7ca; margin-top: 5px; font-size: 10px }
 }
 .cell.dark { background-color: #a3a380 }
 .cell.enemyHalf { filter: brightness(.85) saturate(.9) }
+.cell.available::after {
+  content: ""; position: absolute; inset: 6%; border-radius: 4px;
+  border: 1px solid #294d3445; background: #cff48915;
+}
+.cell.available:hover::after { border-color: #fcf8cd; background: #fff69d42 }
 :where(#board:not(.keyboard-order)) .cell:hover, .cell.selected { box-shadow: inset 0 0 0 3px #fff1af, inset 0 0 30px #f6cd6aab }
 .cell:focus-visible { outline-offset: -4px }
 .cell[tabindex="-1"]:focus-visible:not(.queued) { outline: none }
 .cell.choice::before { content: ""; width: 23%; height: 23%; background: #184c42aa; border-radius: 50%; box-shadow: 0 0 0 2px #f8f2c655 }
+.cell.choice.has-fallen::before { width: 80%; height: 80%; background: transparent; border: 2px solid #184c42aa }
 .cell.attack { box-shadow: inset 0 0 0 4px #b83221; background-color: #e77f5c }
 .cell.queued { outline: 4px solid #fff2aa; outline-offset: -4px; background-color: #68b583 }
 #pieces, #paths { pointer-events: none }
-.piece {
+.piece, .fallen {
   display: grid; place-items: center; position: absolute; width: 10%; height: calc(100% / 7);
-  filter: drop-shadow(0 3px 2px #27190366);
 }
+.piece { z-index: 1; filter: drop-shadow(0 3px 2px #27190366) }
+.fallen { color: #493a27 }
+.fallen svg { width: 88%; height: 88%; opacity: .55 }
+.fallen b {
+  position: absolute; right: 5%; bottom: 5%; font-size: clamp(9px, 1.55cqw, 13px);
+  line-height: 1; color: #493a27cf;
+}
+.fallen.occupied b { inset: 4% auto auto 4%; color: #392b19; text-shadow: 0 0 2px #fff1c5 }
 .token {
   display: grid; place-items: center; width: 75%; aspect-ratio: 1; border-radius: 50%;
   background: linear-gradient(145deg, #ffeba2, #cc882a 80%); color: #402607;
@@ -193,9 +213,25 @@ p { margin: 0 0 16px; color: #c4cec5 }
 }
 .primary:hover { color: #231706; filter: brightness(1.09) }
 .secondary { width: 100%; margin-top: 8px; border: 1px solid var(--line); border-radius: 4px }
-.choices { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 14px }
-.choices button { flex: 1; border: 1px solid var(--line); font-size: 14px; border-radius: 3px }
-.choices .current { background: #dbaf6130; color: #f5ce83; border-color: #dfb166a3 }
+.deploying aside { align-self: start; margin-top: 50px }
+.deploying #hint { font-size: 14px; min-height: 3em }
+.shop-title, #purse, #offers span { display: flex; align-items: center }
+.shop-title { justify-content: space-between; border-top: 1px solid var(--line); padding-top: 14px; margin-bottom: 10px }
+.shop-title > span { font: 21px var(--serif) }
+#purse { color: #ffda87; gap: 6px; font-variant-numeric: tabular-nums }
+#purse svg { width: 20px; height: 20px }
+#offers { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 7px }
+#offers button, button.reserve-unit {
+  min-height: 44px; border: 1px solid var(--line); border-radius: 4px;
+  background: linear-gradient(#ecdc9f0e, #ecdc9f04); font-size: 13px;
+}
+#offers button { padding: 7px; justify-content: start; gap: 5px }
+#offers button > svg { color: var(--brass); flex-shrink: 0; width: 21px; height: 21px }
+#offers span { margin-left: auto; gap: 2px; color: #f5cd7e; font-size: 12px }
+#offers span svg { width: 14px; height: 14px }
+#offers button:enabled:hover, button.reserve-unit:hover { background: #dbae5520; border-color: #dbba78aa }
+.deploying #actions .secondary { margin: 0 0 14px }
+.muster-note { margin: 10px 0 0; font-size: 13px; text-align: center; color: var(--muted) }
 #alert { color: #ffc493; font-size: 14px }
 #alert:not(:empty) { margin-top: 12px }
 #turn { letter-spacing: .07em }
@@ -221,6 +257,7 @@ dialog button { font-size: 32px; padding: 0; line-height: 1 }
   h1 { font-size: 26px; margin-top: 8px }
   #actions, #details { padding-top: 12px; margin-top: 12px }
   .tools { margin-top: 4px }
+  .deploying aside { margin-top: 0 }
 }
 @media (max-width: 540px) {
   header { height: 54px }
@@ -255,10 +292,28 @@ dialog button { font-size: 32px; padding: 0; line-height: 1 }
   background: #143131; border: 1px solid var(--brass); color: #faeac2; border-radius: 4px;
 }
 #reserve:not([hidden]) {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 12px;
-  padding: 8px 12px; border-top: 1px solid var(--line); font-size: 14px;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+  margin-top: 12px; padding: 7px 10px; background: #0b1d1ec9;
+  border: 1px solid var(--line); border-radius: 5px; font-size: 13px;
 }
-#reserve svg { width: 21px; height: 21px; vertical-align: middle; margin-right: 4px }
+.deploying #reserve { min-height: 60px }
+#reserve .eyebrow { margin: 0 6px; letter-spacing: .1em }
+#reserve em { color: var(--muted) }
+.reserve-unit { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px }
+.reserve-unit svg { width: 22px; height: 22px }
+button.reserve-unit[aria-pressed="true"] {
+  color: #fff1c5; border-color: #ffe491; background: #cd943b45; box-shadow: inset 0 0 0 2px #e0b76c3b;
+}
+@container (max-width: 640px) {
+  #reserve:has(.reserve-unit:nth-of-type(4)) .reserve-unit span { display: none }
+}
+@container (max-width: 520px) {
+  .reserve-unit { padding: 3px 5px; gap: 2px }
+  .reserve-unit span { display: none }
+  button.reserve-unit { min-width: 39px }
+  #reserve:not([hidden]) { gap: 4px; padding-inline: 5px }
+  #reserve .eyebrow { margin: 0 3px; font-size: 10px }
+}
 #debug { margin-top: 16px; font: 12px/1.6 Consolas, monospace; white-space: pre; overflow: auto }
 #roles h3 { color: var(--brass); display: flex; gap: 6px; align-items: center }
 .signature { font: italic 16px/1.5 var(--serif); color: var(--brass); margin: 20px 0 0 }
@@ -270,4 +325,15 @@ dialog button { font-size: 32px; padding: 0; line-height: 1 }
 @media (max-width: 540px) {
   .track { font-size: 9px; letter-spacing: .07em }
   #turn { letter-spacing: .03em }
+  .deploying main { margin: 10px auto; gap: 6px }
+  .deploying #reserve { margin-top: 7px; min-height: 54px; padding-block: 4px }
+  .deploying .tools { margin-top: 0 }
+  .deploying aside { padding: 15px }
+  .deploying h1 { margin-block: 5px }
+  .deploying #hint { margin-bottom: 8px }
+  .shop-title { padding-top: 7px; margin-bottom: 7px }
+  .deploying #actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 9px; padding-top: 9px }
+  .deploying #actions label { font-size: 13px; gap: 5px; margin: 0 }
+  .deploying #actions .primary { flex: 1; white-space: nowrap; padding: 11px 8px; font-size: 14px }
+  .deploying #actions .secondary, .muster-note { width: 100%; margin: 0 }
 }
