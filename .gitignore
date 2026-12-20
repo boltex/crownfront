@@ -8,3 +8,5 @@ coverage/
 Thumbs.db
 .DS_Store
 *.blend[0-9]*
+/PLAN.md
+/docs/

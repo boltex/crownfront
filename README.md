@@ -2,11 +2,9 @@
 
 A small browser strategy game in which you deploy an autonomous army and command just its king. Crownfront is a working title.
 
-**[Project plan and open decisions](PLAN.md)** · [2008 and 2010 prototype review](docs/prototypes.md)
-
 ## Run locally
 
-Use Node.js 24 or newer. From PowerShell in `C:\prog\crownfront`, run the following on a fresh checkout.
+Install Node.js 24 or newer. From the root of a fresh checkout, run these commands in PowerShell.
 
 ```powershell
 npm.cmd ci
@@ -37,7 +35,7 @@ The coast is 24 squares from the original front in either direction. You can sti
 
 ## Development
 
-The player view omits health, damage values and advance previews of army behaviour. [Developer mode](http://127.0.0.1:4317/?debug=1) starts a separate local session with a table of current and maximum values by square. L, C, F and E are laceration, contusion, fire and electricity. The [design plan](PLAN.md) and [prototype notes](docs/prototypes.md) contain mechanical spoilers.
+The player view omits health, damage values and advance previews of army behaviour. [Developer mode](http://127.0.0.1:4317/?debug=1) starts a separate local session with a table of current and maximum values by square. L, C, F and E are laceration, contusion, fire and electricity.
 
 | Path or command | Purpose |
 |---|---|
@@ -55,4 +53,4 @@ The player view omits health, damage values and advance previews of army behavio
 
 This is **single-player local practice**. The Node host listens on loopback. There are no accounts, saved campaigns or human matchmaking yet. The server stores wars in memory and checks deadlines on requests. A sleeping tab can miss one order before playback waits for the browser to return. The observation cutoff in the simulation has no effect on live battles.
 
-The artwork, army size, free replacements, opponent and coast distance are provisional. The old prototype files and their networking services are unnecessary to run Crownfront.
+The artwork, army size, free replacements, opponent and coast distance are provisional.
