@@ -74,7 +74,8 @@ export class Practice {
       canRewind: this.history.length > 0,
       remaining: this.deadline === null ? null : this.deadline - now,
       awaitingPlayback: this.awaitingPlayback, queued: this.queued,
-      battle: { ...this.battle, coins: { ...this.battle.coins }, fallen: this.battle.fallen.filter(inside),
+      battle: { ...this.battle, coins: { ...this.battle.coins },
+        fallen: this.battle.fallen.filter(inside),
         units: this.battle.units.map(visible), reserve: this.battle.reserve.map(visible) },
     };
   }

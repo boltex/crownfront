@@ -23,7 +23,7 @@ test("the shop spends a single war budget, permits ten healers and never sells k
   assert.equal(initial.battle.coins.gold, 10);
   assert.equal(initial.battle.units.filter(u => u.side === "gold").length, 0);
   assert.deepEqual(initial.battle.reserve.map(u => u.role), ["king"]);
-  for (const role of ["king", "wizard", "toString", null, 0]) {
+  for (const role of ["king", "skeleton", "wizard", "toString", null, 0]) {
     assert.equal(g.apply({ type: "buy", role, version: 0 }, 0), 400);
   }
   for (let i = 0; i < 10; i++) {
@@ -38,6 +38,32 @@ test("the shop spends a single war budget, permits ten healers and never sells k
   assert.equal(v.battle.coins.gold, 0);
   assert.equal(square(king(v.battle.units, "gold")!), "A4");
   assert.equal(g.apply({ type: "buy", role: "knight", version: v.version }, 0), 400);
+});
+
+test("practice can recruit a necromancer and rewind a raise without disclosing corpse details", () => {
+  const g = new Practice();
+  for (const [role, x, y] of [["knight", 4, 1], ["necromancer", 3, 3]] as const) {
+    const id = act(g, { type: "buy", role }).battle.reserve.at(-1)!.id;
+    act(g, { type: "place", id, to: { x, y } });
+  }
+  let v = act(g, { type: "deploy" });
+  const hold = { type: "order", order: { x: 0, y: 3 } };
+  for (let turn = 1; turn < 6; turn++) v = act(g, hold);
+  const raised = act(g, hold);
+  assert.ok(raised.battle.events.some(e => e.kind === "raise"));
+  assert.equal(raised.battle.coins.gold, 8);
+  assert.equal(square(raised.battle.units.find(u => u.role === "skeleton")!), "D2");
+  assert.deepEqual(act(g, { type: "rewind" }).battle, v.battle);
+  assert.deepEqual(act(g, hold).battle, raised.battle);
+  const shattered = act(g, hold);
+  assert.ok(shattered.battle.events.some(e => e.kind === "hit" && e.lethal && e.target.role === "skeleton"));
+  assert.deepEqual(shattered.battle.fallen, []);
+  assert.deepEqual(act(g, { type: "rewind" }).battle, raised.battle);
+  for (let i = 0; i < 10 && !v.battle.result; i++) {
+    v = act(g, hold);
+    assert.doesNotMatch(JSON.stringify(v), /"(hp|max|slot)":/);
+    for (const body of v.battle.fallen) assert.deepEqual(Object.keys(body), ["x", "y"]);
+  }
 });
 
 test("deployment rejects forgery, enemy squares and overlaps, and supports swapping and benching", () => {

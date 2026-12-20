@@ -17,7 +17,7 @@ If you still have the earlier build open, reload once after restarting. Each loa
 
 ## Play your first battle
 
-1. **Recruit.** You lead Gold on the left. Your half starts empty. Your king is free and waits in the reserve below the board. Spend up to **10 coins for the whole war**. Each follower costs one coin. You can buy any mix, including several of the same kind. Red pays from its own purse.
+1. **Recruit.** You lead Gold on the left. Your half starts empty. Your king is free and waits in the reserve below the board. Spend up to **10 coins for the whole war**. Knights, archers, healers, sorcerers and necromancers cost one coin each. You can buy any mix, including several of the same kind. Red pays from its own purse.
 2. **Deploy.** You have **30 seconds** before each battle. Buying selects a follower in reserve. Click a free square in A–E to place it, or leave it for later. Select your king or another reserve to place it the same way. Select a piece you just placed to move it, swap it with another movable piece or return it to reserve. Purchases are permanent.
 3. **Begin battle** starts early. When battle starts, any missing king takes the nearest open rear square, starting the search at A4 for Gold. Unplaced followers stay in reserve.
 4. **Command.** Tap a marked square to step or an adjacent enemy to strike. Tap anywhere on your king’s square to **Hold**. On small boards a pause symbol marks that square. Arrow keys command the king directly. Red is a practice opponent.
@@ -41,7 +41,7 @@ The death of a king ends the war immediately. A king left alone can still fight.
 
 The victor gains ground based on its furthest surviving piece, with a minimum of one square. Watch the field slide. Pieces cut off beyond the edge go to the winner’s reserve or die if they belong to the defeated side. Survivors marked **◆** keep their ground and their wounds. Returning reserves marked **R** recover and can be placed again for free. Unspent coins carry over. Each replacement costs one coin, and there is no income yet.
 
-Faded crossbones mark the centre of a square where a piece fell. A number counts multiple bodies on the same square. You can walk across or deploy onto that square. The bones stay on the ground beneath passing pieces and move with the land as the front shifts.
+Faded crossbones mark a square with a body on it. Destroyed skeletons shatter without leaving a body. A number counts multiple bodies on the same square. You can walk across or deploy onto that square. The bones stay on the ground beneath passing pieces and move with the land as the front shifts.
 
 The coast is 16 squares from the original front in either direction. You can still fight back when you reach it. The withdrawal arrow turns red at the coast. Retreating into the sea loses the war.
 

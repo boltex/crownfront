@@ -323,6 +323,152 @@ test("the front carries bodies, including losses beyond the edge, back into view
   assert.deepEqual(back.fallen, [...b.fallen, { x: 0, y: 2 }]);
 });
 
+test("a necromancer raises a fresh enemy casualty immediately, without inheriting its slot", () => {
+  const victim = unit("red", "knight", 4, 2);
+  victim.hp[0] = 17;
+  const mage = unit("gold", "necromancer", 2, 4);
+  const b = position(unit("gold", "king", 3, 2), mage, unit("red", "king", 9, 6), victim);
+  const n = resolve(b, { ...hold(b), gold: { x: 4, y: 2 } });
+  assert.deepEqual(n.events.map(e => e.kind), ["hit", "hold", "raise"]);
+  const raised = n.units.find(u => u.role === "skeleton")!;
+  assert.equal(raised.side, "gold");
+  assert.equal(square(raised), "E3");
+  assert.equal(raised.source, "raised");
+  assert.deepEqual(raised.hp, [60, 30, 60, 20]);
+  assert.deepEqual(raised.max, raised.hp);
+  assert.deepEqual(mage.hp, [50, 50, 90, 90]);
+  assert.deepEqual(n.coins, b.coins);
+  assert.deepEqual(n.fallen, []);
+  assert.deepEqual(b.fallen, []);
+  assert.ok(!actorIds(n).includes(raised.id));
+  const next = resolve(n, hold(n));
+  assert.ok(actorIds(next).includes(raised.id));
+  assert.equal(square(next.units.find(u => u.id === raised.id)!), "F4");
+});
+
+test("only uncovered bodies on the field count, even with the caster on a body", () => {
+  const mage = unit("gold", "necromancer", 1, 2);
+  const b = position(unit("gold", "king", 0, 1), mage, unit("red", "king", 2, 2));
+  b.fallen = [{ x: 0, y: 1 }, { x: 1, y: 2 }, { x: 2, y: 2 }, { x: -1, y: 2 }];
+  const covered = resolve(b, hold(b));
+  assert.ok(!covered.events.some(e => e.kind === "raise"));
+  assert.deepEqual(covered.fallen, b.fallen);
+  b.fallen.push({ x: 5, y: 5 }, { x: 1, y: 5 });
+  const approaching = resolve(b, hold(b));
+  assert.equal(square(approaching.units.find(u => u.id === mage.id)!), "B4");
+  assert.deepEqual(approaching.fallen, b.fallen);
+  // The caster just uncovered B3. Its next activation must recheck the field.
+  const raised = resolve(approaching, hold(approaching));
+  assert.equal(square(raised.units.find(u => u.role === "skeleton")!), "B3");
+  assert.deepEqual(raised.fallen, b.fallen.filter(c => square(c) !== "B3"));
+});
+
+test("the first caster takes one usable body from a stack and blocks the second caster", () => {
+  for (const side of ["gold", "red"] as const) {
+    const b = flank(unit("gold", "necromancer", 3, 3), unit("red", "necromancer", 5, 3));
+    b.first = side;
+    const cell = { x: 4, y: 3 };
+    b.fallen = [cell, cell];
+    const n = resolve(b, hold(b));
+    assert.deepEqual(n.units.filter(u => u.role === "skeleton").map(u => u.side), [side]);
+    assert.deepEqual(n.fallen, [cell]);
+    assert.equal(b.fallen.length, 2);
+    assert.equal(n.events.filter(e => e.kind === "raise").length, 1);
+    assert.equal(new Set(n.units.map(square)).size, n.units.length);
+  }
+});
+
+test("a shattered skeleton leaves no body for the next caster or playback", () => {
+  const bones = unit("red", "skeleton", 1, 1);
+  bones.hp[1] = 17;
+  const mage = unit("gold", "necromancer", 2, 2);
+  const b = flank(bones, mage);
+  const died = resolve(b, { ...hold(b), gold: { x: 1, y: 1 } });
+  assert.ok(!died.units.some(u => u.role === "skeleton"));
+  assert.deepEqual(died.fallen, []);
+  assert.deepEqual(died.events.reduce(fallenAfter, b.fallen), []);
+  assert.ok(!died.events.some(e => e.kind === "raise"));
+});
+
+test("shattering leaves older bodies untouched and available to a later caster", () => {
+  const bones = unit("red", "skeleton", 1, 1);
+  bones.hp[1] = 17;
+  const b = flank(bones);
+  const cell = { x: 1, y: 1 };
+  b.fallen = [cell, cell];
+  const died = resolve(b, { ...hold(b), gold: cell });
+  assert.deepEqual(died.fallen, [cell, cell]);
+  b.units.push(unit("gold", "necromancer", 2, 2));
+  const raised = resolve(b, { ...hold(b), gold: cell });
+  assert.deepEqual(raised.fallen, [cell]);
+  assert.deepEqual(raised.units.filter(u => u.role === "skeleton").map(u => u.side), ["gold"]);
+});
+
+test("skeletons lost beyond the field leave no body when the front returns", () => {
+  const b = flank(unit("red", "skeleton", 0, 1), unit("red", "knight", 0, 2, 2));
+  const shifted = resolve(b, { ...hold(b), red: "withdraw" });
+  assert.deepEqual(shifted.fallen, [{ x: -1, y: 2 }]);
+  const next = nextBattle(shifted);
+  deployKing(next, "gold");
+  deployKing(next, "red");
+  const back = resolve(next, { ...hold(next), gold: "withdraw" });
+  assert.deepEqual(back.fallen, [{ x: 0, y: 2 }]);
+});
+
+test("a wounded skeleton fights at contact alongside a lone knight and uses the original damage", () => {
+  const bones = unit("gold", "skeleton", 4, 2);
+  bones.hp[0] = 1;
+  const b = position(unit("gold", "king", 0, 3), unit("red", "king", 5, 3),
+    bones, unit("gold", "knight", 0, 0, 2));
+  const n = resolve(b, hold(b));
+  assert.deepEqual(king(n.units, "red")!.hp, [70, 72, 79, 79]);
+  assert.equal(square(n.units.find(u => u.id === bones.id)!), "E3");
+});
+
+test("a sorcerer can give a necromancer two distinct raises, with identical public playback", () => {
+  const b = flank(unit("gold", "sorcerer", 2, 3), unit("gold", "necromancer", 3, 3, 2));
+  b.fallen = [{ x: 4, y: 4 }, { x: 4, y: 2 }];
+  const n = resolve(b, hold(b));
+  assert.deepEqual(n.events.map(e => e.kind), ["hold", "hold", "cast", "raise", "raise"]);
+  const summons = n.units.filter(u => u.role === "skeleton");
+  assert.deepEqual(summons.map(square), ["E5", "E3"]);
+  assert.notEqual(summons[0]!.id, summons[1]!.id);
+  assert.notEqual(summons[0]!.slot, summons[1]!.slot);
+  const visible = ({ id, side, role, source, x, y }: Unit): VisibleUnit => ({ id, side, role, source, x, y });
+  assert.deepEqual(n.events.reduce(afterEvent, b.units.map(visible)), n.units.map(visible));
+  assert.deepEqual(n.events.reduce(fallenAfter, b.fallen), []);
+  assert.doesNotMatch(JSON.stringify(n.events), /"(hp|max|slot)":/);
+});
+
+test("a later spell can grant a new skeleton an extra action before its first regular turn", () => {
+  const b = flank(unit("gold", "necromancer", 2, 3), unit("gold", "sorcerer", 5, 3, 2));
+  b.fallen = [{ x: 4, y: 3 }];
+  const n = resolve(b, hold(b));
+  const skeleton = n.units.find(u => u.role === "skeleton")!;
+  assert.deepEqual(n.events.map(e => e.kind), ["hold", "hold", "raise", "cast", "move"]);
+  assert.equal(actorIds(n).at(-1), skeleton.id);
+  assert.equal(square(skeleton), "F5");
+});
+
+test("raised skeletons follow the same survivor and reserve rules as other followers", () => {
+  const b = flank(unit("gold", "necromancer", 0, 2), unit("gold", "necromancer", 2, 3, 2));
+  b.fallen = [{ x: 0, y: 1 }, { x: 1, y: 3 }];
+  const n = resolve(b, hold(b));
+  const skeletons = n.units.filter(u => u.role === "skeleton");
+  assert.deepEqual(skeletons.map(square), ["A2", "B4"]);
+  for (const u of skeletons) u.hp[0] = 9;
+  const next = nextBattle(resolve(n, { ...hold(n), red: "withdraw" }));
+  const banked = next.reserve.find(u => u.id === skeletons[0]!.id)!;
+  const fixed = next.units.find(u => u.id === skeletons[1]!.id)!;
+  assert.equal(banked.hp[0], 60);
+  assert.equal(fixed.hp[0], 9);
+  assert.equal(square(fixed), "A4");
+  assert.ok(!place(next, "gold", fixed.id, null));
+  assert.ok(!place(next, "gold", banked.id, { x: 1, y: 3 })); // The caster survived on B4.
+  assert.ok(place(next, "gold", banked.id, { x: 2, y: 3 }));
+  assert.deepEqual(next.coins, b.coins);
+});
+
 test("Red reuses reserves before paying for replacements and cannot replace losses for free", () => {
   const b = formation();
   assert.equal(b.coins.red, 6);

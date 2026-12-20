@@ -1,5 +1,5 @@
 import { at, atSea, COAST, fallenAfter, FOLLOWER_COST, friendlyHalf, HEIGHT, home, inside, king, legal,
-  other, ROLES, STARTING_COINS, steps, WIDTH } from "./board.js";
+  other, RECRUITS, STARTING_COINS, steps, WIDTH } from "./board.js";
 import type { Action, Cell, Deployment, Event, Order, Piece, Result, Role, Side } from "./board.js";
 import type { Pools } from "./protocol.js";
 
@@ -27,9 +27,11 @@ export type Battle = {
 const base: Record<Role, Pools> = {
   king: [80, 80, 80, 80], knight: [170, 130, 100, 60], archer: [100, 80, 80, 100],
   healer: [80, 50, 90, 100], sorcerer: [50, 70, 130, 130],
+  necromancer: [50, 50, 90, 90], skeleton: [60, 30, 60, 20],
 };
 const damage: Partial<Record<Role, Pools>> = {
   king: [17, 17, 1, 1], knight: [25, 10, 1, 1], archer: [10, 2, 1, 1],
+  skeleton: [10, 8, 1, 1],
 };
 const healing: Pools = [16, 15, 10, 5];
 const courage: Pools = [55, 55, 35, 35];
@@ -50,25 +52,30 @@ function heal(u: Unit) {
   }
 }
 
-function recruit(side: Side, role: Role, slot: number, round: number): Unit {
-  return { id: side + "-" + slot + "-" + round, side, role, slot, x: -1, y: -1,
-    source: role === "king" ? "reserve" : "recruit", hp: [...base[role]], max: [...base[role]] };
+function createUnit(side: Side, role: Role, slot: number, round: number): Unit {
+  const source = role === "king" ? "reserve" : role === "skeleton" ? "raised" : "recruit";
+  return { id: side + "-" + slot + "-" + round, side, role, slot, source, x: -1, y: -1,
+    hp: [...base[role]], max: [...base[role]] };
 }
 
 export function opening(): Battle {
   return {
-    units: [], reserve: [recruit("gold", "king", 0, 1), recruit("red", "king", 0, 1)],
+    units: [], reserve: [createUnit("gold", "king", 0, 1), createUnit("red", "king", 0, 1)],
     coins: { gold: STARTING_COINS, red: STARTING_COINS }, fallen: [],
     first: "gold", round: 1, turn: 1, front: 0, events: [],
   };
 }
 
-// Purchases are permanent. A living follower keeps its initiative slot in reserve.
-export function buy(b: Battle, side: Side, role: unknown): Unit | undefined {
-  if (b.coins[side] < FOLLOWER_COST || role === "king" || !ROLES.some(r => r === role)) return;
+// A living follower keeps its initiative slot in reserve.
+function nextSlot(b: Battle, side: Side) {
   const roster = [...b.units, ...b.reserve].filter(u => u.side === side);
-  const slot = 1 + Math.max(0, ...roster.map(u => u.slot));
-  const u = recruit(side, role as Role, slot, b.round);
+  return 1 + Math.max(0, ...roster.map(u => u.slot));
+}
+
+export function buy(b: Battle, side: Side, role: unknown): Unit | undefined {
+  const recruit = RECRUITS.find(r => r === role);
+  if (b.coins[side] < FOLLOWER_COST || !recruit) return;
+  const u = createUnit(side, recruit, nextSlot(b, side), b.round);
   b.coins[side] -= FOLLOWER_COST;
   b.reserve.push(u);
   return u;
@@ -152,7 +159,7 @@ export function prepareOpponent(b: Battle) {
 }
 
 const distance2 = (a: Cell, b: Cell) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
-const fighter = (u: Piece) => u.role === "knight" || u.role === "archer";
+const fighter = (u: Piece) => u.role === "knight" || u.role === "archer" || u.role === "skeleton";
 const piece = ({ id, side, role, x, y }: Piece): Piece => ({ id, side, role, x, y });
 
 // Like the demos, equal distances favour the earlier slot in that side's roster.
@@ -182,8 +189,16 @@ function retreat(actor: Unit, units: Unit[]): Action {
   return actor.x === x ? { kind: "withdraw", actor } : walk(actor, { x, y: actor.y }, units);
 }
 
-function automatic(actor: Unit, units: Unit[]): Action {
+function automatic(actor: Unit, { units, fallen }: Battle): Action | { kind: "raise"; body: Cell } {
   const allies = units.filter(u => u.side === actor.side);
+  if (actor.role === "necromancer") {
+    // Stable sort gives the oldest available body priority at equal distance.
+    const body = fallen.filter(c => inside(c) && !at(units, c))
+      .sort((p, q) => distance2(actor, p) - distance2(actor, q))[0];
+    if (body) return steps(actor, body) <= 2 ? { kind: "raise", body } : walk(actor, body, units);
+    const escort = nearest(actor, allies.filter(u => fighter(u) || u.role === "king"));
+    return escort ? walk(actor, escort, units) : retreat(actor, units);
+  }
   if (actor.role === "sorcerer") {
     const target = nearest(actor, allies.filter(u => u.role !== "sorcerer" && u.role !== "king"));
     if (!target) return retreat(actor, units);
@@ -197,7 +212,8 @@ function automatic(actor: Unit, units: Unit[]): Action {
     return patient ? { kind: "heal", actor, target } : { kind: "hold", actor };
   }
   const low = channels.some(i => actor.hp[i] < courage[i]);
-  if (low && (actor.role === "archer" || allies.filter(u => u.role === "knight").length === 1)) {
+  if (low && (actor.role === "archer" ||
+      (actor.role === "knight" && allies.filter(u => u.role === "knight").length === 1))) {
     return retreat(actor, units);
   }
   const target = nearest(actor, units.filter(u => u.side !== actor.side));
@@ -242,6 +258,13 @@ export function advance(units: Piece[], winner: Side): number {
   return (winner === "gold" ? 1 : -1) * Math.max(1, ...depth);
 }
 
+// Deaths and raises must be visible to the very next activation, including
+// an extra action granted by a sorcerer in this same turn.
+function record(b: Battle, event: Event) {
+  b.events.push(event);
+  b.fallen = fallenAfter(b.fallen, event);
+}
+
 function withdraw(b: Battle, actor: Unit) {
   b.units = b.units.filter(u => u !== actor);
   const winner = other(actor.side);
@@ -271,7 +294,7 @@ function withdraw(b: Battle, actor: Unit) {
     }
     return false;
   });
-  b.events.push({ kind: "shift", gain, banked, lost });
+  record(b, { kind: "shift", gain, banked, lost });
 }
 
 // Only the order is frozen. Every decision reads the live board when its slot arrives.
@@ -299,16 +322,24 @@ export function resolve(start: Battle, orders: Record<Side, Order>): Battle {
   while (queue.length && !b.result) {
     const u = queue.shift()!;
     if (!b.units.includes(u)) continue;
-    const action = u.role === "king" ? royal(u, orders[u.side], b.units) : automatic(u, b.units);
+    const action = u.role === "king" ? royal(u, orders[u.side], b.units) : automatic(u, b);
     // Copy only public facts, before later slots can move or remove either piece.
     const actor = piece(u);
     if (action.kind === "hold" || action.kind === "withdraw") {
-      b.events.push({ kind: action.kind, actor });
+      record(b, { kind: action.kind, actor });
       if (action.kind === "withdraw") withdraw(b, u);
     } else if (action.kind === "move") {
       const to = { x: action.to.x, y: action.to.y };
-      b.events.push({ kind: "move", actor, to });
+      record(b, { kind: "move", actor, to });
       Object.assign(u, to);
+    } else if (action.kind === "raise") {
+      const skeleton = createUnit(u.side, "skeleton", nextSlot(b, u.side), b.round);
+      // A dead unit's slot can be reused during this battle, but never its ID.
+      skeleton.id += "-" + start.turn + "-" + b.events.length;
+      skeleton.x = action.body.x;
+      skeleton.y = action.body.y;
+      b.units.push(skeleton);
+      record(b, { kind: "raise", actor, target: piece(skeleton) });
     } else if ("target" in action) {
       const target = b.units.find(p => p.id === action.target.id)!;
       if (action.kind === "cast") {
@@ -321,13 +352,12 @@ export function resolve(start: Battle, orders: Record<Side, Order>): Battle {
         for (const i of channels) target.hp[i] -= power[i];
       }
       const lethal = target.hp.some(value => value <= 0);
-      b.events.push({ kind: action.kind, actor, target: piece(target), lethal });
+      record(b, { kind: action.kind, actor, target: piece(target), lethal });
       if (lethal) {
         b.units = b.units.filter(p => p !== target);
         if (target.role === "king") b.result = { winner: u.side, reason: "regicide", final: true };
       }
     }
   }
-  b.fallen = b.events.reduce(fallenAfter, start.fallen);
   return b;
 }

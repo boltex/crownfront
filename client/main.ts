@@ -1,4 +1,4 @@
-import { at, atSea, COAST, fallenAfter, FOLLOWER_COST, friendlyHalf, HEIGHT, inside, king, legal, ROLES, same, square, WIDTH } from "../shared/board.js";
+import { at, atSea, COAST, fallenAfter, FOLLOWER_COST, friendlyHalf, HEIGHT, inside, king, legal, RECRUITS, ROLES, same, square, WIDTH } from "../shared/board.js";
 import type { Cell, Order, Role } from "../shared/board.js";
 import type { Command, View, VisibleUnit } from "../shared/protocol.js";
 import { DEPLOY_MS, WINDOW_MS } from "../shared/protocol.js";
@@ -8,10 +8,12 @@ import { BattleSounds } from "./audio.js";
 
 const lore: Record<Role, string> = {
   king: "The little dent above the left ear is older than either kingdom. Each new sovereign promises to have it hammered out.",
-  knight: "A strip of blue cloth hangs beneath every saddle, cut from the sail of the first ship to find this shore.",
+  knight: "A strip of blue cloth winds around every sword grip, cut from the sail of the first ship to find this shore.",
   archer: "The yews of the western abbey have a name for every wind. The children there learn them before they learn their letters.",
   healer: "Look closely at the silver leaves on their collars. Each bears the name of a village that has vanished from the maps.",
   sorcerer: "At the college on the headland, the bells sometimes ring thirteen times at noon. Nobody agrees on which bell rang twice.",
+  necromancer: "The abbey keeps a book of the departed. A hooded visitor comes each winter to correct the spelling of their names.",
+  skeleton: "A ferryman once found a wedding ring on a finger of bare bone. He left it there.",
 };
 const debug = new URLSearchParams(location.search).get("debug") === "1";
 const el = (id: string) => document.getElementById(id)!;
@@ -203,7 +205,6 @@ function drawBoard() {
     button.className = ["cell", (cell.x + cell.y) % 2 ? "dark" : "",
       deploying && cell.x >= WIDTH / 2 ? "enemyHalf" : "",
       placing && !u && friendlyHalf(cell, "gold") ? "available" : "",
-      count ? "has-fallen" : "",
       active ? "selected" : choice ? u ? "attack" : "choice" : "",
       !playing && queued && queued !== "withdraw" && same(queued, cell) ? "queued" : ""].join(" ");
     const info = u ? " · " + u.side + " " + u.role + (deploying ? " · " + u.source : "") : "";
@@ -280,8 +281,7 @@ function drawReserve() {
   if (tray.childElementCount === 1) tray.insertAdjacentHTML("beforeend", "<em>Empty</em>");
 }
 
-for (const role of ROLES) {
-  if (role === "king") continue;
+for (const role of RECRUITS) {
   const offer = document.createElement("button");
   const label = title(role);
   offer.setAttribute("aria-label", "Buy " + label + " for " + FOLLOWER_COST + " coin");

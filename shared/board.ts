@@ -4,20 +4,23 @@ export const HEIGHT = 7;
 export const COAST = 16;
 export const STARTING_COINS = 10;
 export const FOLLOWER_COST = 1;
-export const ROLES = ["king", "knight", "archer", "healer", "sorcerer"] as const;
+export const RECRUITS = ["knight", "archer", "healer", "sorcerer", "necromancer"] as const;
+export const ROLES = ["king", ...RECRUITS, "skeleton"] as const;
 export type Role = typeof ROLES[number];
-export type Follower = Exclude<Role, "king">;
+export type Follower = typeof RECRUITS[number];
 export type Side = "gold" | "red";
 export type Cell = { x: number; y: number };
 export type Order = Cell | "withdraw";
 export type Piece = Cell & { id: string; side: Side; role: Role };
-export type Deployment = "survivor" | "reserve" | "recruit";
+export type Deployment = "survivor" | "reserve" | "recruit" | "raised";
 export type Result = { winner: Side; reason: "regicide" | "withdrawal" | "sea"; final: boolean };
 export type Action =
   | { kind: "hold" | "withdraw"; actor: Piece }
   | { kind: "move"; actor: Piece; to: Cell }
   | { kind: "hit" | "heal" | "cast"; actor: Piece; target: Piece; lethal?: boolean };
-export type Event = Action | { kind: "shift"; gain: number; banked: Piece[]; lost: Piece[] };
+export type Event = Action
+  | { kind: "raise"; actor: Piece; target: Piece }
+  | { kind: "shift"; gain: number; banked: Piece[]; lost: Piece[] };
 
 export const other = (side: Side) => side === "gold" ? "red" : "gold";
 export const home = (side: Side) => side === "gold" ? 0 : WIDTH - 1;
@@ -31,14 +34,22 @@ export const king = <T extends Piece>(units: T[], side: Side) => units.find(u =>
 export const steps = (a: Cell, b: Cell) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
 export const friendlyHalf = (cell: Cell, side: Side) => side === "gold" ? cell.x < WIDTH / 2 : cell.x >= WIDTH / 2;
 
-// One coordinate per body. Keep off-screen positions so a returning front can
-// uncover the same ground. Neither occupancy nor pathfinding reads this list.
+export const shatters = (piece: Piece) => piece.role === "skeleton";
+
+// Each entry is one body, even off screen. A shattered skeleton leaves any
+// bodies that were already underneath it untouched.
 export function fallenAfter(fallen: Cell[], event: Event): Cell[] {
-  if (event.kind === "hit" && event.lethal) {
-    return [...fallen, { x: event.target.x, y: event.target.y }];
+  if (event.kind === "hit" && event.lethal && !shatters(event.target)) {
+    const { x, y } = event.target;
+    return [...fallen, { x, y }];
+  }
+  if (event.kind === "raise") {
+    const index = fallen.findIndex(body => same(body, event.target));
+    return fallen.filter((_, i) => i !== index);
   }
   if (event.kind === "shift") {
-    return [...fallen, ...event.lost].map(({ x, y }) => ({ x: x - event.gain, y }));
+    const bodies = event.lost.filter(u => !shatters(u));
+    return [...fallen, ...bodies].map(({ x, y }) => ({ x: x - event.gain, y }));
   }
   return fallen;
 }

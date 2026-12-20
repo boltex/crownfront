@@ -1,4 +1,4 @@
-import { home, inside, square } from "../shared/board.js";
+import { home, inside, shatters, square } from "../shared/board.js";
 import type { Event, Piece } from "../shared/board.js";
 import { ACTION_MS, SHIFT_MS } from "../shared/protocol.js";
 import type { VisibleUnit } from "../shared/protocol.js";
@@ -10,7 +10,7 @@ export function describe(event: Event) {
     const distance = Math.abs(event.gain);
     let text = (event.gain > 0 ? "Gold" : "Red") + " took " + distance + (distance === 1 ? " square." : " squares.");
     for (const u of event.banked) text += " " + title(u.role) + " " + square(u) + " joined the reserve.";
-    for (const u of event.lost) text += " " + title(u.role) + " " + square(u) + " was lost.";
+    for (const u of event.lost) text += " " + title(u.role) + " " + square(u) + (shatters(u) ? " shattered." : " was lost.");
     return text;
   }
   const name = title(event.actor.side) + " " + event.actor.role + " " + square(event.actor);
@@ -19,8 +19,12 @@ export function describe(event: Event) {
     case "hold": return name + " held.";
     case "withdraw": return name + " left the field.";
     case "cast": return name + " cast on " + square(event.target) + ".";
+    case "raise": return name + " raised a skeleton at " + square(event.target) + ".";
     case "heal": return name + " healed " + square(event.target) + ".";
-    case "hit": return name + (event.lethal ? " slew " : " struck ") + event.target.role + " " + square(event.target) + ".";
+    case "hit": {
+      const verb = !event.lethal ? "struck" : shatters(event.target) ? "shattered" : "slew";
+      return name + " " + verb + " " + event.target.role + " " + square(event.target) + ".";
+    }
   }
 }
 
@@ -29,6 +33,7 @@ export function afterEvent(units: VisibleUnit[], event: Event): VisibleUnit[] {
   if (event.kind === "shift") return units.map(u => ({ ...u, x: u.x - event.gain })).filter(inside);
   if (event.kind === "withdraw") return units.filter(u => u.id !== event.actor.id);
   if (event.kind === "move") return units.map(u => u.id === event.actor.id ? { ...u, ...event.to } : u);
+  if (event.kind === "raise") return [...units, { ...event.target, source: "raised" }];
   if (event.kind === "hit" && event.lethal) return units.filter(u => u.id !== event.target.id);
   return units;
 }
@@ -67,7 +72,23 @@ export async function animateEvent(event: Event, signal: AbortSignal, duration: 
       animate(actor, reduced ? [{ opacity: .8 }, { opacity: 1 }] :
         [{ transform: "none" }, { transform: "scale(1.15)" }, { transform: "none" }]);
     }
-    if ("target" in event) {
+    if (event.kind === "raise") {
+      // The new token doesn't exist until this action finishes.
+      const x = event.target.x * 100 + 50;
+      const y = event.target.y * 100 + 50;
+      const arc = `M${event.actor.x * 100 + 50} ${event.actor.y * 100 + 50} Q${x} ${y - 75} ${x} ${y}`;
+      paths.innerHTML = `<path d="${arc}" fill="none" stroke="#18504a" stroke-width="9"/>
+        <path d="${arc}" fill="none" stroke="#89ffe3" stroke-width="5" pathLength="1" stroke-dasharray="1"/>
+        <g transform="translate(${x} ${y})">
+          <circle r="40" fill="#0a3834" stroke="#adffdd" stroke-width="4"/>
+          <use href="/icons.svg#skeleton" x="-32" y="-32" width="64" height="64" color="#aeffdf"/>
+        </g>`;
+      if (!reduced) {
+        animate(paths.querySelector("path:nth-child(2)")!, [{ strokeDashoffset: "1" }, { strokeDashoffset: "0" }], duration * .6);
+        animate(paths.querySelector("g")!, [{ opacity: 0 }, { opacity: 0, offset: .35 }, { opacity: 1, offset: .6 }, { opacity: 1 }]);
+        animate(paths.querySelector("use")!, [{ transform: "translateY(25px)" }, { transform: "translateY(0)" }], duration * .55, duration * .35);
+      }
+    } else if ("target" in event) {
       const target = token(event.target);
       const color = { hit: "#ff6339", heal: "#56ffbc", cast: "#bda0ff" }[event.kind];
       const dx = (event.target.x - event.actor.x) * 100;
@@ -87,6 +108,23 @@ export async function animateEvent(event: Event, signal: AbortSignal, duration: 
         </g>`;
       const spark = paths.querySelector("g path:last-child")!;
       if (!reduced) animate(spark, [{ transform: "translateX(30px)" }, { transform: "translateX(" + (length-20) + "px)" }], duration * .6);
+      if (!reduced && event.lethal && shatters(event.target)) {
+        // Scatter fragments from the impact point within the existing hit beat.
+        const burst = paths.lastElementChild!;
+        for (let i = 0; i < 7; i++) {
+          const shard = document.createElementNS("http://www.w3.org/2000/svg", "path");
+          shard.setAttribute("d", "M-4 -8L5 -5 2 8-4 3Z");
+          shard.setAttribute("fill", "#fff0cb");
+          shard.setAttribute("stroke", "#493a27");
+          burst.append(shard);
+          const angle = i * 360 / 7;
+          animate(shard, [
+            { opacity: 0, transform: `rotate(${angle}deg) translateY(-8px)` },
+            { opacity: 1, offset: .18 },
+            { opacity: 0, transform: `rotate(${angle}deg) translateY(-${50 + i % 3 * 7}px) rotate(140deg)` },
+          ], duration * .4, duration * .6);
+        }
+      }
       animate(target, [
         { filter: "brightness(1)" },
         { filter: "brightness(1.75) drop-shadow(0 0 8px " + color + ")" },

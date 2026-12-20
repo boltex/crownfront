@@ -110,8 +110,7 @@ small { color: #d0d7ca; margin-top: 5px; font-size: 10px }
 #ranks, #files { display: flex; justify-content: space-around; position: absolute; align-items: center; font: clamp(9px,1vw,13px) var(--serif); color: #d8c89d }
 #ranks { flex-direction: column; left: -3%; height: 100%; width: 2.7% }
 #files { bottom: -4.4%; width: 100%; height: 4% }
-/* Keep even a focused square below the separate layer of pieces. */
-#board { isolation: isolate; display: grid; grid-template-columns: repeat(10,1fr); grid-template-rows: repeat(7,1fr) }
+#board { display: grid; grid-template-columns: repeat(10,1fr); grid-template-rows: repeat(7,1fr) }
 #board::after { content:""; position: absolute; left: 50%; top: 0; bottom: 0; border-left: 2px dashed #524527a8; pointer-events: none }
 .cell {
   position: relative; padding: 0; border-radius: 0;
@@ -126,10 +125,10 @@ small { color: #d0d7ca; margin-top: 5px; font-size: 10px }
 }
 .cell.available:hover::after { border-color: #fcf8cd; background: #fff69d42 }
 :where(#board:not(.keyboard-order)) .cell:hover, .cell.selected { box-shadow: inset 0 0 0 3px #fff1af, inset 0 0 30px #f6cd6aab }
-.cell:focus-visible { outline-offset: -4px }
+/* Keep focused squares under the pieces. Only the move dot sits above the bones. */
+.cell:focus-visible { outline-offset: -4px; z-index: auto }
 .cell[tabindex="-1"]:focus-visible:not(.queued) { outline: none }
-.cell.choice::before { content: ""; width: 23%; height: 23%; background: #184c42aa; border-radius: 50%; box-shadow: 0 0 0 2px #f8f2c655 }
-.cell.choice.has-fallen::before { width: 80%; height: 80%; background: transparent; border: 2px solid #184c42aa }
+.cell.choice::before { content: ""; position: relative; z-index: 1; width: 23%; height: 23%; background: #184c42aa; border-radius: 50%; box-shadow: 0 0 0 2px #f8f2c655 }
 .cell.attack { box-shadow: inset 0 0 0 4px #b83221; background-color: #e77f5c }
 .cell.queued { outline: 4px solid #fff2aa; outline-offset: -4px; background-color: #68b583 }
 #pieces, #paths { pointer-events: none }
@@ -226,6 +225,7 @@ p { margin: 0 0 16px; color: #c4cec5 }
   background: linear-gradient(#ecdc9f0e, #ecdc9f04); font-size: 13px;
 }
 #offers button { padding: 7px; justify-content: start; gap: 5px }
+#offers button:last-child:nth-child(odd) { grid-column: 1 / -1 }
 #offers button > svg { color: var(--brass); flex-shrink: 0; width: 21px; height: 21px }
 #offers span { margin-left: auto; gap: 2px; color: #f5cd7e; font-size: 12px }
 #offers span svg { width: 14px; height: 14px }

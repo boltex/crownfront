@@ -1,7 +1,8 @@
-import type { Event } from "../shared/board.js";
+import { shatters, type Event } from "../shared/board.js";
 
 export function cueFor(event: Event) {
-  if (event.kind === "move" && event.actor.role === "knight") return "hoof";
+  if (event.kind === "move" && event.actor.role === "knight") return "armor";
+  if (event.kind === "hit" && event.lethal && shatters(event.target)) return "shatter";
   if (event.kind === "hit") return event.actor.role === "archer" ? "bow" : "blade";
   return event.kind;
 }
@@ -46,9 +47,11 @@ export function synthesize(cue: Cue, durationMs: number) {
       layer(0, .17, .095, 0);
       tap(.115, 260, .18);
       break;
-    case "hoof":
-      tap(0, 214, .19);
-      tap(.092, 165, .22);
+    case "armor":
+      layer(0, .15, .12, 0);
+      tap(.075, 125, .24);
+      layer(.09, .13, .045, 1090, 970);
+      layer(.105, .12, .035, 1430, 1390);
       break;
     case "blade":
       layer(0, .21, .23, 0);
@@ -61,6 +64,13 @@ export function synthesize(cue: Cue, durationMs: number) {
       layer(.03, .18, .13, 0);
       tap(impact, 310, .22);
       break;
+    case "shatter":
+      layer(0, .18, .17, 0);
+      layer(impact, .12, .32, 0);
+      tap(impact, 1050, .18);
+      tap(impact + .021, 635, .14);
+      tap(impact + .045, 840, .1);
+      break;
     case "heal":
       layer(0, .22, .105, 523);
       layer(.075, .24, .095, 659);
@@ -69,6 +79,13 @@ export function synthesize(cue: Cue, durationMs: number) {
     case "cast":
       layer(0, .34, .125, 262, 1047);
       layer(.05, .33, .09, 392, 1568);
+      break;
+    case "raise":
+      layer(0, impact + .09, .19, 0);
+      layer(0, impact + .12, .135, 98, 392);
+      layer(.045, impact + .07, .09, 147, 588);
+      tap(impact, 715, .15);
+      tap(impact + .041, 498, .14);
       break;
     case "withdraw":
       layer(0, .23, .125, 392, 330);
