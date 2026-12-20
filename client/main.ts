@@ -74,15 +74,25 @@ function scenery() {
   el("scenery").innerHTML = svg;
 }
 
+// Only deployment and untimed orders use a movable keyboard focus on the grid.
+let cursorIndex = WIDTH * 3 + 1;
+let navigating = false;
 const cells = Array.from({ length: WIDTH * HEIGHT }, (_, i) => {
   const cell = { x: i % WIDTH, y: Math.floor(i / WIDTH) };
   const button = document.createElement("button");
-  button.tabIndex = i === WIDTH * 3 + 1 ? 0 : -1;
+  button.tabIndex = -1;
   button.onclick = () => choose(cell);
   button.onfocus = () => {
-    for (const c of cells) c.button.tabIndex = c.button === button ? 0 : -1;
+    if (!navigating) return;
+    cells[cursorIndex]!.button.tabIndex = -1;
+    cursorIndex = i;
+    button.tabIndex = 0;
   };
   button.onkeydown = e => {
+    if (!navigating) {
+      if (e.key.startsWith("Arrow") || e.key === "Enter" || e.key === " ") e.preventDefault();
+      return;
+    }
     let next = i;
     if (e.key === "ArrowUp") next -= WIDTH;
     else if (e.key === "ArrowDown") next += WIDTH;
@@ -102,7 +112,7 @@ const cells = Array.from({ length: WIDTH * HEIGHT }, (_, i) => {
 });
 
 withdraw.onkeydown = e => {
-  if (e.key !== "ArrowRight") return;
+  if (!navigating || e.key !== "ArrowRight") return;
   e.preventDefault();
   board.querySelector<HTMLButtonElement>(".selected")?.focus();
 };
@@ -110,8 +120,14 @@ withdraw.onclick = () => void send({ type: "order", order: "withdraw" });
 
 // Capture before the board's focus navigation. Timed orders need no click or Enter.
 document.addEventListener("keydown", e => {
-  if (deadline === null || playing || guide.open || e.defaultPrevented || e.isComposing ||
-      e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  if (guide.open || e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  if (playing || view?.awaitingPlayback) {
+    if (e.key.startsWith("Arrow") && (e.target === document.body || e.target instanceof HTMLButtonElement)) {
+      e.preventDefault();
+    }
+    return;
+  }
+  if (deadline === null) return;
   if (e.target instanceof HTMLElement && (e.target.isContentEditable || e.target.matches("input, textarea, select"))) return;
   // Space on a focused toolbar button should still activate that button.
   if (e.key === " " && e.target instanceof HTMLButtonElement && !board.contains(e.target)) return;
@@ -121,12 +137,15 @@ document.addEventListener("keydown", e => {
   if (!order) return;
   e.preventDefault();
   e.stopPropagation();
+  board.classList.add("keyboard-order");
+  if (e.target instanceof HTMLButtonElement && (board.contains(e.target) || e.target === withdraw)) e.target.blur();
   if (e.repeat || performance.now() >= deadline) return;
   if (e.key.startsWith("Arrow") && !e.code.startsWith("Numpad")) held.add(e.key);
   if (legal(draft, "gold", order)) void send({ type: "order", order });
 }, true);
 document.addEventListener("keyup", e => held.delete(e.key));
 window.addEventListener("blur", () => held.clear());
+board.onpointermove = board.onpointerdown = () => board.classList.remove("keyboard-order");
 
 function choose(cell: Cell) {
   if (!view || (busy && deadline === null) || playing || view.battle.result) return;
@@ -152,6 +171,9 @@ function choose(cell: Cell) {
 
 function drawBoard() {
   const { deploying, battle, queued } = view;
+  navigating = !playing && !battle.result && !view.awaitingPlayback && view.remaining === null;
+  cells[cursorIndex]!.button.tabIndex = navigating ? 0 : -1;
+  if (navigating) board.classList.remove("keyboard-order");
   board.setAttribute("aria-label", playing || battle.result ? "Board" : deadline === null
     ? "Board. Use the arrow keys to navigate and Enter to select."
     : "Board. Arrows or the number pad queue an order immediately. Press 5 to hold.");
