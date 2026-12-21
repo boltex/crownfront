@@ -257,6 +257,9 @@ dialog button { font-size: 32px; padding: 0; line-height: 1 }
   main { margin: clamp(16px, 5vh, 40px) auto; width: min(94%, calc(122vh + 100px)) }
   .score { margin-bottom: 10px }
   aside { padding: 22px }
+}
+/* Keep Begin battle in reach with seven rows of recruits. */
+@media (max-height: 900px) and (min-width: 881px) {
   .deploying aside { margin-top: 0 }
   .deploying h1 { margin-top: 8px }
   .deploying #hint { margin-bottom: 10px }

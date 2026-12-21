@@ -6,6 +6,7 @@ import { COAST, king, square } from "../shared/board.js";
 import { opening } from "../shared/game.js";
 import { DEPLOY_MS, WINDOW_MS } from "../shared/protocol.js";
 import type { View } from "../shared/protocol.js";
+import { recruitDraw } from "./fixtures.js";
 
 function act(g: Practice, input: object, now = 0) {
   const { version } = g.view("", now);
@@ -88,6 +89,30 @@ test("the shop spends a single war budget, permits ten healers and never sells k
   assert.equal(g.apply({ type: "buy", role: "knight", version: v.version }, 0), 400);
 });
 
+test("both armies can buy and privately place guards, pikemen and ghouls at one coin each", () => {
+  const roles = ["guard", "pikemen", "ghoul"] as const;
+  const draws = [.25, ...roles.map(recruitDraw)];
+  const g = new Practice(true, 0, () => draws.shift() ?? 0);
+  for (const [y, role] of roles.entries()) {
+    const purchase = act(g, { type: "buy", role });
+    const id = purchase.battle.reserve.at(-1)!.id;
+    const setup = act(g, { type: "place", id, to: { x: 4, y } });
+    assert.equal(setup.battle.coins.gold, 9 - y);
+    assert.ok(setup.battle.units.every(u => u.side === "gold"));
+  }
+  const start = act(g, { type: "deploy" });
+  for (const side of ["red", "gold"] as const) {
+    const army = start.battle.units.filter(u => u.side === side && u.role !== "king");
+    assert.deepEqual(army.map(u => u.role), roles);
+    assert.deepEqual(army.map(u => u.debug!.hp), [[210,210,70,60], [80,90,80,90], [90,90,90,90]]);
+    assert.equal(start.battle.coins[side], 7);
+  }
+  const order = { type: "order", order: { x: 0, y: 3 } };
+  const first = act(g, order);
+  assert.deepEqual(act(g, { type: "rewind" }).battle, start.battle);
+  assert.deepEqual(act(g, order).battle, first.battle);
+});
+
 test("each wolf purchase adds two independent reserves for one coin, even on the last coin", () => {
   const g = new Practice(true);
   for (let i = 0; i < 10; i++) act(g, { type: "buy", role: "wolf" });
@@ -122,7 +147,8 @@ test("a pillar cannot be ordered onto, and rewind restores terrain and all first
 
 test("practice can recruit a necromancer and rewind a raise without disclosing corpse details", () => {
   // Reproduce the original encounter with knights at H5 and G2, archer H6 and healer I3.
-  const draws = [0.35, 0, 0, 0.25, 0.65, 20.5/33, 6.5/32, 23.5/31, 11.5/30];
+  const draws = [0.35, recruitDraw("knight"), recruitDraw("knight"), recruitDraw("archer"),
+    recruitDraw("healer"), 20.5/33, 6.5/32, 23.5/31, 11.5/30];
   const g = new Practice(false, 0, () => draws.shift()!);
   for (const [role, x, y] of [["knight", 4, 1], ["necromancer", 3, 3]] as const) {
     const id = act(g, { type: "buy", role }).battle.reserve.at(-1)!.id;

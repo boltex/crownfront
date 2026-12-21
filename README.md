@@ -68,7 +68,7 @@ The player view omits health, damage values and advance previews of army behavio
 | `npm.cmd run simulate` | Sample 1,000 repeatable formations with a stationary Gold king. Stop observing each after 100 turns. |
 | `npm.cmd run build` | Compile TypeScript into ignored `dist/`. Restart for server changes and reload for client changes. |
 
-To follow a turn, start at `resolve()` in `shared/game.ts`. Each piece reads the current field when its turn comes. Its rule returns one decision. `applyDecision()` updates the battle and records what the client can replay. An extra turn runs the rule again on the updated field.
+To follow a turn, start at `resolve()` in `shared/game.ts`. Each rule reads the current field and returns an action. A rule can also return `nextState` to replace the piece’s private `roleState` before its next activation, including a Sorcerer’s extra action. See `rules.guard` for an example. `applyDecision()` updates the board and records the public events for playback.
 
 To add a role, register it in `RECRUITS` if it can be bought or directly in `ROLES` if it can only be summoned. Add its stats, rule, icon, Field Guide story and tests. A role that uses existing actions needs no new code in the turn loop. An optional `nextStep` lets a piece check the updated field once more before the next activation.
 

@@ -14,6 +14,8 @@ const events: Event[] = [
   { kind: "move", actor: { ...actor, role: "wolf" }, to },
   { kind: "hit", actor, target },
   { kind: "hit", actor: { ...actor, role: "wolf" }, target },
+  { kind: "hit", actor: { ...actor, role: "pikemen" }, target },
+  { kind: "devour", actor: { ...actor, role: "ghoul" }, target: to },
   { kind: "convert", actor: { ...actor, role: "zombie" }, target, zombie: { ...target, side: "gold", role: "zombie" } },
   { kind: "sweep", actor: { ...actor, role: "samurai" }, hits: [{ target, lethal: false }] },
   { kind: "hit", actor: { ...actor, role: "archer" }, target },
@@ -41,8 +43,8 @@ test("each action has a distinct audible cue that decays before the next action"
   }
 });
 
-test("arrow and blade impacts track the spark in normal and slow playback", () => {
-  for (const cue of ["bow", "blade"] as const) {
+test("arrow, blade and pike impacts track the spark in normal and slow playback", () => {
+  for (const cue of ["bow", "blade", "thrust"] as const) {
     for (const duration of [400, 800]) {
       const samples = synthesize(cue, duration);
       const arrival = samples.length * .6;

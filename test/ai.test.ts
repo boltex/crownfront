@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { aiOrder, deployAI } from "../server/ai.js";
 import { at, friendlyHalf, home, king, legal, square } from "../shared/board.js";
 import { buy, deployKing, nextBattle, opening, place, resolve } from "../shared/game.js";
+import { recruitDraw } from "./fixtures.js";
 
 test("either camp can spend its last coins on pairs without overlapping terrain or survivors", () => {
   for (const side of ["red", "gold"] as const) {
@@ -12,7 +13,7 @@ test("either camp can spend its last coins on pairs without overlapping terrain 
     assert.ok(place(b, side, veteran.id, cell));
     veteran.source = "survivor";
     b.coins[side] = 2;
-    const draws = [0.99, 0.45, 0.45]; // Spend both coins on wolves.
+    const draws = [0.99, recruitDraw("wolf"), recruitDraw("wolf")];
     deployAI(b, side, () => draws.shift() ?? 0);
     assert.equal(b.coins[side], 0);
     assert.equal(at(b.units, cell), veteran);
@@ -38,7 +39,7 @@ test("the same recruits can land on different squares and the budget can be save
   assert.equal(right.coins.red, 9);
   assert.equal(square(left.units[1]!), "F1");
   assert.equal(square(right.units[1]!), "J7");
-  const full = army(0.99, 0.99);
+  const full = army(0.99, recruitDraw("necromancer"));
   assert.equal(full.coins.red, 0);
   assert.equal(full.units.filter(u => u.role === "necromancer").length, 9);
 });

@@ -5,7 +5,7 @@ export const COAST = 16;
 export const STARTING_COINS = 10;
 export const FOLLOWER_COST = 1;
 export const RECRUITS = ["knight", "mercenary", "archer", "elf", "wolf", "samurai",
-  "healer", "sorcerer", "zombie", "necromancer"] as const;
+  "healer", "sorcerer", "zombie", "necromancer", "guard", "pikemen", "ghoul"] as const;
 export const ROLES = ["king", ...RECRUITS, "skeleton"] as const;
 export type Role = typeof ROLES[number];
 export type Follower = typeof RECRUITS[number];
@@ -22,6 +22,7 @@ export type Action =
   | { kind: "hit" | "heal" | "cast"; actor: Piece; target: Piece; lethal?: boolean };
 export type Event = Action
   | { kind: "raise"; actor: Piece; target: Piece }
+  | { kind: "devour"; actor: Piece; target: Cell }
   | { kind: "convert"; actor: Piece; target: Piece; zombie: Piece }
   | { kind: "sweep"; actor: Piece; hits: { target: Piece; lethal: boolean }[] }
   | { kind: "shift"; gain: number; banked: Piece[]; lost: Piece[] };
@@ -57,7 +58,7 @@ export function fallenAfter(fallen: Cell[], event: Event): Cell[] {
     const { x, y } = event.target;
     return [...fallen, { x, y }];
   }
-  if (event.kind === "raise") {
+  if (event.kind === "raise" || event.kind === "devour") {
     const index = fallen.findIndex(body => same(body, event.target));
     return fallen.filter((_, i) => i !== index);
   }

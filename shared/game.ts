@@ -2,8 +2,8 @@ import { at, atSea, COAST, fallenAfter, FOLLOWER_COST, friendlyHalf, HEIGHT, hom
   other, pillarsAfter, recruitCount, RECRUITS, STARTING_COINS, WIDTH } from "./board.js";
 import type { Cell, Deployment, Event, Order, Piece, Result, Role, Side } from "./board.js";
 import type { Pools } from "./protocol.js";
-import { followOrder, rules } from "./rules.js";
-import type { Decision } from "./rules.js";
+import { FED_GHOUL_HP, followOrder, rules } from "./rules.js";
+import type { Decision, RoleState } from "./rules.js";
 
 export { wounded } from "./rules.js";
 
@@ -11,6 +11,7 @@ export type Unit = Piece & {
   slot: number;
   source: Deployment;
   hitsTaken: number;
+  roleState?: RoleState;
   hp: Pools;
   max: Pools;
 };
@@ -43,6 +44,9 @@ const base: Record<Role, Pools> = {
   sorcerer: [50, 70, 130, 130],
   necromancer: [50, 50, 90, 90],
   skeleton: [60, 30, 60, 20],
+  ghoul: [90, 90, 90, 90],
+  guard: [210, 210, 70, 60],
+  pikemen: [80, 90, 80, 90],
 };
 const damage: Partial<Record<Role, Pools>> = {
   king: [17, 17, 1, 1],
@@ -54,12 +58,16 @@ const damage: Partial<Record<Role, Pools>> = {
   samurai: [25, 1, 1, 1],
   zombie: [16, 6, 3, 6],
   skeleton: [10, 8, 1, 1],
+  ghoul: [16, 8, 1, 1],
+  guard: [20, 15, 1, 1],
+  pikemen: [18, 4, 1, 1],
 };
 const healing: Pools = [16, 15, 10, 5];
 const channels = [0, 1, 2, 3] as const;
 
 export function restore(u: Unit) {
   u.hitsTaken = 0;
+  delete u.roleState;
   u.hp = [...base[u.role]];
   u.max = [...base[u.role]];
 }
@@ -241,6 +249,7 @@ export function resolve(start: Battle, orders: Record<Side, Order>): Battle {
       ? followOrder(unit, orders[unit.side], battle.units)
       : rules[unit.role](unit, battle);
     applyDecision(battle, unit, decision, queue);
+    if (decision.nextState) unit.roleState = decision.nextState;
     if (!battle.result && decision.nextStep) {
       const step = decision.nextStep(unit, battle);
       if (step.kind === "move") applyDecision(battle, unit, step, queue);
@@ -300,6 +309,15 @@ function applyDecision(battle: Battle, unit: Unit, decision: Decision, queue: Un
     case "raise": {
       const target = spawn(battle, unit.side, "skeleton", decision.body);
       record(battle, { kind, actor, target });
+      return;
+    }
+
+    case "devour": {
+      // One whole body refills the ghoul to a fixed ceiling, never compounding.
+      unit.hp.fill(FED_GHOUL_HP);
+      unit.max.fill(FED_GHOUL_HP);
+      const { x, y } = decision.body;
+      record(battle, { kind, actor, target: { x, y } });
       return;
     }
 

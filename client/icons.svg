@@ -12,6 +12,12 @@
     <path fill="currentColor" fill-rule="evenodd" d="M24 2Q14 8 4 8L6 26Q9 38 24 46Q39 38 42 26L44 8Q34 8 24 2ZM24 9a12 12 0 1 0 0 24a12 12 0 1 0 0-24Z"/>
     <path fill="currentColor" fill-rule="evenodd" d="M24 12a9 9 0 1 0 0 18a9 9 0 1 0 0-18ZM24 15l4 6-4 6-4-6Z"/>
   </symbol>
+  <symbol id="guard" viewBox="0 0 48 48">
+    <path fill="currentColor" fill-rule="evenodd" d="M6 15 9 7Q24-1 39 7L42 15 24 11ZM5 18 24 14 43 18 40 37 24 45 8 37ZM9 19l12 2v5L9 23Zm30 0-12 2v5l12-3ZM12 28h3v6h-3Zm5 1h3v8h-3Zm11 0h3v8h-3Zm5-1h3v6h-3Z"/>
+  </symbol>
+  <symbol id="pikemen" viewBox="0 0 48 48">
+    <path fill="currentColor" d="M24 1 31 16 24 22 17 16ZM22 23h4v23h-4ZM3 8 15 19 11 27 4 24ZM10 29l4-2 6 16-4 1ZM45 8 33 19 37 27 44 24ZM38 29l-4-2-6 16 4 1Z"/>
+  </symbol>
   <symbol id="elf" viewBox="0 0 48 48">
     <path fill="currentColor" d="M24 2C20 10 4 16 7 34l8-4-3 8 9-5-2-12-6 3 8-9Zm0 0c4 8 20 14 17 32l-8-4 3 8-9-5 2-12 6 3-8-9Z"/>
     <path fill="currentColor" d="M24 17l2 20 5 6-7-3-7 3 5-6Z"/>
@@ -26,6 +32,10 @@
   <symbol id="zombie" viewBox="0 0 48 48">
     <path fill="currentColor" d="M17 46l1-9-7-7-7-6 1-4 5 1 5 4L9 8l4-2 8 14L19 3l4-2 4 18L30 4l5 1-2 17 6-10 4 2-5 17-7 7-1 8-5-3-3 3Z"/>
     <path stroke="currentColor" stroke-width="3" stroke-linecap="round" d="M8 41h3m25 0h5"/>
+  </symbol>
+  <symbol id="ghoul" viewBox="0 0 48 48">
+    <path fill="currentColor" fill-rule="evenodd" d="M3 5 13 11Q24-3 35 11L45 5 41 22 36 25 32 37 28 26 24 30 20 26 16 37 12 25 7 22ZM10 14Q13 24 21 20ZM38 14 27 20Q35 24 38 14ZM24 19l-3 5h6Z"/>
+    <path fill="currentColor" d="m7 26 7 11 5 2 3-6 2 4 2-4 3 6 5-2 7-11-3 14-14 6-14-6Z"/>
   </symbol>
   <symbol id="pillar" viewBox="0 0 48 48">
     <g stroke="#45433a" stroke-linejoin="round" stroke-width="2">

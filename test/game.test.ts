@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { afterEvent } from "../client/playback.js";
+import { afterEvent, describe } from "../client/playback.js";
 import { COAST, fallenAfter, inside, king, legal, pillarsAfter, square, WIDTH } from "../shared/board.js";
 import type { Role, Side } from "../shared/board.js";
 import { aiOrder, deployAI } from "../server/ai.js";
@@ -8,6 +8,7 @@ import { advance, buy, deployKing, initiative, nextBattle, opening, place,
   resolve, restore, wounded } from "../shared/game.js";
 import type { Battle, Unit } from "../shared/game.js";
 import type { VisibleUnit } from "../shared/protocol.js";
+import { rules } from "../shared/rules.js";
 
 function unit(side: Side, role: Role, x: number, y: number, slot = role === "king" ? 0 : 1): Unit {
   const u: Unit = { side, role, slot, x, y, id: side + slot, source: "recruit",
@@ -566,8 +567,8 @@ test("a conversion replaces only the victim, without a body or an inherited acti
   assert.doesNotMatch(JSON.stringify(n.events), /"(hp|max|slot|damage)":/);
 });
 
-test("zombies cannot convert other zombies, skeletons or kings", () => {
-  for (const role of ["zombie", "skeleton", "king"] as const) {
+test("zombies cannot convert other zombies, skeletons, ghouls or kings", () => {
+  for (const role of ["zombie", "skeleton", "ghoul", "king"] as const) {
     const victim = unit("red", role, 4, 3);
     victim.hp[0] = 16;
     const b = position(unit("gold", "king", 0, 0), unit("gold", "zombie", 3, 3), victim);
@@ -577,6 +578,141 @@ test("zombies cannot convert other zombies, skeletons or kings", () => {
     assert.equal(n.units.filter(u => u.role === "zombie").length, 1);
     assert.equal(n.fallen.length, role === "skeleton" ? 0 : 1);
     assert.equal(n.result?.reason, role === "king" ? "regicide" : undefined);
+  }
+});
+
+test("a ghoul consumes exactly one body underfoot and cannot stack meals or leak stats", () => {
+  const ghoul = unit("gold", "ghoul", 3, 3);
+  ghoul.hp[0] = 1;
+  const b = flank(ghoul);
+  b.fallen = [{ x: 3, y: 3 }, { x: 3, y: 3 }];
+  const fed = resolve(b, hold(b));
+  const meal = fed.events[2]!;
+  assert.equal(meal.kind, "devour");
+  assert.match(describe(meal), /devoured a body at D4/);
+  assert.doesNotMatch(JSON.stringify(meal), /"(hp|max|damage|slot|hitsTaken)":/);
+  assert.deepEqual(fed.fallen, [{ x: 3, y: 3 }]);
+  assert.deepEqual(fed.events.reduce(fallenAfter, b.fallen), fed.fallen);
+  const full = fed.units.find(u => u.id === ghoul.id)!;
+  assert.deepEqual(full.hp, [108,108,108,108]);
+  assert.deepEqual(full.max, full.hp);
+  assert.equal(wounded(full), false);
+  assert.equal(ghoul.hp[0], 1);
+  assert.equal(b.fallen.length, 2);
+  const next = resolve(fed, hold(fed));
+  assert.equal(next.events.at(-1)!.kind, "move");
+  assert.deepEqual(next.fallen, fed.fallen);
+  full.hp[1]--;
+  const again = resolve(fed, hold(fed));
+  assert.deepEqual(again.fallen, []);
+  assert.deepEqual(again.units.find(u => u.id === ghoul.id)!.hp, [108,108,108,108]);
+});
+
+test("the first ghoul or necromancer to act gets the body, including on a sorcerer's bonus action", () => {
+  const b = flank(unit("gold", "ghoul", 3, 3), unit("red", "necromancer", 5, 3));
+  b.fallen = [{ x: 4, y: 3 }];
+  const eaten = resolve(b, hold(b));
+  assert.deepEqual(eaten.events.map(e => e.kind), ["hold", "hold", "devour", "move"]);
+  assert.deepEqual(eaten.fallen, []);
+  const raised = resolve({ ...b, first: "red" }, hold(b));
+  assert.deepEqual(raised.events.map(e => e.kind), ["hold", "hold", "raise", "hit"]);
+  assert.deepEqual(raised.units.find(u => u.role === "skeleton")!.hp, [44,22,59,19]);
+  const caster = unit("gold", "sorcerer", 2, 3);
+  const bonus = flank(caster, unit("gold", "ghoul", 3, 3, 2), unit("red", "necromancer", 5, 3));
+  bonus.fallen = b.fallen;
+  const cast = resolve(bonus, hold(bonus));
+  assert.deepEqual(cast.events.map(e => e.kind), ["hold", "hold", "cast", "devour", "move", "move"]);
+});
+
+test("a ghoul seeks open bodies but fights at contact instead of chasing a distant one", () => {
+  const b = flank(unit("gold", "ghoul", 3, 3), unit("red", "guard", 4, 3));
+  b.fallen = [{ x: 4, y: 3 }, { x: 3, y: 2 }, { x: -1, y: 3 }, { x: 3, y: 6 }];
+  b.pillars.push({ x: 3, y: 2 });
+  const fight = resolve(b, hold(b));
+  assert.equal(fight.events[2]!.kind, "hit");
+  assert.deepEqual(fight.fallen, b.fallen);
+  b.units.find(u => u.role === "guard")!.x = 7;
+  b.fallen.shift();
+  const hunt = resolve(b, hold(b));
+  assert.equal(square(hunt.units.find(u => u.role === "ghoul")!), "D5");
+});
+
+test("the guard rule chooses its own rest state without changing the field", () => {
+  const guard = unit("gold", "guard", 2, 3);
+  const b = flank(guard);
+  const before = structuredClone(b);
+  const step = rules.guard(guard, b);
+  assert.equal(step.kind, "move");
+  assert.deepEqual(step.nextState, { guardResting: true });
+  assert.deepEqual(b, before);
+
+  guard.roleState = step.nextState;
+  assert.deepEqual(rules.guard(guard, b), { kind: "hold", nextState: { guardResting: false } });
+  b.units.push(unit("red", "knight", 3, 3));
+  const strike = rules.guard(guard, b);
+  assert.equal(strike.kind, "hit");
+  assert.deepEqual(strike.nextState, { guardResting: false });
+  assert.equal(guard.roleState?.guardResting, true);
+});
+
+test("a guard waits between steps, can strike immediately and retreats at mercenary thresholds", () => {
+  const guard = unit("gold", "guard", 1, 3);
+  const b = position(unit("gold", "king", 0, 0), unit("red", "king", 4, 3), guard);
+  let current = b;
+  const actions = [];
+  for (let i = 0; i < 5; i++) {
+    current = resolve(current, hold(current));
+    actions.push(current.events.at(-1)!.kind);
+  }
+  assert.deepEqual(actions, ["move", "hold", "move", "hit", "hit"]);
+  assert.deepEqual(king(current.units, "red")!.hp, [40,50,78,78]);
+  guard.hp[0] = 54;
+  const home = resolve(b, hold(b));
+  assert.equal(square(home.units.find(u => u.id === guard.id)!), "A4");
+  const gone = resolve(home, hold(home));
+  assert.equal(gone.reserve[0]!.id, guard.id);
+  const next = nextBattle(resolve(gone, { ...hold(gone), gold: "withdraw" }));
+  assert.deepEqual(next.reserve.find(u => u.id === guard.id)!.hp, [210,210,70,60]);
+});
+
+test("a guard's slow steps follow activations, including a sorcerer's extra action", () => {
+  const b = flank(unit("gold", "sorcerer", 1, 3), unit("gold", "guard", 2, 3, 2));
+  const n = resolve(b, hold(b));
+  assert.deepEqual(n.events.map(e => e.kind), ["hold", "hold", "cast", "move", "hold"]);
+  assert.equal(n.units.find(u => u.role === "guard")!.x, 3);
+  assert.doesNotMatch(JSON.stringify(n.events), /guardResting|roleState|nextState/);
+  assert.deepEqual(resolve(b, hold(b)), n);
+});
+
+test("a new battle preserves a survivor's rest and clears a returning guard's rest", () => {
+  const rear = unit("gold", "guard", 1, 2);
+  rear.hp[0] = 54;
+  const front = unit("gold", "guard", 3, 4, 2);
+  const b = flank(rear, front);
+  const moved = resolve(b, hold(b));
+  const end = resolve(moved, { ...hold(moved), red: "withdraw" });
+  const next = nextBattle(end);
+  assert.equal(next.units.find(u => u.id === front.id)!.roleState?.guardResting, true);
+  assert.equal(next.reserve.find(u => u.id === rear.id)!.roleState, undefined);
+  assert.equal(end.reserve.find(u => u.id === rear.id)!.roleState?.guardResting, true);
+});
+
+test("pikemen strike at one or two squares, including diagonally over an ally, and advance from three", () => {
+  for (const distance of [1, 2, 3]) {
+    const pikes = unit("gold", "pikemen", 2, 2);
+    const b = position(unit("gold", "king", 0, 0), unit("red", "king", 2 + distance, 2 + distance), pikes);
+    if (distance === 2) b.units.push(unit("gold", "guard", 3, 3, 2));
+    const n = resolve(b, hold(b));
+    const event = n.events[2]!;
+    if (distance === 3) {
+      assert.ok(event.kind === "move");
+      assert.equal(square(event.to), "D4");
+    } else {
+      assert.ok(event.kind === "hit");
+      assert.equal(event.target.role, "king");
+      assert.equal(square(n.units.find(u => u.id === pikes.id)!), "C3");
+      if (distance === 1) assert.deepEqual(king(n.units, "red")!.hp, [62,76,79,79]);
+    }
   }
 });
 

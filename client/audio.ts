@@ -1,12 +1,13 @@
 import { shatters, type Event } from "../shared/board.js";
 
 export function cueFor(event: Event) {
-  if (event.kind === "move" && event.actor.role === "knight") return "armor";
+  if (event.kind === "move" && (event.actor.role === "knight" || event.actor.role === "guard")) return "armor";
   if (event.kind === "move" && event.actor.role === "wolf") return "paws";
   if (event.kind === "hit" && event.lethal && shatters(event.target)) return "shatter";
   if (event.kind === "hit") {
     if (event.actor.role === "archer" || event.actor.role === "elf") return "bow";
-    if (event.actor.role === "zombie" || event.actor.role === "wolf") return "bite";
+    if (event.actor.role === "pikemen") return "thrust";
+    if (event.actor.role === "zombie" || event.actor.role === "wolf" || event.actor.role === "ghoul") return "bite";
     return "blade";
   }
   return event.kind;
@@ -63,6 +64,14 @@ export function synthesize(cue: Cue, durationMs: number) {
       layer(impact, .12, .34, 0);
       tap(impact, 240, .25);
       break;
+    case "devour":
+      layer(0, impact + .12, .18, 168, 43);
+      layer(.02, impact + .1, .12, 185, 55);
+      tap(impact * .55, 510, .18);
+      layer(impact, .11, .35, 0);
+      tap(impact, 320, .23);
+      tap(impact + .04, 150, .2);
+      break;
     case "convert":
       layer(0, impact + .1, .16, 250, 60);
       layer(.025, impact + .09, .13, 262, 53);
@@ -87,6 +96,13 @@ export function synthesize(cue: Cue, durationMs: number) {
       tap(impact, 184, .2);
       layer(impact, .15, .104, 1180, 1120);
       layer(impact, .09, .044, 1820);
+      break;
+    case "thrust":
+      layer(0, .19, .2, 0);
+      layer(.02, .19, .07, 330, 920);
+      tap(impact, 140, .24);
+      layer(impact, .15, .12, 1740, 1560);
+      layer(impact, .09, .06, 2210);
       break;
     case "bow":
       layer(0, .15, .15, 680, 240);

@@ -20,6 +20,7 @@ export function describe(event: Event) {
     case "withdraw": return name + " left the field.";
     case "cast": return name + " cast on " + square(event.target) + ".";
     case "raise": return name + " raised a skeleton at " + square(event.target) + ".";
+    case "devour": return name + " devoured a body at " + square(event.target) + ".";
     case "convert": return name + " turned the " + event.target.role + " at " + square(event.target) + " into a zombie.";
     case "sweep": return name + " swept " + event.hits.map(({ target, lethal }) =>
       square(target) + (!lethal ? "" : shatters(target) ? " (shattered)" : " (slain)")).join(", ") + ".";
@@ -104,6 +105,27 @@ export async function animateEvent(event: Event, signal: AbortSignal, duration: 
         animate(token(hit.target), [{ filter: "brightness(1)" }, { filter: "brightness(2)" },
           { filter: "brightness(1)", opacity: hit.lethal ? 0 : 1 }], duration * .7, duration * .3);
       }
+    } else if (event.kind === "devour") {
+      // Close a pair of jaws over the bones, then draw the glow into the ghoul.
+      const x = event.target.x * 100 + 50;
+      const y = event.target.y * 100 + 50;
+      const dx = (event.actor.x - event.target.x) * 100;
+      const dy = (event.actor.y - event.target.y) * 100;
+      paths.innerHTML = `<g transform="translate(${x} ${y})">
+        <g fill="#e4ff9a" stroke="#273512" stroke-width="3" stroke-linejoin="round">
+          <path d="M-30 -18Q0 -42 30 -18L20 6 13 -10 6 -1 0 -9 -7 -1 -13 -10 -20 6Z"/>
+          <path d="M-28 14L-15 2 -9 13 0 1 9 13 15 2 28 14Q0 41 -28 14Z"/>
+        </g></g>`;
+      if (!reduced) {
+        const jaws = paths.querySelector("g g")!;
+        for (const [i, jaw] of [...jaws.children].entries()) {
+          animate(jaw, [{ transform: `translateY(${i ? 15 : -15}px)` }, { transform: "none" }], duration * .6);
+        }
+        animate(jaws, [{ transform: "none" }, { transform: `translate(${dx}px,${dy}px) scale(.2)`, opacity: 0 }],
+          duration * .4, duration * .6);
+      }
+      animate(actor, [{ filter: "brightness(1)" }, { filter: "brightness(1.6) drop-shadow(0 0 9px #c1ef75)" },
+        { filter: "brightness(1)" }], duration * .4, duration * .6);
     } else if (event.kind === "raise" || event.kind === "convert") {
       // The new token doesn't exist until this action finishes.
       const converting = event.kind === "convert";
@@ -132,17 +154,30 @@ export async function animateEvent(event: Event, signal: AbortSignal, duration: 
       const y = event.actor.y * 100 + 50;
       const length = Math.hypot(dx, dy);
       const angle = Math.atan2(dy, dx) * 180 / Math.PI;
+      const pike = event.kind === "hit" && event.actor.role === "pikemen";
+      const tip = pike ? "M-16 0L1 -9 24 0 1 9Z" : "M-16 -6L8 0L-16 6Z";
       const icon = event.kind === "heal" ? "M-5 -20H5V-5H20V5H5V20H-5V5H-20V-5H-5Z"
         : event.kind === "cast" ? "M0 -26L7 -7L26 0L7 7L0 26L-7 7L-26 0L-7 -7Z" : "M-24 12L18 -21L5 -4L24 -12L-18 21L-5 4Z";
       paths.innerHTML = `<g transform="translate(${x} ${y}) rotate(${angle})">
         <path d="M26 0H${length-22}" stroke="#312719" stroke-width="10" stroke-linecap="round"/>
-        <path d="M26 0H${length-22}" stroke="${color}" stroke-width="6" stroke-linecap="round"/>
-        <path d="M-16 -6L8 0L-16 6Z" fill="#fff9de"/></g>
+        <path d="M26 0H${length-22}" stroke="${pike ? "#edc277" : color}" stroke-width="6" stroke-linecap="round"/>
+        <path d="${tip}" transform="translate(${length-20} 0)" fill="#fff9de" stroke="#312719" stroke-width="${pike ? 2 : 0}"/></g>
         <g transform="translate(${x + dx} ${y + dy})">
           <path d="${icon}" fill="${color}" stroke="#34283b" stroke-width="2.5"/>
         </g>`;
       const spark = paths.querySelector("g path:last-child")!;
-      if (!reduced) animate(spark, [{ transform: "translateX(30px)" }, { transform: "translateX(" + (length-20) + "px)" }], duration * .6);
+      if (!reduced && pike) {
+        const thrust = [{ strokeDashoffset: "1" }, { strokeDashoffset: "0", offset: .6 }, { strokeDashoffset: "1" }];
+        for (const shaft of paths.querySelectorAll("g:first-child path:not(:last-child)")) {
+          shaft.setAttribute("pathLength", "1");
+          shaft.setAttribute("stroke-dasharray", "1");
+          animate(shaft, thrust);
+        }
+        animate(spark, [{ transform: "translateX(26px)" }, { transform: `translateX(${length-20}px)`, offset: .6 },
+          { transform: "translateX(26px)" }]);
+      } else if (!reduced) {
+        animate(spark, [{ transform: "translateX(30px)" }, { transform: "translateX(" + (length-20) + "px)" }], duration * .6);
+      }
       if (!reduced && event.lethal && shatters(event.target)) {
         // Scatter fragments from the impact point within the existing hit beat.
         const burst = paths.lastElementChild!;
