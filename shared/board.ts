@@ -5,7 +5,8 @@ export const COAST = 16;
 export const STARTING_COINS = 10;
 export const FOLLOWER_COST = 1;
 export const RECRUITS = ["knight", "mercenary", "archer", "elf", "wolf", "samurai",
-  "healer", "sorcerer", "zombie", "necromancer", "guard", "pikemen", "ghoul"] as const;
+  "healer", "sorcerer", "zombie", "necromancer", "guard", "pikemen", "ghoul",
+  "shaman", "squire", "flagbearer"] as const;
 export const ROLES = ["king", ...RECRUITS, "skeleton"] as const;
 export type Role = typeof ROLES[number];
 export type Follower = typeof RECRUITS[number];
@@ -19,7 +20,7 @@ export type Result = { winner: Side; reason: "regicide" | "withdrawal" | "sea"; 
 export type Action =
   | { kind: "hold" | "withdraw"; actor: Piece }
   | { kind: "move"; actor: Piece; to: Cell }
-  | { kind: "hit" | "heal" | "cast"; actor: Piece; target: Piece; lethal?: boolean };
+  | { kind: "hit" | "heal" | "cast" | "equip"; actor: Piece; target: Piece; lethal?: boolean };
 export type Event = Action
   | { kind: "raise"; actor: Piece; target: Piece }
   | { kind: "devour"; actor: Piece; target: Cell }

@@ -12,6 +12,7 @@ export type Unit = Piece & {
   source: Deployment;
   hitsTaken: number;
   roleState?: RoleState;
+  armour?: [number, number];
   hp: Pools;
   max: Pools;
 };
@@ -47,6 +48,9 @@ const base: Record<Role, Pools> = {
   ghoul: [90, 90, 90, 90],
   guard: [210, 210, 70, 60],
   pikemen: [80, 90, 80, 90],
+  shaman: [200, 200, 200, 200],
+  squire: [70, 60, 70, 50],
+  flagbearer: [90, 90, 90, 90],
 };
 const damage: Partial<Record<Role, Pools>> = {
   king: [17, 17, 1, 1],
@@ -68,15 +72,16 @@ const channels = [0, 1, 2, 3] as const;
 export function restore(u: Unit) {
   u.hitsTaken = 0;
   delete u.roleState;
+  delete u.armour;
   u.hp = [...base[u.role]];
   u.max = [...base[u.role]];
 }
 
-function heal(u: Unit, strength: number) {
+function heal(u: Unit, amount: (channel: typeof channels[number]) => number) {
   for (const i of channels) {
     if (u.hp[i] >= u.max[i]) continue;
     u.max[i] = Math.max(0, u.max[i] - 1);
-    u.hp[i] = Math.min(u.max[i], u.hp[i] + Math.round(healing[i] * strength));
+    u.hp[i] = Math.min(u.max[i], u.hp[i] + Math.round(amount(i)));
   }
 }
 
@@ -277,7 +282,15 @@ function strike(battle: Battle, actor: Unit, victim: Piece) {
   const power = damage[actor.role];
   if (!power) throw new Error(`Missing damage values for ${actor.role}`);
   target.hitsTaken++;
-  for (const i of channels) target.hp[i] -= power[i];
+  for (const i of channels) {
+    let damageTaken = power[i];
+    if (target.armour && (i === 0 || i === 1)) {
+      const absorbed = Math.min(target.armour[i], damageTaken);
+      target.armour[i] -= absorbed;
+      damageTaken -= absorbed;
+    }
+    target.hp[i] -= damageTaken;
+  }
   const lethal = target.hp.some(value => value <= 0);
   if (lethal) {
     battle.units = battle.units.filter(u => u !== target);
@@ -290,7 +303,8 @@ function strike(battle: Battle, actor: Unit, victim: Piece) {
 // any later activation can move or remove the pieces involved.
 function applyDecision(battle: Battle, unit: Unit, decision: Decision, queue: Unit[]) {
   const actor = piece(unit);
-  const { kind } = decision;
+  const { kind, regenerate } = decision;
+  if (regenerate) heal(unit, () => regenerate);
   switch (kind) {
     case "hold":
     case "withdraw":
@@ -339,6 +353,16 @@ function applyDecision(battle: Battle, unit: Unit, decision: Decision, queue: Un
       return;
     }
 
+    case "equip": {
+      const ally = battle.units.find(u => u.id === decision.target.id)!;
+      ally.armour ??= [decision.armour, decision.armour];
+      record(battle, { kind, actor, target: piece(ally) });
+      // A single strike uses normal damage and death handling. It consumes
+      // neither the fighter's own activation nor its private role state.
+      if (decision.strike) applyDecision(battle, ally, decision.strike, queue);
+      return;
+    }
+
     case "cast":
     case "heal": {
       const target = battle.units.find(u => u.id === decision.target.id)!;
@@ -346,7 +370,10 @@ function applyDecision(battle: Battle, unit: Unit, decision: Decision, queue: Un
         // The target chooses again on the updated field, ahead of the next slot.
         queue.unshift(target);
       } else {
-        heal(target, decision.strength);
+        if (decision.cost) {
+          for (const i of channels) unit.hp[i] -= decision.cost;
+        }
+        heal(target, i => healing[i] * decision.strength);
       }
       record(battle, { kind, actor, target: piece(target), lethal: false });
       return;

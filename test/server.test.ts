@@ -113,6 +113,36 @@ test("both armies can buy and privately place guards, pikemen and ghouls at one 
   assert.deepEqual(act(g, order).battle, first.battle);
 });
 
+test("both armies can privately deploy the support trio and rewind armour without leaking stats", () => {
+  const roles = ["shaman", "squire", "flagbearer", "guard"] as const;
+  for (const debug of [false, true]) {
+    const draws = [.35, ...roles.map(recruitDraw)];
+    const g = new Practice(debug, 0, () => draws.shift() ?? .99);
+    for (const [i, role] of roles.entries()) {
+      const id = act(g, { type: "buy", role }).battle.reserve.at(-1)!.id;
+      const setup = act(g, { type: "place", id, to: { x: 3 + i % 2, y: 2 + Math.floor(i / 2) } });
+      assert.ok(setup.battle.units.every(u => u.side === "gold"));
+    }
+    const start = act(g, { type: "deploy" });
+    for (const side of ["red", "gold"] as const) {
+      const army = start.battle.units.filter(u => u.side === side && u.role !== "king");
+      assert.deepEqual(army.map(u => u.role), roles);
+      assert.equal(start.battle.coins[side], 6);
+      if (debug) assert.deepEqual(army.map(u => u.debug!.hp), [
+        [200,200,200,200], [70,60,70,50], [90,90,90,90], [210,210,70,60],
+      ]);
+    }
+    const order = { type: "order", order: { x: 0, y: 3 } };
+    const first = act(g, order).battle;
+    assert.ok(first.events.some(e => e.kind === "equip" && e.actor.side === "gold"));
+    const guard = first.units.find(u => u.role === "guard" && u.side === "gold")!;
+    assert.deepEqual(guard.debug?.armour, debug ? [20, 20] : undefined);
+    if (!debug) assert.doesNotMatch(JSON.stringify(first), /"armour"|"hp"|"roleState"/);
+    assert.deepEqual(act(g, { type: "rewind" }).battle, start.battle);
+    assert.deepEqual(act(g, order).battle, first);
+  }
+});
+
 test("each wolf purchase adds two independent reserves for one coin, even on the last coin", () => {
   const g = new Practice(true);
   for (let i = 0; i < 10; i++) act(g, { type: "buy", role: "wolf" });

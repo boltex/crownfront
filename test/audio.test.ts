@@ -23,6 +23,9 @@ const events: Event[] = [
   { kind: "cast", actor: { ...actor, role: "sorcerer" }, target },
   { kind: "raise", actor: { ...actor, role: "necromancer" }, target: { ...target, side: "gold", role: "skeleton" } },
   { kind: "heal", actor: { ...actor, role: "healer" }, target },
+  { kind: "heal", actor: { ...actor, role: "shaman" }, target },
+  { kind: "equip", actor: { ...actor, role: "squire" }, target },
+  { kind: "hold", actor: { ...actor, role: "flagbearer" } },
   { kind: "withdraw", actor },
   { kind: "shift", gain: -1, banked: [], lost: [] },
 ];

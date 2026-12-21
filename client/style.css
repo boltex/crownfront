@@ -258,13 +258,18 @@ dialog button { font-size: 32px; padding: 0; line-height: 1 }
   .score { margin-bottom: 10px }
   aside { padding: 22px }
 }
-/* Keep Begin battle in reach with seven rows of recruits. */
-@media (max-height: 900px) and (min-width: 881px) {
+/* Keep Begin battle in reach with eight rows of recruits. */
+@media (max-height: 960px) and (min-width: 881px) {
   .deploying aside { margin-top: 0 }
   .deploying h1 { margin-top: 8px }
   .deploying #hint { margin-bottom: 10px }
   #offers button { min-height: 36px }
   .deploying #actions { margin-top: 12px; padding-top: 12px }
+}
+@media (max-height: 750px) and (min-width: 881px) {
+  .deploying aside { padding-block: 16px }
+  #offers { row-gap: 4px }
+  .deploying #actions label { margin-bottom: 10px }
 }
 @media (max-width: 880px) {
   main { width: min(94%, 680px); grid-template-columns: 1fr; gap: 12px; margin: 20px auto }

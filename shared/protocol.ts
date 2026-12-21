@@ -17,7 +17,7 @@ export type Command =
 
 export type VisibleUnit = Piece & {
   source: Deployment;
-  debug?: { hp: Pools; max: Pools };
+  debug?: { hp: Pools; max: Pools; armour?: [number, number] };
 };
 export type View = {
   id: string;

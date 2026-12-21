@@ -6,11 +6,12 @@ import type { Movement } from "./tactics.js";
 
 // A rule reads the live field and returns its action and any change to its
 // own private state. Only the resolver changes the battle and records events.
-export type RoleState = Readonly<{ guardResting?: boolean }>;
+export type RoleState = Readonly<{ guardResting?: boolean; shamanRetreating?: boolean }>;
 type Actor = Readonly<Piece & {
   slot: number;
   hp: Readonly<Pools>;
   max: Readonly<Pools>;
+  armour?: readonly [number, number];
   roleState?: RoleState;
 }>;
 type Field = {
@@ -18,15 +19,18 @@ type Field = {
   readonly fallen: readonly Readonly<Cell>[];
   readonly pillars: readonly Readonly<Cell>[];
 };
+type Strike = { kind: "hit"; target: Piece; convertOnKill?: boolean };
 export type Decision = (Movement
-  | { kind: "hit"; target: Piece; convertOnKill?: boolean }
-  | { kind: "heal"; target: Piece; strength: number }
+  | Strike
+  | { kind: "heal"; target: Piece; strength: number; cost?: number }
+  | { kind: "equip"; target: Piece; armour: number; strike?: Strike }
   | { kind: "cast"; target: Piece }
   | { kind: "raise" | "devour"; body: Cell }
   | { kind: "sweep"; targets: Piece[] }
 ) & {
   // Replace the actor's private state for its next activation, even within this turn.
   nextState?: RoleState;
+  regenerate?: number;
   // A second step sees the result of the first action, before the next piece acts.
   nextStep?: (actor: Actor, field: Field) => Movement;
 };
@@ -100,16 +104,37 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
   },
 
   healer(actor, field) {
-    const patient = nearest(actor, field.units.filter(u =>
-      u.side === actor.side && u.role !== "healer" && wounded(u)));
-    const target = patient ?? nearestEscort(actor, field.units);
-    if (!target) return retreat(actor, field);
-    if (steps(actor, target) > 1) return walk(actor, target, field);
-    if (!patient) return { kind: "hold" };
-
     const helpers = field.units.filter(u =>
       u.side === actor.side && u.role === "healer" && steps(actor, u) === 1);
-    return { kind: "heal", target: patient, strength: 1 + helpers.length * 0.25 };
+    return tendWounds(actor, field, 1 + helpers.length * 0.25);
+  },
+
+  shaman(actor, field) {
+    // A small recovery should not immediately send a fleeing shaman back.
+    const threshold = actor.roleState?.shamanRetreating ? 90 : 60;
+    const shamanRetreating = actor.hp.some(hp => hp < threshold);
+    const action = shamanRetreating ? retreat(actor, field) : tendWounds(actor, field, 3, 30);
+    return { ...action, regenerate: 4, nextState: { shamanRetreating } };
+  },
+
+  squire(actor, field) {
+    const ally = nearest(actor, field.units.filter(u => u.side === actor.side && fighters.has(u.role)));
+    if (!ally) return retreat(actor, field);
+    if (steps(actor, ally) > 1) return walk(actor, ally, field);
+
+    // One set of armour until the fighter returns to reserve. A weapon can
+    // still prompt a single contact strike each time, even with worn armour.
+    const enemy = nearestEnemy(ally, field.units);
+    const strike = enemy && steps(ally, enemy) === 1 ? contactStrike(ally, enemy) : undefined;
+    if (ally.armour && !strike) return { kind: "hold" };
+    return { kind: "equip", target: ally, armour: 20, strike };
+  },
+
+  flagbearer(actor, field) {
+    if (wounded(actor)) return retreat(actor, field);
+    const enemy = nearest(actor, field.units.filter(u => u.side !== actor.side));
+    if (!enemy || steps(actor, enemy) === 1) return { kind: "hold" };
+    return walk(actor, enemy, field);
   },
 
   sorcerer(actor, field) {
@@ -121,9 +146,7 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
   },
 
   zombie(actor, field) {
-    const attack = melee(actor, field);
-    if (attack.kind !== "hit" || immuneToConversion.has(attack.target.role)) return attack;
-    return { ...attack, convertOnKill: true };
+    return melee(actor, field);
   },
 
   ghoul(actor, field) {
@@ -158,9 +181,21 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
 export const FED_GHOUL_HP = 108; // 120% of the starting 90 in each channel.
 const immuneToConversion = new Set<Role>(["king", "skeleton", "zombie", "ghoul"]);
 
+/**
+ * Build one hit after the caller checks reach. A Squire uses the fighter as
+ * the attacker so a Zombie can still convert an eligible victim on a kill.
+ */
+function contactStrike(actor: Actor, target: Actor): Strike {
+  const convertOnKill = actor.role === "zombie" && !immuneToConversion.has(target.role);
+  return { kind: "hit", target, convertOnKill };
+}
+
+/**
+ * Find the closest exposed body on the field, favouring the oldest on a tie.
+ * A Ghoul can also eat a body under its own feet. A Necromancer needs a free
+ * square for the Skeleton. Each role checks its own range after choosing.
+ */
 function nearestBody(actor: Actor, field: Field) {
-  // Stable sorting favours the oldest body on a tie. Only a feeding ghoul
-  // can use the body directly beneath itself.
   return field.fallen.filter(c => {
     if (!inside(c) || at(field.pillars, c)) return false;
     const occupant = at(field.units, c);
@@ -168,35 +203,84 @@ function nearestBody(actor: Actor, field: Field) {
   }).sort((a, b) => distanceSquared(actor, a) - distanceSquared(actor, b))[0];
 }
 
+/**
+ * A Knight or Elf retreats at low health only when no other ally of the
+ * same role remains on the field. Allies in reserve do not count.
+ */
 function lastOfKind(actor: Actor, field: Field) {
   return field.units.filter(u => u.side === actor.side && u.role === actor.role).length === 1;
 }
 
-// Healing compares against a piece's current maxima. Retreat uses fixed thresholds.
+/**
+ * Any channel below its current maximum makes a piece eligible for healing
+ * and prompts a Flagbearer to retreat. Healing fatigue can lower that maximum.
+ */
 export const wounded = (actor: Actor) => actor.hp.some((hp, i) => hp < actor.max[i]!);
+
 const courage: Pools = [55, 55, 35, 35];
+
+/**
+ * Check each channel against its fixed retreat threshold (L, C, F, E).
+ * One low channel is enough, even if healing fatigue has lowered its maximum.
+ */
 const lowHealth = (actor: Actor) => actor.hp.some((hp, i) => hp < courage[i]!);
 
+// Squires can arm these roles. Other support pieces can also follow the king.
 const fighters = new Set<Role>(["knight", "mercenary", "archer", "elf", "wolf", "samurai",
   "zombie", "skeleton", "ghoul", "guard", "pikemen"]);
 
+/**
+ * Give an idle Healer, Shaman or Necromancer a friendly fighter or king to
+ * follow. If no one remains to escort, the caller heads home.
+ */
 function nearestEscort(actor: Actor, units: readonly Actor[]) {
   return nearest(actor, units.filter(u => u.side === actor.side && (fighters.has(u.role) || u.role === "king")));
 }
 
-function nearestEnemy(actor: Actor, units: readonly Actor[]) {
-  return nearest(actor, units.filter(u => u.side !== actor.side));
+/**
+ * Healers and Shamans seek the nearest wounded ally of a different role.
+ * Without a patient they escort an ally. Strength multiplies the base heal.
+ * Shamans pay the cost from each health channel only when they heal at contact.
+ */
+function tendWounds(actor: Actor, field: Field, strength: number, cost = 0): Decision {
+  const patient = nearest(actor, field.units.filter(u =>
+    u.side === actor.side && u.role !== actor.role && wounded(u)));
+  const target = patient ?? nearestEscort(actor, field.units);
+  if (!target) return retreat(actor, field);
+  if (steps(actor, target) > 1) return walk(actor, target, field);
+  if (!patient) return { kind: "hold" };
+  return { kind: "heal", target: patient, strength, cost };
 }
 
+/**
+ * Fighters prefer the nearest Flagbearer within three steps. If the closest
+ * enemy is already within weapon reach, only a banner within that same reach
+ * can divert them. Kings and support pieces choose their targets separately.
+ */
+function nearestEnemy(actor: Actor, units: readonly Actor[], reach = 1) {
+  const enemies = units.filter(u => u.side !== actor.side);
+  const closest = nearest(actor, enemies);
+  const radius = closest && steps(actor, closest) <= reach ? reach : 3;
+  return nearest(actor, enemies.filter(u => u.role === "flagbearer" && steps(actor, u) <= radius)) ?? closest;
+}
+
+/**
+ * Strike if the target starts in reach, otherwise try one step toward it.
+ * Pikemen can strike from two squares away. A step never includes a hit.
+ */
 function melee(actor: Actor, field: Field, reach = 1): Decision {
-  const enemy = nearestEnemy(actor, field.units);
+  const enemy = nearestEnemy(actor, field.units, reach);
   if (!enemy) return { kind: "hold" };
-  if (steps(actor, enemy) <= reach) return { kind: "hit", target: enemy };
+  if (steps(actor, enemy) <= reach) return contactStrike(actor, enemy);
   return walk(actor, enemy, field);
 }
 
+/**
+ * Archers and Elves shoot at two or three steps and close from farther away.
+ * At contact they try to back away and hold if every escape route is blocked.
+ */
 function bow(actor: Actor, field: Field): Decision {
-  const enemy = nearestEnemy(actor, field.units);
+  const enemy = nearestEnemy(actor, field.units, 3);
   if (!enemy) return { kind: "hold" };
   const range = steps(actor, enemy);
   if (range === 1) return walk(actor, enemy, field, "away");

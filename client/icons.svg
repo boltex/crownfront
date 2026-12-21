@@ -56,6 +56,20 @@
   <symbol id="healer" viewBox="0 0 48 48">
     <path fill="currentColor" d="M20 5h8v10h10v8H28v12h-8V23H10v-8h10zM5 26q13 4 14 15Q7 40 5 26zm38 0q-13 4-14 15 12-1 14-15z"/>
   </symbol>
+  <symbol id="shaman" viewBox="0 0 48 48">
+    <path fill="currentColor" d="M24 1 30 9 24 18 18 9ZM1 5l7 7 2-9 5 12 5 5L8 18ZM47 5l-7 7-2-9-5 12-5 5 12-2Z"/>
+    <path fill="currentColor" fill-rule="evenodd" d="M5 20 17 22 24 20 31 22 43 20 36 32 31 34 28 43 24 47 20 43 17 34 12 32ZM12 24 21 27 20 31 15 29ZM36 24 27 27 28 31 33 29ZM24 30 21 36 24 42 27 36Z"/>
+  </symbol>
+  <symbol id="squire" viewBox="0 0 48 48">
+    <g fill="currentColor">
+      <path transform="rotate(-35 24 13)" d="M9 6H34L41 12 34 17H9ZM22 18H28V31H22Z"/>
+      <path d="M3 27H42V33H36Q31 38 39 41V45H13V41Q21 37 16 34Q7 34 3 27Z"/>
+    </g>
+  </symbol>
+  <symbol id="flagbearer" viewBox="0 0 48 48">
+    <path fill="currentColor" fill-rule="evenodd" d="M6 7Q16 1 28 7T46 7L38 17 45 26Q36 30 26 25T10 26V46H6ZM16 15 22 22 28 15 22 8Z"/>
+    <circle fill="currentColor" cx="8" cy="4" r="3"/>
+  </symbol>
   <symbol id="sorcerer" viewBox="0 0 48 48">
     <path fill="currentColor" d="M32 5C12 2 2 19 8 32c7 14 27 15 35-3C24 42 10 15 32 5Z"/>
     <path fill="currentColor" d="M33 6l3 9 9 3-9 3-3 9-3-9-9-3 9-3z"/>

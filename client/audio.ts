@@ -1,6 +1,8 @@
 import { shatters, type Event } from "../shared/board.js";
 
 export function cueFor(event: Event) {
+  if (event.kind === "heal" && event.actor.role === "shaman") return "lifegift";
+  if ((event.kind === "move" || event.kind === "hold") && event.actor.role === "flagbearer") return "banner";
   if (event.kind === "move" && (event.actor.role === "knight" || event.actor.role === "guard")) return "armor";
   if (event.kind === "move" && event.actor.role === "wolf") return "paws";
   if (event.kind === "hit" && event.lethal && shatters(event.target)) return "shatter";
@@ -120,6 +122,25 @@ export function synthesize(cue: Cue, durationMs: number) {
       layer(0, .22, .105, 523);
       layer(.075, .24, .095, 659);
       layer(.15, .23, .085, 784);
+      break;
+    case "lifegift":
+      tap(0, 175, .24);
+      tap(.09, 138, .14);
+      layer(.02, impact + .09, .12, 220, 660);
+      layer(impact, .15, .11, 880);
+      break;
+    case "equip":
+      tap(.025, 310, .18);
+      layer(.025, .14, .085, 1280, 1240);
+      tap(impact, 450, .19);
+      layer(impact, .15, .12, 1975);
+      layer(impact, .1, .075, 2637);
+      break;
+    case "banner":
+      layer(0, .16, .17, 0);
+      layer(.075, .17, .22, 0);
+      layer(.11, .2, .11, 294);
+      layer(.19, .18, .08, 440);
       break;
     case "cast":
       layer(0, .34, .125, 262, 1047);

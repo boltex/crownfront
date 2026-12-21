@@ -16,7 +16,7 @@ export function describe(event: Event) {
   const name = title(event.actor.side) + " " + event.actor.role + " " + square(event.actor);
   switch (event.kind) {
     case "move": return name + " → " + square(event.to);
-    case "hold": return name + " held.";
+    case "hold": return name + (event.actor.role === "flagbearer" ? " raised the standard." : " held.");
     case "withdraw": return name + " left the field.";
     case "cast": return name + " cast on " + square(event.target) + ".";
     case "raise": return name + " raised a skeleton at " + square(event.target) + ".";
@@ -24,7 +24,8 @@ export function describe(event: Event) {
     case "convert": return name + " turned the " + event.target.role + " at " + square(event.target) + " into a zombie.";
     case "sweep": return name + " swept " + event.hits.map(({ target, lethal }) =>
       square(target) + (!lethal ? "" : shatters(target) ? " (shattered)" : " (slain)")).join(", ") + ".";
-    case "heal": return name + " healed " + square(event.target) + ".";
+    case "heal": return name + (event.actor.role === "shaman" ? " shared life with " : " healed ") + square(event.target) + ".";
+    case "equip": return name + " armed the " + event.target.role + " at " + square(event.target) + ".";
     case "hit": {
       const verb = !event.lethal ? "struck" : shatters(event.target) ? "shattered" : "slew";
       return name + " " + verb + " " + event.target.role + " " + square(event.target) + ".";
@@ -82,6 +83,12 @@ export async function animateEvent(event: Event, signal: AbortSignal, duration: 
     } else {
       animate(actor, reduced ? [{ opacity: .8 }, { opacity: 1 }] :
         [{ transform: "none" }, { transform: "scale(1.15)" }, { transform: "none" }]);
+    }
+    if (event.actor.role === "flagbearer" && (event.kind === "move" || event.kind === "hold") && !reduced) {
+      animate(actor.querySelector("svg")!, [
+        { transform: "rotate(0)" }, { transform: "rotate(-18deg) scale(1.2)" },
+        { transform: "rotate(12deg)" }, { transform: "rotate(0)" },
+      ]);
     }
     if (event.kind === "sweep") {
       const x = event.actor.x * 100 + 50;
@@ -145,6 +152,30 @@ export async function animateEvent(event: Event, signal: AbortSignal, duration: 
         animate(paths.querySelector("g")!, [{ opacity: 0 }, { opacity: 0, offset: .35 }, { opacity: 1, offset: .6 }, { opacity: 1 }]);
         animate(paths.querySelector("use")!, [{ transform: "translateY(25px)" }, { transform: "translateY(0)" }], duration * .55, duration * .35);
       }
+    } else if (event.kind === "equip" || (event.kind === "heal" && event.actor.role === "shaman")) {
+      const equip = event.kind === "equip";
+      const color = equip ? "#ffe28c" : "#ff8880";
+      const start = event.actor;
+      const end = event.target;
+      const x = end.x * 100 + 50;
+      const y = end.y * 100 + 50;
+      const arc = `M${start.x * 100 + 50} ${start.y * 100 + 50} Q${(start.x + end.x) * 50 + 85} ${(start.y + end.y) * 50 + 15} ${x} ${y}`;
+      const emblem = equip
+        ? "M0 -29Q15 -21 25 -21L22 5Q20 18 0 29Q-20 18 -22 5L-25 -21ZM-5 -15H5V-7H14V2H5V15H-5V2H-14V-7H-5Z"
+        : "M0 26C-8 19 -31 4 -27 -13Q-19 -33 0 -16Q19 -33 27 -13C31 4 8 19 0 26Z";
+      paths.innerHTML = `<path d="${arc}" fill="none" stroke="#34283b" stroke-width="9"/>
+        <path d="${arc}" fill="none" stroke="${color}" stroke-width="5" pathLength="1" stroke-dasharray="1"/>
+        <g transform="translate(${x} ${y})"><path d="${emblem}" fill="${color}" fill-rule="evenodd"
+          stroke="#34283b" stroke-width="3" stroke-linejoin="round"/></g>`;
+      if (!reduced) {
+        animate(paths.querySelector("path:nth-child(2)")!, [{ strokeDashoffset: "1" }, { strokeDashoffset: "0" }], duration * .6);
+        animate(paths.querySelector("g path")!, [
+          { opacity: 0, transform: "scale(.3)" }, { opacity: 1, transform: "scale(1.2)", offset: .6 },
+          { opacity: 0, transform: "scale(1)" },
+        ], duration * .7, duration * .3);
+      }
+      animate(token(end), [{ filter: "brightness(1)" }, { filter: "brightness(1.6) drop-shadow(0 0 9px " + color + ")" },
+        { filter: "brightness(1)" }], duration * .6, duration * .4);
     } else if ("target" in event) {
       const target = token(event.target);
       const color = { hit: "#ff6339", heal: "#56ffbc", cast: "#bda0ff" }[event.kind];

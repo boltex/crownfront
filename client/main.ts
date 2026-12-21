@@ -21,6 +21,9 @@ const lore: Record<Role | "pillar", string> = {
   pillar: "The stonecutters carved a name on each capital. Rain has taken all but the first letter.",
   archer: "The yews of the western abbey have a name for every wind. The children there learn them before they learn their letters.",
   healer: "Look closely at the silver leaves on their collars. Each bears the name of a village that has vanished from the maps.",
+  shaman: "The drum is older than the road. On still nights, the hills answer its last beat.",
+  squire: "Every page in the royal armoury knows the tale of the little brass buckle that saved the crown.",
+  flagbearer: "A strip of cloth from every village in the realm is sewn into the hem of the royal standard.",
   sorcerer: "At the college on the headland, the bells sometimes ring thirteen times at noon. Nobody agrees on which bell rang twice.",
   necromancer: "The abbey keeps a book of the departed. A hooded visitor comes each winter to correct the spelling of their names.",
   skeleton: "A ferryman once found a wedding ring on a finger of bare bone. He left it there.",
@@ -432,7 +435,10 @@ function render() {
   if (debug) {
     el("debug").textContent = "Developer · HP / max · L C F E\n" + draft.map(u => {
       const values = u.debug;
-      return square(u) + "  " + (values ? values.hp.map((v, i) => v + "/" + values.max[i]).join("  ") : "pending");
+      if (!values) return square(u) + "  pending";
+      const pools = values.hp.map((v, i) => v + "/" + values.max[i]).join("  ");
+      const armour = values.armour ? "\n    Armour L +" + values.armour[0] + "  C +" + values.armour[1] : "";
+      return square(u) + "  " + pools + armour;
     }).join("\n");
   }
 }

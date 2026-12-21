@@ -51,7 +51,7 @@ The coast is 16 squares from the original front in either direction. You can sti
 
 ## Development
 
-The player view omits health, damage values and advance previews of army behaviour. [Developer mode](http://127.0.0.1:4317/?debug=1) starts a separate local session with a table of current and maximum values by square. L, C, F and E are laceration, contusion, fire and electricity.
+The player view omits health, damage values and advance previews of army behaviour. [Developer mode](http://127.0.0.1:4317/?debug=1) starts a separate local session showing current and maximum health and any remaining armour by square. L, C, F and E are laceration, contusion, fire and electricity.
 
 | Path or command | Purpose |
 |---|---|
