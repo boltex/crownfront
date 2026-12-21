@@ -264,7 +264,7 @@ function drawBoard() {
     piece.style.left = u.x * 100 / WIDTH + "%";
     piece.style.top = u.y * 100 / HEIGHT + "%";
     const badge = u.id === commander?.id ? '<span class="hold">Hold</span>'
-      : deploying && u.side === "gold" && u.source !== "recruit"
+      : deploying && u.source !== "recruit"
       ? '<span class="badge">' + (u.source === "reserve" ? "R" : "◆") + "</span>" : "";
     piece.querySelector("span")?.remove();
     if (badge) piece.insertAdjacentHTML("beforeend", badge);
@@ -328,7 +328,7 @@ for (const role of RECRUITS) {
 }
 
 function deployment() {
-  el("phase").textContent = "Deploy your army";
+  el("phase").textContent = "Deploy in secret";
   const { coins, reserve } = view.battle;
   const ready = reserve.find(u => u.id === selection.id);
   el("price").innerHTML = icon("coin") + FOLLOWER_COST + " per purchase";

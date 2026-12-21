@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createApp } from "../server/http.js";
 import { Practice } from "../server/practice.js";
 import { COAST, king, square } from "../shared/board.js";
+import { opening } from "../shared/game.js";
 import { DEPLOY_MS, WINDOW_MS } from "../shared/protocol.js";
 import type { View } from "../shared/protocol.js";
 
@@ -16,6 +17,53 @@ function placeKing(g: Practice, x = 1, y = 3) {
   const id = king(g.view("", 0).battle.reserve, "gold")!.id;
   return act(g, { type: "place", id, to: { x, y } });
 }
+
+test("different enemy purchases and placements give identical private views until battle starts", () => {
+  for (const debug of [false, true]) {
+    const small = new Practice(debug, 0, () => 0);
+    const large = new Practice(debug, 0, () => 0.99);
+    const initial = small.view("", 0);
+    assert.deepEqual(initial, large.view("", 0));
+    assert.deepEqual(initial.battle.units, []);
+    assert.deepEqual(initial.battle.coins, { gold: 10 });
+    assert.deepEqual(initial.battle.reserve.map(u => u.side), ["gold"]);
+    assert.equal(initial.battle.pillars.length, 2);
+    for (const command of [{ type: "buy", role: "wolf" }, { type: "timer", timed: true }]) {
+      assert.deepEqual(act(small, command), act(large, command));
+    }
+    assert.deepEqual(placeKing(small), placeKing(large));
+    assert.deepEqual(small.view("", DEPLOY_MS - 1), large.view("", DEPLOY_MS - 1));
+    const manual = act(small, { type: "deploy" }).battle;
+    const expired = large.view("", DEPLOY_MS).battle;
+    assert.equal(manual.coins.red, 9);
+    assert.equal(expired.coins.red, 0);
+    assert.equal(manual.units.filter(u => u.side === "red").length, 2);
+    assert.equal(expired.units.filter(u => u.side === "red").length, 11);
+    for (const battle of [manual, expired]) {
+      const red = king(battle.units, "red")!;
+      assert.equal(square(red), "J4");
+      assert.equal(!!red.debug, debug);
+    }
+  }
+});
+
+test("the next deployment shows fixed enemies but hides returning pieces and reinforcements", () => {
+  const g = new Practice(true, 0, () => 0);
+  const first = act(g, { type: "deploy" });
+  const red = king(first.battle.units, "red")!;
+  const end = act(g, { type: "order", order: "withdraw" });
+  assert.ok(end.battle.reserve.some(u => u.id === red.id));
+  const next = act(g, { type: "next" });
+  assert.deepEqual(next.battle.units.map(u => [square(u), u.side, u.source]), [["G1", "red", "survivor"]]);
+  assert.deepEqual(next.battle.events, []);
+  assert.deepEqual(next.battle.coins, { gold: 10 });
+  assert.ok(next.battle.reserve.every(u => u.side === "gold"));
+  assert.ok(!JSON.stringify(next).includes(red.id));
+  const start = act(g, { type: "deploy" });
+  assert.equal(king(start.battle.units, "red")!.id, red.id);
+  assert.equal(start.battle.units.filter(u => u.side === "red").length, 3);
+  assert.equal(start.battle.coins.red, 8);
+});
 
 test("the shop spends a single war budget, permits ten healers and never sells kings", () => {
   const g = new Practice();
@@ -54,7 +102,7 @@ test("each wolf purchase adds two independent reserves for one coin, even on the
   act(g, { type: "place", id: wolves[0]!.id, to: { x: 4, y: 4 } });
   const start = act(g, { type: "deploy" });
   assert.equal(start.battle.reserve.length, 19);
-  assert.equal(start.battle.units.filter(u => u.role === "wolf").length, 1);
+  assert.equal(start.battle.units.filter(u => u.side === "gold" && u.role === "wolf").length, 1);
 });
 
 test("a pillar cannot be ordered onto, and rewind restores terrain and all first-batch recruits", () => {
@@ -73,7 +121,9 @@ test("a pillar cannot be ordered onto, and rewind restores terrain and all first
 });
 
 test("practice can recruit a necromancer and rewind a raise without disclosing corpse details", () => {
-  const g = new Practice();
+  // Reproduce the original encounter with knights at H5 and G2, archer H6 and healer I3.
+  const draws = [0.35, 0, 0, 0.25, 0.65, 20.5/33, 6.5/32, 23.5/31, 11.5/30];
+  const g = new Practice(false, 0, () => draws.shift()!);
   for (const [role, x, y] of [["knight", 4, 1], ["necromancer", 3, 3]] as const) {
     const id = act(g, { type: "buy", role }).battle.reserve.at(-1)!.id;
     act(g, { type: "place", id, to: { x, y } });
@@ -105,7 +155,7 @@ test("deployment rejects forgery, enemy squares and overlaps, and supports swapp
   const k = placeKing(g);
   for (const bad of [{ to: { x: 5, y: 1 } }, { to: { x: 1.5, y: 1 } }, { to: { x: 0, y: -1 } },
     { to: { x: 1, y: 3 } }, { to: "withdraw" }, { to: null }, { id: "unknown" },
-    { id: king(k.battle.units, "red")!.id }, { type: "deploy", army: [] }]) {
+    { id: king(opening().reserve, "red")!.id }, { type: "deploy", army: [] }]) {
     assert.equal(g.apply({ type: "place", version: k.version, id, to: { x: 0, y: 3 }, ...bad }, 0), 400);
     assert.deepEqual(g.view("", 0), k);
   }
@@ -152,7 +202,7 @@ test("AFK placement, a full rear file and a manually placed king all end with on
 });
 
 test("last valid order wins. Playback takes none of the next five seconds", () => {
-  const g = new Practice();
+  const g = new Practice(false, 0, () => 0);
   placeKing(g);
   act(g, { type: "timer", timed: true });
   act(g, { type: "deploy" });
@@ -185,7 +235,7 @@ test("rewind restores initiative, reserves, coins and pools for an untimed branc
   const end = g.view("", WINDOW_MS);
   assert.equal(end.battle.result?.reason, "withdrawal");
   assert.equal(end.awaitingPlayback, false);
-  assert.equal(end.battle.reserve.length, 2);
+  assert.equal(end.battle.reserve.filter(u => u.side === "gold").length, 2);
   const rewound = act(g, { type: "rewind" }, 9000);
   assert.equal(rewound.remaining, null);
   assert.deepEqual(rewound.battle, before.battle);
@@ -196,10 +246,11 @@ test("normal responses omit health. Developer mode includes independent pools", 
   const g = new Practice();
   act(g, { type: "deploy" });
   const v = act(g, { type: "order", order: { x: 1, y: 3 } });
-  assert.doesNotMatch(JSON.stringify(v), /"(hp|max|debug|damage|rule|power)":/);
+  assert.doesNotMatch(JSON.stringify(v), /"(hp|max|debug|damage|rule|power|hitsTaken)":/);
   const debug = new Practice(true).view("", 0);
   assert.deepEqual(king(debug.battle.reserve, "gold")!.debug?.max, [80,80,80,80]);
-  assert.notEqual(debug.battle.units[1]!.debug?.max, debug.battle.units[1]!.debug?.hp);
+  const pools = king(debug.battle.reserve, "gold")!.debug!;
+  assert.notEqual(pools.max, pools.hp);
 });
 
 test("survivors stay fixed. Unspent money and unused reserves carry to the next battle", () => {
@@ -271,7 +322,9 @@ test("HTTP serves only published assets and rejects malformed, oversized and dup
     assert.equal((await fetch(root + "/shared/" + module + ".js")).status, 404);
   }
   const debug = await (await post(base + "?debug=1", "{}")).json() as View;
-  assert.ok(debug.battle.units[0]?.debug);
+  assert.ok(debug.battle.reserve[0]?.debug);
+  assert.deepEqual(debug.battle.units, []);
+  assert.deepEqual(debug.battle.coins, { gold: 10 });
   const game = await (await post(base, "{}")).json() as View;
   const url = base + "/" + game.id;
   assert.equal((await post(url, "bad")).status, 400);

@@ -19,11 +19,13 @@ If you still have the earlier build open, reload once after restarting. Each loa
 
 1. **Recruit.** You lead Gold on the left. Your army starts in reserve. Two neutral pillars stand on the field. Your king is free and waits in the reserve below the board. Spend up to **10 coins for the whole war**. Each purchase costs one coin. **Wolf ×2** gives you two wolves to place independently. You can buy any mix, including several of the same kind. Red pays from its own purse.
 2. **Deploy.** You have **30 seconds** before each battle. Choose a reserve icon or buy a follower, then click a free square in A–E to place the highlighted piece. Its icon follows your pointer over valid squares. Buying a pair selects the rightmost wolf first, then its partner. Otherwise, placement selects the leftmost remaining icon. You can choose another icon at any time. Click a piece you just placed to pick it up again for free. Survivors (◆) stay fixed. Pillars block placement and movement.
-3. **Begin battle** starts early. When battle starts, any missing king takes the nearest open rear square, starting the search at A4 for Gold. Unplaced followers stay in reserve.
-4. **Command.** Tap a marked square to step or an adjacent enemy to strike. Tap anywhere on your king’s square to **Hold**. On small boards a pause symbol marks that square. Arrow keys command the king directly. Red is a practice opponent.
+3. **Begin battle** ends private deployment early. Both sides see each other’s new placements only when battle begins, whether you press the button or time runs out. Fixed survivors stay visible throughout. Any missing king takes the nearest open rear square, starting the search at A4 for Gold. Unplaced followers stay in reserve.
+4. **Command.** Tap a marked square to step or an adjacent enemy to strike. Tap anywhere on your king’s square to **Hold**. On small boards a pause symbol marks that square. Arrow keys command the king directly.
 5. **Watch and listen.** Both kings commit their orders together. Each visible action takes 0.4 seconds and has a short sound cue. Use the speaker below the board to mute or restore effects. Gold opens the first turn. The lead alternates. The turn report shows what just happened. Discover the pieces through play. The **Field guide** contains stories from the kingdom.
 6. **Experiment.** In untimed play, **Replay turn** shows the same sequence at half speed. **Skip playback** goes straight to the outcome. **Rewind turn** takes you back one turn so you can try another choice, even after defeat. You can undo up to 100 turns within the current battle.
 7. **Try the clock.** Enable **Five-second turns** during deployment. Five lights along the top of the board count down toward Gold. The last light turns red. Your latest valid order stands when the lights go out. Without an order, your king holds. The next five seconds start when playback finishes or you skip it. Rewind switches that battle to untimed play.
+
+**Practice opponent.** Red spends a random amount from one coin up to its remaining budget when it can recruit. It picks random followers and deploys them and returning reserves on open squares. Its king starts at J4 or the closest available rear square. It tries to retreat if it has taken two hits or if at least two enemies are adjacent, including diagonally. Otherwise it holds. Returning from reserve resets the hit count.
 
 During deployment, use arrows to navigate and Enter to select a square. In battle, every order starts from your king. Use the number pad with Num Lock on or off, or press **5** to hold.
 
@@ -56,7 +58,8 @@ The player view omits health, damage values and advance previews of army behavio
 | `shared/board.ts` | Public pieces, coordinates, events and legal king orders |
 | `shared/rules.ts` | One decision function per autonomous role and a separate function for king orders |
 | `shared/tactics.ts` | Shared target selection, movement and retreat |
-| `shared/game.ts` | Server-side resolver, roster, practice opponent, health and moving field |
+| `shared/game.ts` | Server-side resolver, roster, health and moving field |
+| `server/ai.ts` | Computer player deployment and king orders for either side |
 | `shared/protocol.ts` | Protocol types, action timing and public snapshots |
 | `server/` | Local HTTP host, deployment validation, timer, history and developer sessions |
 | `client/` | Controls, artwork, action playback and Field Guide |

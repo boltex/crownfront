@@ -1,14 +1,15 @@
 // A repeatable smoke test for degenerate outcomes. Random deployments and a passive
 // human king are intentionally poor players, so these frequencies don't measure fairness.
 import { king, square, WIDTH, HEIGHT } from "../shared/board.js";
-import { buy, opening, opponent, place, prepareOpponent, resolve } from "../shared/game.js";
+import { buy, opening, place, resolve } from "../shared/game.js";
+import { aiOrder, deployAI } from "../server/ai.js";
 
 let seed = 120;
 const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
 const totals: Record<string, number> = {};
 for (let i = 0; i < 1000; i++) {
   let state = opening();
-  prepareOpponent(state);
+  deployAI(state, "red", random);
   const taken = new Set(state.pillars.map(square));
   for (const role of ["king", "knight", "sorcerer", "archer", "healer"]) {
     let choice = role;
@@ -24,7 +25,7 @@ for (let i = 0; i < 1000; i++) {
     taken.add(square(to));
   }
   while (!state.result && state.turn <= 100) {
-    state = resolve(state, { gold: king(state.units, "gold")!, red: opponent(state) });
+    state = resolve(state, { gold: king(state.units, "gold")!, red: aiOrder(state, "red") });
   }
   const key = state.result ? state.result.reason + " · " + state.result.winner : "still playing at 100";
   totals[key] = (totals[key] ?? 0) + 1;

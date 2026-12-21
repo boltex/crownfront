@@ -1,0 +1,124 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { aiOrder, deployAI } from "../server/ai.js";
+import { at, friendlyHalf, home, king, legal, square } from "../shared/board.js";
+import { buy, deployKing, nextBattle, opening, place, resolve } from "../shared/game.js";
+
+test("either camp can spend its last coins on pairs without overlapping terrain or survivors", () => {
+  for (const side of ["red", "gold"] as const) {
+    const b = opening();
+    const veteran = buy(b, side, "archer")!;
+    const cell = { x: home(side), y: 3 };
+    assert.ok(place(b, side, veteran.id, cell));
+    veteran.source = "survivor";
+    b.coins[side] = 2;
+    const draws = [0.99, 0.45, 0.45]; // Spend both coins on wolves.
+    deployAI(b, side, () => draws.shift() ?? 0);
+    assert.equal(b.coins[side], 0);
+    assert.equal(at(b.units, cell), veteran);
+    assert.equal(king(b.units, side)!.x, home(side));
+    assert.equal(b.units.filter(u => u.role === "wolf").length, 4);
+    assert.equal(new Set(b.units.map(square)).size, 6);
+    assert.ok(b.units.every(u => friendlyHalf(u, side) && !at(b.pillars, u)));
+    assert.equal(b.reserve.length, 1);
+    assert.notEqual(b.reserve[0]!.side, side);
+  }
+});
+
+test("the same recruits can land on different squares and the budget can be saved or exhausted", () => {
+  function army(spend: number, placement: number) {
+    const b = opening();
+    const draws = [spend, 0];
+    deployAI(b, "red", () => draws.shift() ?? placement);
+    return b;
+  }
+  const left = army(0, 0);
+  const right = army(0, 0.99);
+  assert.equal(left.coins.red, 9);
+  assert.equal(right.coins.red, 9);
+  assert.equal(square(left.units[1]!), "F1");
+  assert.equal(square(right.units[1]!), "J7");
+  const full = army(0.99, 0.99);
+  assert.equal(full.coins.red, 0);
+  assert.equal(full.units.filter(u => u.role === "necromancer").length, 9);
+});
+
+test("the king holds through one strike, retreats after two and resets in reserve", () => {
+  let b = opening();
+  deployKing(b, "gold");
+  b.coins.red = 0;
+  deployAI(b, "red");
+  const gold = king(b.units, "gold")!;
+  gold.x = 8;
+  const target = { x: 9, y: 3 };
+  for (let hits = 1; hits <= 2; hits++) {
+    const red = aiOrder(b, "red");
+    assert.deepEqual(red, target);
+    b = resolve(b, { gold: target, red });
+    assert.equal(king(b.units, "red")!.hitsTaken, hits);
+  }
+  assert.equal(aiOrder(b, "red"), "withdraw");
+  const end = resolve(b, { gold, red: aiOrder(b, "red") });
+  assert.equal(end.result?.reason, "withdrawal");
+  const next = nextBattle(end);
+  deployAI(next, "red");
+  assert.equal(square(king(next.units, "red")!), "J4");
+  assert.equal(king(next.units, "red")!.hitsTaken, 0);
+  assert.deepEqual(aiOrder(next, "red"), target);
+  assert.equal(aiOrder(b, "red"), "withdraw"); // Rewind keeps the original decision.
+});
+
+test("two adjacent enemies trigger retreat without damage, including diagonal neighbours", () => {
+  const b = opening();
+  deployKing(b, "red");
+  deployKing(b, "gold");
+  const red = king(b.units, "red")!;
+  const gold = king(b.units, "gold")!;
+  gold.x = 8;
+  const ally = buy(b, "red", "healer")!;
+  const enemy = buy(b, "gold", "knight")!;
+  assert.ok(place(b, "red", ally.id, { x: 9, y: 2 }));
+  assert.ok(place(b, "gold", enemy.id, { x: 4, y: 4 }));
+  enemy.x = 7;
+  assert.deepEqual(aiOrder(b, "red"), { x: 9, y: 3 });
+  enemy.x = 8;
+  assert.equal(aiOrder(b, "red"), "withdraw");
+  assert.equal(red.hitsTaken, 0);
+
+  red.x = 7;
+  gold.x = enemy.x = 6;
+  assert.deepEqual(aiOrder(b, "red"), { x: 8, y: 3 });
+  enemy.x = 5;
+  assert.deepEqual(aiOrder(b, "red"), { x: 7, y: 3 });
+});
+
+test("a sweep and an arrow in one turn count separately even if a healer intervenes", () => {
+  const b = opening();
+  deployKing(b, "gold");
+  deployKing(b, "red");
+  const samurai = buy(b, "gold", "samurai")!;
+  const healer = buy(b, "red", "healer")!;
+  const archer = buy(b, "gold", "archer")!;
+  b.units.push({ ...samurai, x: 8, y: 3 }, { ...healer, x: 9, y: 2 }, { ...archer, x: 7, y: 4 });
+  b.reserve = [];
+  const next = resolve(b, { gold: king(b.units, "gold")!, red: aiOrder(b, "red") });
+  assert.ok(next.events.some(e => e.kind === "heal" && e.target.role === "king"));
+  assert.equal(king(next.units, "red")!.hitsTaken, 2);
+  assert.equal(aiOrder(next, "red"), "withdraw");
+});
+
+test("a surviving king stays put at deployment and takes a legal detour toward home", () => {
+  const b = opening();
+  const k = king(b.reserve, "red")!;
+  assert.ok(place(b, "red", k.id, { x: 8, y: 3 }));
+  k.source = "survivor";
+  k.hitsTaken = 2;
+  b.pillars.push({ x: 9, y: 3 });
+  deployAI(b, "red", () => 0);
+  assert.equal(square(k), "I4");
+  const order = aiOrder(b, "red");
+  assert.ok(legal(b.units, "red", order, b.pillars));
+  assert.ok(order !== "withdraw" && order.x === 9 && order.y !== 3);
+  b.pillars.push({ x: 9, y: 2 }, { x: 9, y: 4 }, { x: 8, y: 2 }, { x: 8, y: 4 });
+  assert.deepEqual(aiOrder(b, "red"), { x: 8, y: 3 });
+});

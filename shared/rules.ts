@@ -136,10 +136,9 @@ const courage: Pools = [55, 55, 35, 35];
 const lowHealth = (actor: Actor) => actor.hp.some((hp, i) => hp < courage[i]!);
 
 const fighters = new Set<Role>(["knight", "mercenary", "archer", "elf", "wolf", "samurai", "zombie", "skeleton"]);
-export const isFighter = (piece: Piece) => fighters.has(piece.role);
 
 function nearestEscort(actor: Actor, units: readonly Actor[]) {
-  return nearest(actor, units.filter(u => u.side === actor.side && (isFighter(u) || u.role === "king")));
+  return nearest(actor, units.filter(u => u.side === actor.side && (fighters.has(u.role) || u.role === "king")));
 }
 
 function nearestEnemy(actor: Actor, units: readonly Actor[]) {

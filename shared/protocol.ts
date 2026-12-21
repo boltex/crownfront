@@ -25,7 +25,7 @@ export type View = {
   battle: {
     units: VisibleUnit[];
     reserve: VisibleUnit[];
-    coins: Record<Side, number>;
+    coins: { gold: number; red?: number };
     fallen: Cell[];
     pillars: Cell[];
     turn: number;

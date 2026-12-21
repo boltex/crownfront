@@ -1,16 +1,16 @@
 import { at, atSea, COAST, fallenAfter, FOLLOWER_COST, friendlyHalf, HEIGHT, home, inside, king, legal,
-  other, pillarsAfter, recruitCount, RECRUITS, STARTING_COINS, steps, WIDTH } from "./board.js";
+  other, pillarsAfter, recruitCount, RECRUITS, STARTING_COINS, WIDTH } from "./board.js";
 import type { Cell, Deployment, Event, Order, Piece, Result, Role, Side } from "./board.js";
 import type { Pools } from "./protocol.js";
-import { followOrder, isFighter, rules } from "./rules.js";
+import { followOrder, rules } from "./rules.js";
 import type { Decision } from "./rules.js";
-import { distanceSquared, nearest, retreat, walk } from "./tactics.js";
 
 export { wounded } from "./rules.js";
 
 export type Unit = Piece & {
   slot: number;
   source: Deployment;
+  hitsTaken: number;
   hp: Pools;
   max: Pools;
 };
@@ -59,6 +59,7 @@ const healing: Pools = [16, 15, 10, 5];
 const channels = [0, 1, 2, 3] as const;
 
 export function restore(u: Unit) {
+  u.hitsTaken = 0;
   u.hp = [...base[u.role]];
   u.max = [...base[u.role]];
 }
@@ -74,7 +75,7 @@ function heal(u: Unit, strength: number) {
 function createUnit(side: Side, role: Role, slot: number, round: number): Unit {
   const source = role === "king" ? "reserve" : role === "skeleton" ? "raised" : "recruit";
   return { id: side + "-" + slot + "-" + round, side, role, slot, source, x: -1, y: -1,
-    hp: [...base[role]], max: [...base[role]] };
+    hitsTaken: 0, hp: [...base[role]], max: [...base[role]] };
 }
 
 export function opening(): Battle {
@@ -134,7 +135,7 @@ export function place(b: Battle, side: Side, id: string, to: Cell | null): boole
 }
 
 const cells = Array.from({ length: WIDTH * HEIGHT }, (_, i) => ({ x: i % WIDTH, y: Math.floor(i / WIDTH) }));
-const freeCells = (b: Battle, side: Side) =>
+export const freeCells = (b: Battle, side: Side) =>
   cells.filter(c => friendlyHalf(c, side) && !at(b.units, c) && !at(b.pillars, c));
 
 export function deployKing(b: Battle, side: Side) {
@@ -162,47 +163,7 @@ export function nextBattle(previous: Battle): Battle {
     front: previous.front, first: previous.first, round: previous.round + 1, turn: 1, events: [] };
 }
 
-// Red prefers its old practice formation, using veterans before spending any coins.
-export function prepareOpponent(b: Battle) {
-  const formation: [Role, number, number][] = [
-    ["king", 8, 3], ["knight", 7, 4], ["knight", 6, 1], ["archer", 7, 5], ["healer", 8, 2],
-  ];
-  const remaining = b.units.filter(u => u.side === "red");
-  for (const [role, x, y] of formation) {
-    const index = remaining.findIndex(u => u.role === role);
-    if (index >= 0) {
-      remaining.splice(index, 1);
-      continue;
-    }
-    const u = b.reserve.find(u => u.side === "red" && u.role === role) ?? buy(b, "red", role);
-    if (!u) continue;
-    const free = freeCells(b, "red");
-    const best = free.sort((a, c) => distanceSquared(a, { x, y }) - distanceSquared(c, { x, y }))[0];
-    if (best) place(b, "red", u.id, best);
-  }
-}
-
 const piece = ({ id, side, role, x, y }: Piece): Piece => ({ id, side, role, x, y });
-
-// The bot commits against the starting board. Only its execution sees prior actions.
-export function opponent(b: Battle): Order {
-  const k = king(b.units, "red")!;
-  const enemy = nearest(k, b.units.filter(u => u.side === "gold"))!;
-  const escorted = b.units.some(u => u.side === "red" && isFighter(u));
-  // With no fighters left the practice king flees even at the coast.
-  // While escorted, it will stand and fight instead of stepping into the sea.
-  if (!escorted || (k.hp[0] < 30 && !atSea(b.front, "red"))) {
-    const exit = retreat(k, b);
-    if (exit.kind === "withdraw") return "withdraw";
-    if (exit.kind === "move") return exit.to;
-  }
-  if (steps(k, enemy) === 1) return { x: enemy.x, y: enemy.y };
-  if (b.turn > 2 && (k.x > WIDTH / 2 + 1 || !escorted)) {
-    const action = walk(k, enemy, b);
-    if (action.kind === "move") return action.to;
-  }
-  return { x: k.x, y: k.y };
-}
 
 export function advance(units: Piece[], winner: Side): number {
   const depth = units.filter(u => u.side === winner).map(u =>
@@ -306,6 +267,7 @@ function strike(battle: Battle, actor: Unit, victim: Piece) {
   const target = battle.units.find(u => u.id === victim.id)!;
   const power = damage[actor.role];
   if (!power) throw new Error(`Missing damage values for ${actor.role}`);
+  target.hitsTaken++;
   for (const i of channels) target.hp[i] -= power[i];
   const lethal = target.hp.some(value => value <= 0);
   if (lethal) {

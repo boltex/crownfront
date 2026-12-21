@@ -1,6 +1,7 @@
 import { inside, king, legal } from "../shared/board.js";
 import type { Order } from "../shared/board.js";
-import { buy, deployKing, nextBattle, opening, opponent, place, prepareOpponent, resolve } from "../shared/game.js";
+import { buy, deployKing, nextBattle, opening, place, resolve } from "../shared/game.js";
+import { aiOrder, deployAI } from "./ai.js";
 import type { Battle, Unit } from "../shared/game.js";
 import { DEPLOY_MS, WINDOW_MS } from "../shared/protocol.js";
 import type { View, VisibleUnit } from "../shared/protocol.js";
@@ -26,10 +27,10 @@ export class Practice {
   private awaitingPlayback = false;
   private readonly debug: boolean;
 
-  constructor(debug = false, now = 0) {
+  constructor(debug = false, now = 0, private readonly random = Math.random) {
     this.debug = debug;
     this.placementEnds = now + DEPLOY_MS;
-    prepareOpponent(this.battle);
+    deployAI(this.battle, "red", this.random);
   }
 
   private begin(now: number) {
@@ -41,7 +42,7 @@ export class Practice {
   private play(order: Order) {
     this.history.push(this.battle);
     if (this.history.length > 100) this.history.shift();
-    this.battle = resolve(this.battle, { gold: order, red: opponent(this.battle) });
+    this.battle = resolve(this.battle, { gold: order, red: aiOrder(this.battle, "red") });
     this.version++;
     this.queued = null;
     this.awaitingPlayback = this.deadline !== null && !this.battle.result;
@@ -62,6 +63,12 @@ export class Practice {
 
   view(id: string, now: number): View {
     this.expire(now);
+    const deploying = this.placementEnds !== null;
+    const { units, reserve, coins, fallen, pillars, events, ...state } = this.battle;
+    // Fixed survivors are already public. Filter before adding debug data so
+    // neither the board nor the developer panel can reveal a new placement.
+    const field = deploying ? units.filter(u => u.side === "gold" || u.source === "survivor") : units;
+    const tray = deploying ? reserve.filter(u => u.side === "gold") : reserve;
     const visible = (u: Unit): VisibleUnit => {
       const { id, side, role, x, y, source } = u;
       const unit: VisibleUnit = { id, side, role, x, y, source };
@@ -69,14 +76,14 @@ export class Practice {
       return unit;
     };
     return {
-      id, version: this.version, deploying: this.placementEnds !== null, timed: this.timed,
+      id, version: this.version, deploying, timed: this.timed,
       placementRemaining: this.placementEnds === null ? null : this.placementEnds - now,
       canRewind: this.history.length > 0,
       remaining: this.deadline === null ? null : this.deadline - now,
       awaitingPlayback: this.awaitingPlayback, queued: this.queued,
-      battle: { ...this.battle, coins: { ...this.battle.coins },
-        fallen: this.battle.fallen.filter(inside), pillars: this.battle.pillars.filter(inside),
-        units: this.battle.units.map(visible), reserve: this.battle.reserve.map(visible) },
+      battle: { ...state, coins: deploying ? { gold: coins.gold } : { ...coins },
+        fallen: fallen.filter(inside), pillars: pillars.filter(inside), events: deploying ? [] : events,
+        units: field.map(visible), reserve: tray.map(visible) },
     };
   }
 
@@ -132,7 +139,7 @@ export class Practice {
         if (!this.battle.result || this.battle.result.final) return 400;
         this.history = [];
         this.battle = nextBattle(this.battle);
-        prepareOpponent(this.battle);
+        deployAI(this.battle, "red", this.random);
         this.placementEnds = now + DEPLOY_MS;
         break;
       default: return 400;
