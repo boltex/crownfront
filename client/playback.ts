@@ -145,7 +145,7 @@ export async function animateEvent(event: Event, signal: AbortSignal, duration: 
         <path d="${arc}" fill="none" stroke="${glow}" stroke-width="5" pathLength="1" stroke-dasharray="1"/>
         <g transform="translate(${x} ${y})">
           <circle r="40" fill="#0a3834" stroke="${glow}" stroke-width="4"/>
-          <use href="/icons.svg#${converting ? "zombie" : "skeleton"}" x="-32" y="-32" width="64" height="64" color="${glow}"/>
+          <use href="/icons.svg#${converting ? "zombie" : "raise"}" x="-32" y="-32" width="64" height="64" color="${glow}"/>
         </g>`;
       if (!reduced) {
         animate(paths.querySelector("path:nth-child(2)")!, [{ strokeDashoffset: "1" }, { strokeDashoffset: "0" }], duration * .6);
