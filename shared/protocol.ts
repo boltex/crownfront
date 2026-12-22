@@ -1,14 +1,12 @@
 import type { Cell, Deployment, Event, Follower, Order, Piece, Result, Side } from "./board.js";
 
-export const DEPLOY_MS = 30000;
-export const WINDOW_MS = 5000;
-export const ACTION_MS = 400;
+import type { WarSettings } from "./settings.js";
+
 export const SHIFT_MS = 500;
 export type Pools = [number, number, number, number];
 export type Command =
   | { type: "buy"; role: Follower }
   | { type: "place"; id: string; to: Cell | null }
-  | { type: "timer"; timed: boolean }
   | { type: "deploy" }
   | { type: "order"; order: Order }
   | { type: "ready" }
@@ -23,6 +21,7 @@ export type View = {
   id: string;
   version: number;
   battle: {
+    settings: WarSettings;
     units: VisibleUnit[];
     reserve: VisibleUnit[];
     coins: { gold: number; red?: number };
@@ -37,7 +36,6 @@ export type View = {
   };
   deploying: boolean;
   placementRemaining: number | null;
-  timed: boolean;
   canRewind: boolean;
   remaining: number | null;
   awaitingPlayback: boolean;

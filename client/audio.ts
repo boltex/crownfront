@@ -22,13 +22,16 @@ export const SAMPLE_RATE = 24000;
 // even in slow replay, while the instruments keep their normal pitch and decay.
 export function synthesize(cue: Cue, durationMs: number) {
   const samples = new Float32Array(Math.round(SAMPLE_RATE * durationMs / 1000));
-  const impact = durationMs * .0006;
+  // Compress the envelope of short actions so their last note still fades
+  // before the next piece acts. Keep pitch independent of animation speed.
+  const scale = Math.min(1, durationMs / 400);
+  const impact = Math.max(400, durationMs) * .0006;
   let seed = 41;
   function layer(start: number, length: number, volume: number, from: number, to = from) {
     let phase = 0;
     let noise = 0;
-    const offset = Math.round(start * SAMPLE_RATE);
-    const count = Math.round(length * SAMPLE_RATE);
+    const offset = Math.round(start * scale * SAMPLE_RATE);
+    const count = Math.round(length * scale * SAMPLE_RATE);
     for (let i = 0; i < count; i++) {
       const t = i / count;
       const envelope = Math.min(1, i / 72) * (1 - t) ** 3;

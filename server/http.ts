@@ -1,6 +1,7 @@
 import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
+import { DEFAULT_SETTINGS, isWarSettings } from "../shared/settings.js";
 import { Practice } from "./practice.js";
 
 const files = new Map<string, [string, string]>([
@@ -10,6 +11,8 @@ const files = new Map<string, [string, string]>([
   ["/icons.svg", ["client/icons.svg", "image/svg+xml"]],
   ["/favicon.svg", ["client/favicon.svg", "image/svg+xml"]],
   ["/client/main.js", ["dist/client/main.js", "text/javascript"]],
+  ["/client/setup.js", ["dist/client/setup.js", "text/javascript"]],
+  ["/shared/settings.js", ["dist/shared/settings.js", "text/javascript"]],
   ["/client/audio.js", ["dist/client/audio.js", "text/javascript"]],
   ["/client/commands.js", ["dist/client/commands.js", "text/javascript"]],
   ["/client/playback.js", ["dist/client/playback.js", "text/javascript"]],
@@ -36,35 +39,38 @@ export function createApp() {
         res.end(content);
         return;
       }
-      if (req.method === "POST" && req.headers["content-type"] !== "application/json") {
-        return reply(415, { error: "Expected JSON" });
+      let input: unknown;
+      if (req.method === "POST") {
+        if (req.headers["content-type"] !== "application/json") return reply(415, { error: "Expected JSON" });
+        let body = "";
+        req.setEncoding("utf8");
+        for await (const chunk of req) {
+          body += chunk;
+          if (body.length > 4096) return reply(413, { error: "Request too long" });
+        }
+        input = JSON.parse(body);
       }
       if ((path === "/api/practice" || path === "/api/practice?debug=1") && req.method === "POST") {
+        if (!input || typeof input !== "object" || Array.isArray(input)) return reply(400, { error: "Expected game options" });
+        const settings = "settings" in input ? input.settings : DEFAULT_SETTINGS;
+        if (Object.keys(input).some(k => k !== "settings") || !isWarSettings(settings)) {
+          return reply(400, { error: "Invalid war settings" });
+        }
         const id = randomUUID();
         const now = performance.now();
         for (const [key, session] of sessions) {
           if (now - session.seen > 30 * 60_000) sessions.delete(key);
         }
         if (sessions.size >= 64) sessions.delete(sessions.keys().next().value!);
-        const game = new Practice(path.endsWith("?debug=1"), now);
+        const game = new Practice(path.endsWith("?debug=1"), now, Math.random, settings);
         sessions.set(id, { game, seen: now });
         return reply(201, game.view(id, now));
       }
       const id = /^\/api\/practice\/([a-f0-9-]+)$/.exec(path)?.[1];
       const session = id && sessions.get(id);
       if (!session) return reply(404, { error: "No such game" });
-      let status = 200;
-      if (req.method === "POST") {
-        let body = "";
-        req.setEncoding("utf8");
-        for await (const chunk of req) {
-          body += chunk;
-          if (body.length > 4096) return reply(413, { error: "Order too long" });
-        }
-        status = session.game.apply(JSON.parse(body), performance.now());
-      } else if (req.method !== "GET") {
-        return reply(405, { error: "Invalid method" });
-      }
+      if (req.method !== "GET" && req.method !== "POST") return reply(405, { error: "Invalid method" });
+      const status = req.method === "POST" ? session.game.apply(input, performance.now()) : 200;
       session.seen = performance.now();
       reply(status, session.game.view(id, session.seen));
     } catch (error) {

@@ -1,6 +1,8 @@
 import { at, home, inside } from "./board.js";
 import type { Cell, Piece } from "./board.js";
 
+import type { FieldSize } from "./settings.js";
+
 // Pick targets by straight-line distance. Rules use steps() for attack and spell range.
 export const distanceSquared = (a: Cell, b: Cell) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
 
@@ -13,7 +15,7 @@ export type Movement =
   | { kind: "hold" | "withdraw" }
   | { kind: "move"; to: Cell };
 
-type Terrain = { units: readonly Piece[]; pillars: readonly Cell[] };
+type Terrain = { settings: FieldSize; units: readonly Piece[]; pillars: readonly Cell[] };
 
 const compass = [[0,-1], [1,-1], [1,0], [1,1], [0,1], [-1,1], [-1,0], [-1,-1]] as const;
 const approach = [0, 1, -1, 2, -2];
@@ -30,13 +32,13 @@ export function walk(actor: Cell, target: Cell, field: Terrain, direction: "towa
   for (const offset of direction === "away" ? backAway : approach) {
     const [x, y] = compass[(heading + offset + 8) % 8]!;
     const to = { x: actor.x + x, y: actor.y + y };
-    if (inside(to) && !at(field.units, to) && !at(field.pillars, to)) return { kind: "move", to };
+    if (inside(to, field.settings) && !at(field.units, to) && !at(field.pillars, to)) return { kind: "move", to };
   }
   return { kind: "hold" };
 }
 
 export function retreat(actor: Piece, field: Terrain): Movement {
-  const x = home(actor.side);
+  const x = home(actor.side, field.settings);
   if (actor.x === x) return { kind: "withdraw" };
   return walk(actor, { x, y: actor.y }, field);
 }

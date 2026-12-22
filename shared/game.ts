@@ -1,5 +1,7 @@
-import { at, atSea, COAST, fallenAfter, FOLLOWER_COST, friendlyHalf, HEIGHT, home, inside, king, legal,
-  other, pillarsAfter, recruitCount, RECRUITS, STARTING_COINS, WIDTH } from "./board.js";
+import { at, atSea, deploymentSpace, fallenAfter, FOLLOWER_COST, friendlyHalf, home, inside, king, legal,
+  other, pillarsAfter, recruitCount, RECRUITS } from "./board.js";
+import { DEFAULT_SETTINGS, fieldCells, openingPillars } from "./settings.js";
+import type { WarSettings } from "./settings.js";
 import type { Cell, Deployment, Event, Order, Piece, Result, Role, Side } from "./board.js";
 import type { Pools } from "./protocol.js";
 import { FED_GHOUL_HP, followOrder, rules } from "./rules.js";
@@ -18,6 +20,7 @@ export type Unit = Piece & {
 };
 
 export type Battle = {
+  settings: WarSettings;
   units: Unit[];
   reserve: Unit[];
   coins: Record<Side, number>;
@@ -91,11 +94,10 @@ function createUnit(side: Side, role: Role, slot: number, round: number): Unit {
     hitsTaken: 0, hp: [...base[role]], max: [...base[role]] };
 }
 
-export function opening(): Battle {
+export function opening(settings: WarSettings = DEFAULT_SETTINGS): Battle {
   return {
     units: [], reserve: [createUnit("gold", "king", 0, 1), createUnit("red", "king", 0, 1)],
-    coins: { gold: STARTING_COINS, red: STARTING_COINS }, fallen: [],
-    pillars: [{ x: 2, y: 5 }, { x: 7, y: 1 }],
+    settings, coins: { ...settings.startingCoins }, fallen: [], pillars: openingPillars(settings),
     first: "gold", round: 1, turn: 1, front: 0, events: [],
   };
 }
@@ -130,7 +132,7 @@ export function place(b: Battle, side: Side, id: string, to: Cell | null): boole
     b.reserve.push(u);
     return true;
   }
-  if (!inside(to) || !friendlyHalf(to, side) || at(b.pillars, to)) return false;
+  if (!inside(to, b.settings) || !friendlyHalf(to, side, b.settings) || at(b.pillars, to)) return false;
   const { x, y } = to;
   const other = at(b.units, to);
   if (other && (!active || other.side !== side || other.source === "survivor")) return false;
@@ -139,6 +141,7 @@ export function place(b: Battle, side: Side, id: string, to: Cell | null): boole
     other.y = u.y;
   }
   if (!active) {
+    if (!other && u.role !== "king" && deploymentSpace(b, side) <= 0) return false;
     b.reserve.splice(b.reserve.indexOf(u), 1);
     b.units.push(u);
   }
@@ -147,17 +150,16 @@ export function place(b: Battle, side: Side, id: string, to: Cell | null): boole
   return true;
 }
 
-const cells = Array.from({ length: WIDTH * HEIGHT }, (_, i) => ({ x: i % WIDTH, y: Math.floor(i / WIDTH) }));
 export const freeCells = (b: Battle, side: Side) =>
-  cells.filter(c => friendlyHalf(c, side) && !at(b.units, c) && !at(b.pillars, c));
+  fieldCells(b.settings).filter(c => friendlyHalf(c, side, b.settings) && !at(b.units, c) && !at(b.pillars, c));
 
 export function deployKing(b: Battle, side: Side) {
   if (king(b.units, side)) return;
   const k = king(b.reserve, side)!;
   // Search the rear file first, from the middle out, then the next file.
   const free = freeCells(b, side);
-  const middle = (HEIGHT - 1) / 2;
-  const best = free.sort((a, c) => Math.abs(a.x - home(side)) - Math.abs(c.x - home(side)) ||
+  const middle = (b.settings.height - 1) / 2;
+  const best = free.sort((a, c) => Math.abs(a.x - home(side, b.settings)) - Math.abs(c.x - home(side, b.settings)) ||
     Math.abs(a.y - middle) - Math.abs(c.y - middle))[0]!;
   place(b, side, k.id, best);
 }
@@ -172,15 +174,17 @@ export function nextBattle(previous: Battle): Battle {
     u.x = u.y = -1;
     restore(u);
   }
-  return { units, reserve, coins: { ...previous.coins }, fallen: [...previous.fallen], pillars: [...previous.pillars],
+  const { settings } = previous;
+  const coins = { gold: previous.coins.gold + settings.income.gold, red: previous.coins.red + settings.income.red };
+  return { settings, units, reserve, coins, fallen: [...previous.fallen], pillars: [...previous.pillars],
     front: previous.front, first: previous.first, round: previous.round + 1, turn: 1, events: [] };
 }
 
 const piece = ({ id, side, role, x, y }: Piece): Piece => ({ id, side, role, x, y });
 
-export function advance(units: Piece[], winner: Side): number {
+export function advance({ units, settings }: Battle, winner: Side): number {
   const depth = units.filter(u => u.side === winner).map(u =>
-    winner === "gold" ? u.x + 1 - WIDTH / 2 : WIDTH / 2 - u.x);
+    winner === "gold" ? u.x + 1 - settings.width / 2 : settings.width / 2 - u.x);
   return (winner === "gold" ? 1 : -1) * Math.max(1, ...depth);
 }
 
@@ -195,7 +199,7 @@ function record(b: Battle, event: Event) {
 function withdraw(b: Battle, actor: Unit) {
   b.units = b.units.filter(u => u !== actor);
   const winner = other(actor.side);
-  if (actor.role === "king" && atSea(b.front, actor.side)) {
+  if (actor.role === "king" && atSea(b.front, actor.side, b.settings)) {
     b.result = { winner, reason: "sea", final: true };
     return;
   }
@@ -203,13 +207,14 @@ function withdraw(b: Battle, actor: Unit) {
   if (actor.role !== "king") return;
 
   b.result = { winner, reason: "withdrawal", final: false };
-  const front = Math.max(-COAST, Math.min(COAST, b.front + advance(b.units, winner)));
+  const { coast } = b.settings;
+  const front = Math.max(-coast, Math.min(coast, b.front + advance(b, winner)));
   const gain = front - b.front;
   b.front = front;
   const banked: Piece[] = [];
   const lost: Piece[] = [];
   b.units = b.units.filter(u => {
-    if (inside({ x: u.x - gain, y: u.y })) {
+    if (inside({ x: u.x - gain, y: u.y }, b.settings)) {
       u.x -= gain;
       return true;
     }
@@ -221,7 +226,22 @@ function withdraw(b: Battle, actor: Unit) {
     }
     return false;
   });
-  record(b, { kind: "shift", gain, banked, lost });
+  const shift = { kind: "shift", gain, banked, lost } as const;
+  // A dense army can advance past its own king and leave its entire new
+  // deployment zone occupied. Send one rear follower along with the king.
+  const pillars = pillarsAfter(b.pillars, shift);
+  if (deploymentSpace({ ...b, pillars }, winner) < 0) {
+    const rear = home(winner, b.settings);
+    const [escort] = b.units.filter(u => friendlyHalf(u, winner, b.settings))
+      .sort((a, c) => Number(c.side === winner) - Number(a.side === winner) ||
+        Math.abs(a.x - rear) - Math.abs(c.x - rear));
+    if (escort) {
+      banked.push({ ...piece(escort), x: escort.x + gain });
+      b.units.splice(b.units.indexOf(escort), 1);
+      b.reserve.push(escort);
+    }
+  }
+  record(b, shift);
 }
 
 // Only the order is frozen. Every decision reads the live board when its slot arrives.
@@ -239,8 +259,7 @@ export function initiative(b: Battle): Unit[] {
 }
 
 export function resolve(start: Battle, orders: Record<Side, Order>): Battle {
-  if (start.result || !legal(start.units, "gold", orders.gold, start.pillars) ||
-      !legal(start.units, "red", orders.red, start.pillars)) {
+  if (start.result || !legal(start, "gold", orders.gold) || !legal(start, "red", orders.red)) {
     throw new Error("Illegal order or finished battle");
   }
   const battle: Battle = { ...start, units: structuredClone(start.units), reserve: [...start.reserve],

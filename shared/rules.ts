@@ -1,5 +1,6 @@
 import { at, inside, steps } from "./board.js";
 import type { Cell, Order, Piece, Role } from "./board.js";
+import type { FieldSize } from "./settings.js";
 import type { Pools } from "./protocol.js";
 import { distanceSquared, nearest, retreat, walk } from "./tactics.js";
 import type { Movement } from "./tactics.js";
@@ -15,6 +16,7 @@ type Actor = Readonly<Piece & {
   roleState?: RoleState;
 }>;
 type Field = {
+  readonly settings: FieldSize;
   readonly units: readonly Actor[];
   readonly fallen: readonly Readonly<Cell>[];
   readonly pillars: readonly Readonly<Cell>[];
@@ -197,7 +199,7 @@ function contactStrike(actor: Actor, target: Actor): Strike {
  */
 function nearestBody(actor: Actor, field: Field) {
   return field.fallen.filter(c => {
-    if (!inside(c) || at(field.pillars, c)) return false;
+    if (!inside(c, field.settings) || at(field.pillars, c)) return false;
     const occupant = at(field.units, c);
     return !occupant || (actor.role === "ghoul" && occupant.id === actor.id);
   }).sort((a, b) => distanceSquared(actor, a) - distanceSquared(actor, b))[0];

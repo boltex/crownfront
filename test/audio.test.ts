@@ -48,7 +48,7 @@ test("each action has a distinct audible cue that decays before the next action"
 
 test("arrow, blade and pike impacts track the spark in normal and slow playback", () => {
   for (const cue of ["bow", "blade", "thrust"] as const) {
-    for (const duration of [400, 800]) {
+    for (const duration of [100, 200, 300, 400, 800, 1600]) {
       const samples = synthesize(cue, duration);
       const arrival = samples.length * .6;
       assert.ok(samples.slice(arrival - 100, arrival).every(v => v === 0));

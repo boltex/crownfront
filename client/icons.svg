@@ -1,4 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg">
+  <symbol id="waves" viewBox="0 0 32 24">
+    <path d="M1 8q5-6 10 0t10 0t10 0M1 16q5-6 10 0t10 0t10 0" fill="none" stroke="currentColor" stroke-width="2"/>
+  </symbol>
+  <symbol id="linked" viewBox="0 0 24 24">
+    <path d="M10 14l4-4M8 12l-3 3a4 4 0 0 0 6 6l4-4a4 4 0 0 0 0-6M16 12l3-3a4 4 0 0 0-6-6L9 7a4 4 0 0 0 0 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="unlinked" viewBox="0 0 24 24">
+    <path d="M7 12l-3 3a4 4 0 0 0 6 6l3-3M17 12l3-3a4 4 0 0 0-6-6L11 6M3 3l18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+  </symbol>
   <symbol id="king" viewBox="0 0 48 48">
     <path fill="currentColor" d="M6 15l11 8 7-15 7 15 11-8-4 18H10zm4 21h28v4H10z"/>
     <g fill="currentColor"><circle cx="24" cy="7" r="3.5"/><circle cx="6" cy="14" r="3"/><circle cx="42" cy="14" r="3"/></g>

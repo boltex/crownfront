@@ -1,8 +1,6 @@
 // Public board vocabulary. Combat rules and health stay on the server.
-export const WIDTH = 10;
-export const HEIGHT = 7;
-export const COAST = 16;
-export const STARTING_COINS = 10;
+import type { FieldSize, WarSettings } from "./settings.js";
+
 export const FOLLOWER_COST = 1;
 export const RECRUITS = ["knight", "mercenary", "archer", "elf", "wolf", "samurai",
   "healer", "sorcerer", "zombie", "necromancer", "guard", "pikemen", "ghoul",
@@ -29,16 +27,18 @@ export type Event = Action
   | { kind: "shift"; gain: number; banked: Piece[]; lost: Piece[] };
 
 export const other = (side: Side) => side === "gold" ? "red" : "gold";
-export const home = (side: Side) => side === "gold" ? 0 : WIDTH - 1;
-export const atSea = (front: number, side: Side) => (side === "gold" ? -front : front) >= COAST;
+export const home = (side: Side, size: FieldSize) => side === "gold" ? 0 : size.width - 1;
+export const atSea = (front: number, side: Side, settings: WarSettings) =>
+  (side === "gold" ? -front : front) >= settings.coast;
 export const same = (a: Cell, b: Cell) => a.x === b.x && a.y === b.y;
-export const inside = ({ x, y }: Cell) =>
-  Number.isInteger(x) && Number.isInteger(y) && x >= 0 && x < WIDTH && y >= 0 && y < HEIGHT;
+export const inside = ({ x, y }: Cell, size: FieldSize) =>
+  Number.isInteger(x) && Number.isInteger(y) && x >= 0 && x < size.width && y >= 0 && y < size.height;
 export const square = ({ x, y }: Cell) => String.fromCharCode(65 + x) + (y + 1);
 export const at = <T extends Cell>(units: readonly T[], cell: Cell) => units.find(u => same(u, cell));
-export const king = <T extends Piece>(units: T[], side: Side) => units.find(u => u.side === side && u.role === "king");
+export const king = <T extends Piece>(units: readonly T[], side: Side) => units.find(u => u.side === side && u.role === "king");
 export const steps = (a: Cell, b: Cell) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
-export const friendlyHalf = (cell: Cell, side: Side) => side === "gold" ? cell.x < WIDTH / 2 : cell.x >= WIDTH / 2;
+export const friendlyHalf = (cell: Cell, side: Side, size: FieldSize) =>
+  side === "gold" ? cell.x < size.width / 2 : cell.x >= size.width / 2;
 
 export const shatters = (piece: Piece) => piece.role === "skeleton";
 
@@ -70,10 +70,20 @@ export function fallenAfter(fallen: Cell[], event: Event): Cell[] {
   return fallen;
 }
 
-export function legal(units: Piece[], side: Side, order: Order, pillars: readonly Cell[] = []): boolean {
+type Board = { units: readonly Piece[]; pillars: readonly Cell[]; settings: FieldSize };
+
+// Count only the visible part of the continent. Never fill the last free
+// square with a follower while the king is waiting in reserve.
+export function deploymentSpace({ units, pillars, settings }: Board, side: Side) {
+  const onSide = (c: Cell) => inside(c, settings) && friendlyHalf(c, side, settings);
+  const free = settings.width / 2 * settings.height - units.filter(onSide).length - pillars.filter(onSide).length;
+  return free - (king(units, side) ? 0 : 1);
+}
+
+export function legal({ units, pillars, settings }: Board, side: Side, order: Order): boolean {
   const k = king(units, side);
   if (!k) return false;
-  if (order === "withdraw") return k.x === home(side);
-  return inside(order) && !at(pillars, order) && steps(k, order) <= 1 &&
+  if (order === "withdraw") return k.x === home(side, settings);
+  return inside(order, settings) && !at(pillars, order) && steps(k, order) <= 1 &&
     (same(k, order) || at(units, order)?.side !== side);
 }

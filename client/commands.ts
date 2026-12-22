@@ -1,4 +1,4 @@
-import { at, friendlyHalf, inside } from "../shared/board.js";
+import { at, deploymentSpace, friendlyHalf, inside } from "../shared/board.js";
 import type { Cell, Order } from "../shared/board.js";
 import type { Command, View, VisibleUnit } from "../shared/protocol.js";
 
@@ -24,13 +24,14 @@ export class ReserveSelection {
 
 export function placementAt(battle: View["battle"], cell: Cell, selected: string):
     Extract<Command, { type: "place" }> | undefined {
-  if (!inside(cell) || !friendlyHalf(cell, "gold") || at(battle.pillars, cell)) return;
+  if (!inside(cell, battle.settings) || !friendlyHalf(cell, "gold", battle.settings) || at(battle.pillars, cell)) return;
   const occupant = at(battle.units, cell);
   if (occupant) {
     if (occupant.side !== "gold" || occupant.source === "survivor") return;
     return { type: "place", id: occupant.id, to: null };
   }
-  if (battle.reserve.some(u => u.side === "gold" && u.id === selected)) {
+  const chosen = battle.reserve.find(u => u.side === "gold" && u.id === selected);
+  if (chosen && (chosen.role === "king" || deploymentSpace(battle, "gold") > 0)) {
     return { type: "place", id: selected, to: cell };
   }
 }

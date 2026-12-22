@@ -1,6 +1,7 @@
-import { home, inside, shatters, square } from "../shared/board.js";
+import { shatters, square } from "../shared/board.js";
 import type { Event, Piece } from "../shared/board.js";
-import { ACTION_MS, SHIFT_MS } from "../shared/protocol.js";
+import { DEFAULT_SETTINGS } from "../shared/settings.js";
+import { SHIFT_MS } from "../shared/protocol.js";
 import type { VisibleUnit } from "../shared/protocol.js";
 
 export const title = (value: string) => value[0]!.toUpperCase() + value.slice(1);
@@ -35,7 +36,10 @@ export function describe(event: Event) {
 
 // A replay only changes the visible position. No browser-side targeting or hit calculation.
 export function afterEvent(units: VisibleUnit[], event: Event): VisibleUnit[] {
-  if (event.kind === "shift") return units.map(u => ({ ...u, x: u.x - event.gain })).filter(inside);
+  if (event.kind === "shift") {
+    const gone = new Set([...event.banked, ...event.lost].map(u => u.id));
+    return units.filter(u => !gone.has(u.id)).map(u => ({ ...u, x: u.x - event.gain }));
+  }
   if (event.kind === "withdraw") return units.filter(u => u.id !== event.actor.id);
   if (event.kind === "move") return units.map(u => u.id === event.actor.id ? { ...u, ...event.to } : u);
   if (event.kind === "raise") return [...units, { ...event.target, source: "raised" }];
@@ -53,8 +57,8 @@ export function afterEvent(units: VisibleUnit[], event: Event): VisibleUnit[] {
 const token = (piece: Piece) => document.getElementById("piece-" + piece.id)!;
 const translate = (x: number, y: number) => "translate(" + x * 100 + "%," + y * 100 + "%)";
 
-export function eventDuration(event: Event, replay: boolean) {
-  return event.kind === "shift" ? SHIFT_MS : ACTION_MS * (replay ? 2 : 1);
+export function eventDuration(event: Event, replay: boolean, actionMs = DEFAULT_SETTINGS.actionMs) {
+  return event.kind === "shift" ? SHIFT_MS : actionMs * (replay ? 2 : 1);
 }
 
 export async function animateEvent(event: Event, signal: AbortSignal, duration: number) {
@@ -76,7 +80,7 @@ export async function animateEvent(event: Event, signal: AbortSignal, duration: 
     actor.classList.add("acting");
     const move = event.kind === "move" || event.kind === "withdraw";
     if (move && !reduced) {
-      const dx = event.kind === "move" ? event.to.x - event.actor.x : home(event.actor.side) ? 1 : -1;
+      const dx = event.kind === "move" ? event.to.x - event.actor.x : event.actor.side === "red" ? 1 : -1;
       const dy = event.kind === "move" ? event.to.y - event.actor.y : 0;
       animate(actor, [{ transform: "none" }, { transform: translate(dx / 2, dy / 2) + " scale(1.13)" },
         { transform: translate(dx, dy) }]);

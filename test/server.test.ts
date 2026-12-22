@@ -2,11 +2,16 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createApp } from "../server/http.js";
 import { Practice } from "../server/practice.js";
-import { COAST, king, square } from "../shared/board.js";
+import { DEFAULT_SETTINGS } from "../shared/settings.js";
+import { king, square } from "../shared/board.js";
 import { opening } from "../shared/game.js";
-import { DEPLOY_MS, WINDOW_MS } from "../shared/protocol.js";
 import type { View } from "../shared/protocol.js";
 import { recruitDraw } from "./fixtures.js";
+
+const timedSettings = { ...DEFAULT_SETTINGS, orderSeconds: 5 };
+const DEPLOY_MS = DEFAULT_SETTINGS.deploySeconds * 1000;
+const WINDOW_MS = timedSettings.orderSeconds * 1000;
+const COAST = DEFAULT_SETTINGS.coast;
 
 function act(g: Practice, input: object, now = 0) {
   const { version } = g.view("", now);
@@ -29,9 +34,8 @@ test("different enemy purchases and placements give identical private views unti
     assert.deepEqual(initial.battle.coins, { gold: 10 });
     assert.deepEqual(initial.battle.reserve.map(u => u.side), ["gold"]);
     assert.equal(initial.battle.pillars.length, 2);
-    for (const command of [{ type: "buy", role: "wolf" }, { type: "timer", timed: true }]) {
-      assert.deepEqual(act(small, command), act(large, command));
-    }
+    const buy = { type: "buy", role: "wolf" };
+    assert.deepEqual(act(small, buy), act(large, buy));
     assert.deepEqual(placeKing(small), placeKing(large));
     assert.deepEqual(small.view("", DEPLOY_MS - 1), large.view("", DEPLOY_MS - 1));
     const manual = act(small, { type: "deploy" }).battle;
@@ -224,12 +228,12 @@ test("deployment rejects forgery, enemy squares and overlaps, and supports swapp
 });
 
 test("placement expiry deploys only the missing king, closest to home, without resetting purchases", () => {
-  const g = new Practice(false, 500);
+  const g = new Practice(false, 500, Math.random, timedSettings);
   const end = 500 + DEPLOY_MS;
   const v = act(g, { type: "buy", role: "knight" }, 800);
   act(g, { type: "place", id: v.battle.reserve.at(-1)!.id, to: { x: 0, y: 3 } }, 1000);
   act(g, { type: "buy", role: "healer" }, 2000);
-  const last = act(g, { type: "timer", timed: true }, end - 1);
+  const last = g.view("", end - 1);
   assert.equal(last.placementRemaining, 1);
   assert.equal(g.apply({ type: "buy", role: "knight", version: last.version }, end), 409);
   const start = g.view("", end);
@@ -258,9 +262,8 @@ test("AFK placement, a full rear file and a manually placed king all end with on
 });
 
 test("last valid order wins. Playback takes none of the next five seconds", () => {
-  const g = new Practice(false, 0, () => 0);
+  const g = new Practice(false, 0, () => 0, timedSettings);
   placeKing(g);
-  act(g, { type: "timer", timed: true });
   act(g, { type: "deploy" });
   const order = { type: "order", order: { x: 0, y: 2 } };
   act(g, order, 100);
@@ -283,9 +286,8 @@ test("last valid order wins. Playback takes none of the next five seconds", () =
 });
 
 test("rewind restores initiative, reserves, coins and pools for an untimed branch", () => {
-  const g = new Practice(true);
+  const g = new Practice(true, 0, Math.random, timedSettings);
   act(g, { type: "buy", role: "archer" });
-  act(g, { type: "timer", timed: true });
   const before = act(g, { type: "deploy" });
   act(g, { type: "order", order: "withdraw" }, 300);
   const end = g.view("", WINDOW_MS);
@@ -355,7 +357,7 @@ test("HTTP serves only published assets and rejects malformed, oversized and dup
   assert.ok(address && typeof address === "object");
   const root = "http://127.0.0.1:" + address.port;
   for (const path of ["/", "/client/main.js", "/icons.svg", "/style.css", "/shared/board.js",
-    "/client/playback.js", "/client/audio.js", "/client/commands.js", "/favicon.svg", "/?debug=1"]) {
+    "/client/playback.js", "/client/setup.js", "/shared/settings.js", "/client/audio.js", "/client/commands.js", "/favicon.svg", "/?debug=1"]) {
     const res = await fetch(root + path);
     assert.equal(res.status, 200);
     const contents = await res.text();
@@ -374,6 +376,20 @@ test("HTTP serves only published assets and rejects malformed, oversized and dup
     method: "POST", headers: { "content-type": "application/json" }, body,
   });
   const base = root + "/api/practice";
+  const settings = { ...DEFAULT_SETTINGS, width: 8, height: 5, coast: 0, deploySeconds: 0,
+    obstacles: 7, startingCoins: { gold: 17, red: 0 } };
+  for (const invalid of ["bad", "[]", "null", '{"settings":{}}', JSON.stringify({ settings: { ...settings, width: 9 } })]) {
+    assert.equal((await post(base, invalid)).status, 400);
+  }
+  assert.equal((await post(base, "x".repeat(5000))).status, 413);
+  const created = await post(base, JSON.stringify({ settings }));
+  assert.equal(created.status, 201);
+  const custom = await created.json() as View;
+  assert.deepEqual(custom.battle.settings, settings);
+  assert.equal(custom.placementRemaining, null);
+  assert.equal(custom.battle.pillars.length, 7);
+  assert.deepEqual(custom.battle.coins, { gold: 17 });
+  assert.equal((await post(base + "/" + custom.id, JSON.stringify({ type: "timer", version: 0, timed: true }))).status, 400);
   for (const module of ["game", "rules", "tactics"]) {
     assert.equal((await fetch(root + "/shared/" + module + ".js")).status, 404);
   }

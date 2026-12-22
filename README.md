@@ -13,9 +13,26 @@ npm.cmd start
 
 Open [Crownfront on localhost](http://127.0.0.1:4317). Stop the server with Ctrl+C. If the port is taken, set `$env:PORT = 4318` before starting and open that port instead. On systems without Windows command shims, use `npm` in place of `npm.cmd`.
 
-If you still have the earlier build open, reload once after restarting. Each load starts a new practice war.
+If you still have the earlier build open, reload once after restarting. Each load opens **New war**. The deployment clock starts when you press **Start war**.
 
-## Play your first battle
+## Set up a war
+
+Change the field to preview its size, starting pillars and distance between the seas. The crowns mark the automatic starting squares. You can still place your king anywhere in your half during deployment.
+
+| Setting | Default | Choices |
+|---|---|---|
+| Field size | 10 × 7 | Even widths from 6 to 24, heights from 5 to 16 |
+| Coast distance per side | 16 | 0–64 columns. At zero, the first royal withdrawal ends the war. |
+| Obstacles | 2 | 0–20 pillars. Pairs mirror each other, with an odd extra pillar on Gold's side. |
+| Starting coins | 10 each | 0–100 per side |
+| Coins per battle | 0 each | 0–10 added before each deployment after the first |
+| Deployment | 30 seconds | 15, 30, 45, 60 or 90 seconds, or unlimited |
+| King commands | Unlimited | 2, 3, 5, 8, 10 or 15 seconds, or unlimited |
+| Action duration | 400 ms | 100–800 ms in 100 ms steps |
+
+Both coin settings start linked. Click a chain to change Gold and Red independently. Linking again copies Gold’s amount to Red. Settings apply for the whole war. **New war** returns to setup with the last choices. **Restore defaults** resets all eight settings.
+
+## Play your first battle with the defaults
 
 1. **Recruit.** You lead Gold on the left. Your army starts in reserve. Two neutral pillars stand on the field. Your king is free and waits in the reserve below the board. Spend up to **10 coins for the whole war**. Each purchase costs one coin. **Wolf ×2** gives you two wolves to place independently. You can buy any mix, including several of the same kind. Red pays from its own purse.
 2. **Deploy.** You have **30 seconds** before each battle. Choose a reserve icon or buy a follower, then click a free square in A–E to place the highlighted piece. Its icon follows your pointer over valid squares. Buying a pair selects the rightmost wolf first, then its partner. Otherwise, placement selects the leftmost remaining icon. You can choose another icon at any time. Click a piece you just placed to pick it up again for free. Survivors (◆) stay fixed. Pillars block placement and movement.
@@ -23,14 +40,14 @@ If you still have the earlier build open, reload once after restarting. Each loa
 4. **Command.** Tap a marked square to step or an adjacent enemy to strike. Tap anywhere on your king’s square to **Hold**. On small boards a pause symbol marks that square. Arrow keys command the king directly.
 5. **Watch and listen.** Both kings commit their orders together. Each visible action takes 0.4 seconds and has a short sound cue. Use the speaker below the board to mute or restore effects. Gold opens the first turn. The lead alternates. The turn report shows what just happened. Discover the pieces through play. The **Field guide** contains stories from the kingdom.
 6. **Experiment.** In untimed play, **Replay turn** shows the same sequence at half speed. **Skip playback** goes straight to the outcome. **Rewind turn** takes you back one turn so you can try another choice, even after defeat. You can undo up to 100 turns within the current battle.
-7. **Try the clock.** Enable **Five-second turns** during deployment. Five lights along the top of the board count down toward Gold. The last light turns red. Your latest valid order stands when the lights go out. Without an order, your king holds. The next five seconds start when playback finishes or you skip it. Rewind switches that battle to untimed play.
+7. **Try the clock.** In **New war**, choose a time under **King commands**. Each light along the top of the board represents one second. Your latest valid order stands when the lights go out. Without an order, your king holds. The next countdown starts when playback finishes or you skip it. Rewind switches that battle to untimed play. The next battle uses the original setting.
 
-**Practice opponent.** Red spends a random amount from one coin up to its remaining budget when it can recruit. It picks random followers and deploys them and returning reserves on open squares. Its king starts at J4 or the closest available rear square. It tries to retreat if it has taken two hits or if at least two enemies are adjacent, including diagonally. Otherwise it holds. Returning from reserve resets the hit count.
+**Practice opponent.** Red spends a random amount from one coin up to its remaining budget when it can recruit. It picks random followers and deploys them and returning reserves on open squares. Its king starts at the centre of its rear column (J4 by default) or the closest available square. It tries to retreat if it has taken two hits or if at least two enemies are adjacent, including diagonally. Otherwise it holds. Returning from reserve resets the hit count.
 
 During deployment, use arrows to navigate and Enter to select a square. In battle, every order starts from your king. Use the number pad with Num Lock on or off, or press **5** to hold.
 
 - **Untimed turns** accept an order 0.2 seconds after the first arrow press. Tap two perpendicular arrows within that window for a diagonal. No Enter needed.
-- **Five-second turns** queue an order immediately. Hold one arrow and press another for a diagonal. You can change your order until time runs out.
+- **Timed turns** queue an order immediately. Hold one arrow and press another for a diagonal. You can change your order until time runs out.
 
 | 7 ↖ | 8 ↑ | 9 ↗ |
 |:---:|:---:|:---:|
@@ -41,11 +58,11 @@ During deployment, use arrows to navigate and Enter to select a square. In battl
 
 The death of a king ends the war immediately. A king left alone can still fight. To save yours, move back to column A. On a subsequent turn, press **Left** or **4**, or click the **←** just outside the board beside your king to withdraw to reserve. A successful withdrawal ends the battle on the spot. Red retreats through column J.
 
-The victor gains ground based on its furthest surviving piece, with a minimum of one square. Watch the field slide. Pieces cut off beyond the edge go to the winner’s reserve or die if they belong to the defeated side. Survivors marked **◆** keep their ground and their wounds. Returning reserves marked **R** recover and can be placed again for free. Unspent coins carry over. There is no income yet.
+The victor gains ground based on its furthest surviving piece, with a minimum of one square. Watch the field slide. Pieces cut off beyond the edge go to the winner’s reserve or die if they belong to the defeated side. Survivors marked **◆** keep their ground and their wounds. Returning reserves marked **R** recover and can be placed again for free. Unspent coins carry over. If a shift fills the winning half and sends its king to reserve, a rear follower joins the reserve to leave room for the king.
 
 Faded crossbones mark a square with a body on it. Destroyed skeletons shatter without leaving a body. A number counts multiple bodies on the same square. You can walk across or deploy onto that square. The bones stay on the ground beneath passing pieces and move with the land as the front shifts.
 
-The coast is 16 squares from the original front in either direction. You can still fight back when you reach it. The withdrawal arrow turns red at the coast. Retreating into the sea loses the war.
+By default the coast is 16 squares from the original front in either direction. You can still fight back when you reach it. The withdrawal arrow turns red at the coast. Retreating into the sea loses the war.
 
 **A quick first experiment** — Buy two knights. Place one on D4 and leave the other in reserve. Begin battle with your king still in reserve to have it appear at A4. Withdraw immediately, then choose **Deploy next battle**. Check where the first knight ended up. You should still have eight coins and the second knight to place.
 
@@ -55,6 +72,8 @@ The player view omits health, damage values and advance previews of army behavio
 
 | Path or command | Purpose |
 |---|---|
+| `shared/settings.ts` | Rules selected at war creation, validation and opening terrain |
+| `client/setup.ts` | Pre-game controls and field preview |
 | `shared/board.ts` | Public pieces, coordinates, events and legal king orders |
 | `shared/rules.ts` | One decision function per autonomous role and a separate function for king orders |
 | `shared/tactics.ts` | Shared target selection, movement and retreat |

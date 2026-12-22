@@ -29,7 +29,7 @@ test("place a new pair right to left before returning to the leftmost reserve", 
   send({ type: "buy", role: "wolf" });
   const [first, second] = view.battle.reserve.slice(-2).map(u => u.id);
   assert.equal(selection.id, second);
-  send({ type: "timer", timed: true });
+  selection.update(view.battle.reserve, view.battle.reserve);
   assert.equal(selection.id, second);
   click(3, 3);
   assert.equal(at(view.battle.units, { x: 3, y: 3 })?.id, second);

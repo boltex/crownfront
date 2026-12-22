@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { KingKeys, kingOrder } from "../client/commands.js";
+import { DEFAULT_SETTINGS } from "../shared/settings.js";
 import { legal } from "../shared/board.js";
 import type { Order } from "../shared/board.js";
 
@@ -34,7 +35,7 @@ test("only the completed untimed direction can move, strike or withdraw", t => {
   const ally = { ...king, role: "knight", id: "ally" } as const;
   const sent: Order[] = [];
   const input = new KingKeys(order => {
-    if (legal([edge, ally], "gold", order)) sent.push(order);
+    if (legal({ units: [edge, ally], pillars: [], settings: DEFAULT_SETTINGS }, "gold", order)) sent.push(order);
   });
   input.keyDown(edge, press("ArrowLeft"), false);
   input.keyDown(edge, press("ArrowUp"), false);
@@ -97,10 +98,10 @@ test("arrows combine in either order and each command starts at the king", () =>
 test("keyboard choices follow normal strike, blocked square and withdrawal rules", () => {
   const target = { ...king, id: "another", x: 2, role: "knight" } as const;
   const order = kingOrder(king, "ArrowRight", "ArrowRight", keys)!;
-  assert.ok(!legal([king, target], "gold", order));
-  assert.ok(legal([king, { ...target, side: "red" }], "gold", order));
+  assert.ok(!legal({ units: [king, target], pillars: [], settings: DEFAULT_SETTINGS }, "gold", order));
+  assert.ok(legal({ units: [king, { ...target, side: "red" }], pillars: [], settings: DEFAULT_SETTINGS }, "gold", order));
   const edge = { ...king, x: 0 };
   assert.equal(kingOrder(edge, "ArrowLeft", "ArrowLeft", keys), "withdraw");
   assert.equal(kingOrder(edge, "4", "Numpad4", keys), "withdraw");
-  assert.ok(!legal([edge], "gold", kingOrder(edge, "7", "Numpad7", keys)!));
+  assert.ok(!legal({ units: [edge], pillars: [], settings: DEFAULT_SETTINGS }, "gold", kingOrder(edge, "7", "Numpad7", keys)!));
 });

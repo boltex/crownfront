@@ -1,6 +1,6 @@
 // A repeatable smoke test for degenerate outcomes. Random deployments and a passive
 // human king are intentionally poor players, so these frequencies don't measure fairness.
-import { king, square, WIDTH, HEIGHT } from "../shared/board.js";
+import { king, square } from "../shared/board.js";
 import { buy, opening, place, resolve } from "../shared/game.js";
 import { aiOrder, deployAI } from "../server/ai.js";
 
@@ -18,8 +18,8 @@ for (let i = 0; i < 1000; i++) {
     const u = choice === "king" ? king(state.reserve, "gold")! : buy(state, "gold", choice)!;
     const to = { x: 0, y: 0 };
     do {
-      to.x = Math.floor(random() * WIDTH / 2);
-      to.y = Math.floor(random() * HEIGHT);
+      to.x = Math.floor(random() * state.settings.width / 2);
+      to.y = Math.floor(random() * state.settings.height);
     } while (taken.has(square(to)));
     place(state, "gold", u.id, to);
     taken.add(square(to));

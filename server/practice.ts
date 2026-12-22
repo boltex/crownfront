@@ -3,7 +3,8 @@ import type { Order } from "../shared/board.js";
 import { buy, deployKing, nextBattle, opening, place, resolve } from "../shared/game.js";
 import { aiOrder, deployAI } from "./ai.js";
 import type { Battle, Unit } from "../shared/game.js";
-import { DEPLOY_MS, WINDOW_MS } from "../shared/protocol.js";
+import { DEFAULT_SETTINGS } from "../shared/settings.js";
+import type { WarSettings } from "../shared/settings.js";
 import type { View, VisibleUnit } from "../shared/protocol.js";
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -17,26 +18,32 @@ function readOrder(value: unknown): Order | null {
 }
 
 export class Practice {
-  private battle = opening();
+  private battle: Battle;
   private version = 0;
   private placementEnds: number | null;
-  private timed = false;
   private history: Battle[] = [];
   private deadline: number | null = null;
   private queued: Order | null = null;
   private awaitingPlayback = false;
   private readonly debug: boolean;
 
-  constructor(debug = false, now = 0, private readonly random = Math.random) {
+  constructor(debug = false, now = 0, private readonly random = Math.random, settings: WarSettings = DEFAULT_SETTINGS) {
     this.debug = debug;
-    this.placementEnds = now + DEPLOY_MS;
+    this.battle = opening(settings);
+    this.placementEnds = this.deploy(now);
+  }
+
+  private deploy(now: number) {
     deployAI(this.battle, "red", this.random);
+    const seconds = this.battle.settings.deploySeconds;
+    return seconds ? now + seconds * 1000 : Infinity;
   }
 
   private begin(now: number) {
     deployKing(this.battle, "gold");
     this.placementEnds = null;
-    this.deadline = this.timed ? now + WINDOW_MS : null;
+    const seconds = this.battle.settings.orderSeconds;
+    this.deadline = seconds ? now + seconds * 1000 : null;
   }
 
   private play(order: Order) {
@@ -49,7 +56,7 @@ export class Practice {
     this.deadline = null;
   }
 
-  // In local practice the next five seconds begin on playback acknowledgement.
+  // In local practice the next order window begins on playback acknowledgement.
   // A background tab can miss one order, never an unseen series of turns.
   private expire(now: number) {
     if (this.placementEnds !== null && now >= this.placementEnds) {
@@ -79,13 +86,13 @@ export class Practice {
       return unit;
     };
     return {
-      id, version: this.version, deploying, timed: this.timed,
-      placementRemaining: this.placementEnds === null ? null : this.placementEnds - now,
+      id, version: this.version, deploying,
+      placementRemaining: this.placementEnds === null || this.placementEnds === Infinity ? null : this.placementEnds - now,
       canRewind: this.history.length > 0,
       remaining: this.deadline === null ? null : this.deadline - now,
       awaitingPlayback: this.awaitingPlayback, queued: this.queued,
       battle: { ...state, coins: deploying ? { gold: coins.gold } : { ...coins },
-        fallen: fallen.filter(inside), pillars: pillars.filter(inside), events: deploying ? [] : events,
+        fallen: fallen.filter(c => inside(c, state.settings)), pillars: pillars.filter(c => inside(c, state.settings)), events: deploying ? [] : events,
         units: field.map(visible), reserve: tray.map(visible) },
     };
   }
@@ -104,10 +111,6 @@ export class Practice {
         if (to === "withdraw" || (!to && input.to !== null) || !place(this.battle, "gold", input.id, to)) return 400;
         break;
       }
-      case "timer":
-        if (this.placementEnds === null || typeof input.timed !== "boolean") return 400;
-        this.timed = input.timed;
-        break;
       case "deploy":
         if (this.placementEnds === null || "army" in input) return 400;
         this.begin(now);
@@ -115,7 +118,7 @@ export class Practice {
       case "order": {
         const order = readOrder(input.order);
         if (this.placementEnds !== null || this.battle.result || this.awaitingPlayback || !order ||
-            !legal(this.battle.units, "gold", order, this.battle.pillars)) return 400;
+            !legal(this.battle, "gold", order)) return 400;
         if (this.deadline === null) {
           this.play(order);
           return 200;
@@ -126,13 +129,12 @@ export class Practice {
       case "ready":
         if (!this.awaitingPlayback) return 400;
         this.awaitingPlayback = false;
-        this.deadline = now + WINDOW_MS;
+        this.deadline = now + this.battle.settings.orderSeconds * 1000;
         break;
       case "rewind": {
         const previous = this.history.pop();
         if (!previous) return 400;
         this.battle = previous;
-        this.timed = false;
         this.queued = null;
         this.awaitingPlayback = false;
         this.deadline = null;
@@ -142,8 +144,7 @@ export class Practice {
         if (!this.battle.result || this.battle.result.final) return 400;
         this.history = [];
         this.battle = nextBattle(this.battle);
-        deployAI(this.battle, "red", this.random);
-        this.placementEnds = now + DEPLOY_MS;
+        this.placementEnds = this.deploy(now);
         break;
       default: return 400;
     }

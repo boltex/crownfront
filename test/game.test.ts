@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { afterEvent, describe } from "../client/playback.js";
-import { COAST, fallenAfter, inside, king, legal, pillarsAfter, square, WIDTH } from "../shared/board.js";
+import { DEFAULT_SETTINGS } from "../shared/settings.js";
+import { fallenAfter, inside, king, legal, pillarsAfter, square } from "../shared/board.js";
 import type { Role, Side } from "../shared/board.js";
 import { aiOrder, deployAI } from "../server/ai.js";
 import { advance, buy, deployKing, initiative, nextBattle, opening, place,
@@ -9,6 +10,8 @@ import { advance, buy, deployKing, initiative, nextBattle, opening, place,
 import type { Battle, Unit } from "../shared/game.js";
 import type { VisibleUnit } from "../shared/protocol.js";
 import { rules } from "../shared/rules.js";
+
+const { width: WIDTH, coast: COAST } = DEFAULT_SETTINGS;
 
 function unit(side: Side, role: Role, x: number, y: number, slot = role === "king" ? 0 : 1): Unit {
   const u: Unit = { side, role, slot, x, y, id: side + slot, source: "recruit",
@@ -44,7 +47,7 @@ function actorIds(b: Battle) {
 }
 
 test("only unoccupied neighbours, adjacent enemies and the king's square are legal", () => {
-  const u = formation().units;
+  const u = formation();
   assert.ok(legal(u, "gold", { x: 1, y: 3 }));
   assert.ok(legal(u, "gold", { x: 0, y: 2 }));
   assert.ok(!legal(u, "gold", { x: 2, y: 4 }));
@@ -260,8 +263,8 @@ test("withdrawal stops the queue, shifts survivors, banks the winner's straggler
 
 test("the minimum advance is one, and the first withdrawal wins priority even if both kings retreat", () => {
   const b = flank();
-  assert.equal(advance(b.units, "red"), -1);
-  assert.equal(advance(b.units, "gold"), 1);
+  assert.equal(advance(b, "red"), -1);
+  assert.equal(advance(b, "gold"), 1);
   const n = resolve(b, { gold: "withdraw", red: "withdraw" });
   assert.equal(n.front, -1);
   assert.equal(n.result?.winner, "red");
@@ -310,7 +313,7 @@ test("public events replay the final board exactly and never disclose hidden val
       const choices = [];
       for (let x = k.x - 1; x <= k.x + 1; x++) {
         for (let y = k.y - 1; y <= k.y + 1; y++) {
-          if (legal(b.units, "gold", { x, y }, b.pillars)) choices.push({ x, y });
+          if (legal(b, "gold", { x, y })) choices.push({ x, y });
         }
       }
       const gold = i % 3 === 0 && k.x === 0 ? "withdraw" : choices[(i + step) % choices.length]!;
@@ -320,7 +323,7 @@ test("public events replay the final board exactly and never disclose hidden val
       assert.deepEqual(n.events.reduce(fallenAfter, b.fallen), n.fallen);
       assert.doesNotMatch(JSON.stringify(n.events), /"(hp|max|power|damage|hitsTaken|armour|cost|regenerate|roleState|nextState|strength)":/);
       assert.equal(new Set(n.units.map(square)).size, n.units.length);
-      assert.ok(n.units.every(u => inside(u) && u.hp.every((v, j) => v > 0 && v <= u.max[j]!)));
+      assert.ok(n.units.every(u => inside(u, b.settings) && u.hp.every((v, j) => v > 0 && v <= u.max[j]!)));
       b = n;
     }
   }
@@ -898,7 +901,7 @@ test("neutral pillars stop deployment and steps, stay out of initiative and leav
   const field = position(unit("gold", "king", 1, 4), unit("red", "king", 4, 5),
     unit("gold", "elf", 1, 5));
   field.pillars = [pillar];
-  assert.ok(!legal(field.units, "gold", pillar, field.pillars));
+  assert.ok(!legal(field, "gold", pillar));
   assert.throws(() => resolve(field, { ...hold(field), gold: pillar }));
   const n = resolve(field, hold(field));
   assert.deepEqual(n.events.map(e => e.kind), ["hold", "hold", "hit"]);

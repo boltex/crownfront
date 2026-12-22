@@ -13,10 +13,57 @@
     <div class="brand"><svg aria-hidden="true"><use href="/icons.svg#king"/></svg>Crownfront</div>
     <nav>
       <button id="help"><svg aria-hidden="true"><use href="/icons.svg#book"/></svg>Field guide</button>
-      <button id="reset"><svg aria-hidden="true"><use href="/icons.svg#rewind"/></svg>New war</button>
+      <button id="reset" hidden><svg aria-hidden="true"><use href="/icons.svg#rewind"/></svg>New war</button>
     </nav>
   </header>
-  <main>
+  <main id="setup">
+    <section class="preview" aria-labelledby="new-title">
+      <div class="ornament">Practice</div>
+      <h1 id="new-title">New war</h1>
+      <div class="preview-teams">
+        <span class="gold"><svg aria-hidden="true"><use href="/icons.svg#king"/></svg>Gold <small>You</small></span>
+        <span id="dimensions"></span>
+        <span class="red"><small>AI</small> Red<svg aria-hidden="true"><use href="/icons.svg#king"/></svg></span>
+      </div>
+      <div id="miniature" aria-hidden="true"></div>
+      <div class="continent" aria-hidden="true">
+        <svg><use href="/icons.svg#waves"/></svg>
+        <div class="distance gold"></div><div id="extent"></div><div class="distance red"></div>
+        <svg><use href="/icons.svg#waves"/></svg>
+      </div>
+      <div id="span" aria-live="polite"></div>
+    </section>
+    <form id="settings" aria-label="War settings">
+      <fieldset>
+        <legend><svg aria-hidden="true"><use href="/icons.svg#flag"/></svg>Battlefield</legend>
+        <div class="setting"><span>Field size</span>
+          <div class="pair"><span id="width"></span><span aria-hidden="true">×</span><span id="height"></span></div>
+        </div>
+        <div class="setting"><label for="coast-value">Coast distance</label>
+          <div class="distance-input"><span>per side</span><span id="coast"></span></div>
+        </div>
+        <div class="setting"><label for="obstacles-value">Obstacles</label><span id="obstacles"></span></div>
+      </fieldset>
+      <fieldset>
+        <legend><svg aria-hidden="true"><use href="/icons.svg#coin"/></svg>Economy</legend>
+        <div class="pair sides"><small class="gold">Gold</small><span></span><small class="red">Red</small></div>
+        <div class="setting"><span>Starting coins</span><div id="startingCoins" class="pair"></div></div>
+        <div class="setting"><span>Coins per battle</span><div id="income" class="pair"></div></div>
+      </fieldset>
+      <fieldset>
+        <legend><svg aria-hidden="true"><use href="/icons.svg#hourglass"/></svg>Timing</legend>
+        <label class="setting">Deployment<select id="deploySeconds"></select></label>
+        <label class="setting">King commands<select id="orderSeconds"></select></label>
+        <label class="setting">Action duration<select id="actionMs"></select></label>
+      </fieldset>
+      <p id="setup-error" role="alert"></p>
+      <div class="setup-actions">
+        <button type="button" id="defaults"><svg aria-hidden="true"><use href="/icons.svg#rewind"/></svg>Restore defaults</button>
+        <button class="primary" id="start" type="submit"><svg aria-hidden="true"><use href="/icons.svg#swords"/></svg>Start war</button>
+      </div>
+    </form>
+  </main>
+  <main id="game" hidden>
     <section class="field" aria-label="Battlefield">
       <div class="score">
         <div class="team gold"><svg aria-hidden="true"><use href="/icons.svg#king"/></svg><div>Gold<small>You</small></div></div>
@@ -26,8 +73,8 @@
         <div class="team red"><div>Red<small>Opponent</small></div><svg aria-hidden="true"><use href="/icons.svg#king"/></svg></div>
       </div>
       <div class="frame">
-        <div id="clock" hidden role="progressbar" aria-label="Time left to order your king" aria-valuemin="0" aria-valuemax="5">
-          <div class="lights"><i></i><i></i><i></i><i></i><i></i></div>
+        <div id="clock" hidden role="progressbar" aria-label="Time left to order your king" aria-valuemin="0">
+          <div class="lights"></div>
         </div>
         <div class="map">
           <div id="ranks" aria-hidden="true"></div>
@@ -35,7 +82,7 @@
           <div id="board" role="group" aria-label="Board"></div>
           <button id="withdraw" hidden><svg aria-hidden="true"><use href="/icons.svg#withdraw"/></svg></button>
           <div id="pieces" aria-hidden="true"></div>
-          <svg id="paths" viewBox="0 0 1000 700" aria-hidden="true"></svg>
+          <svg id="paths" aria-hidden="true"></svg>
         </div>
       </div>
       <div id="reserve" role="group" aria-label="Reserve" hidden></div>

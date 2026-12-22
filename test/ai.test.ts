@@ -9,7 +9,7 @@ test("either camp can spend its last coins on pairs without overlapping terrain 
   for (const side of ["red", "gold"] as const) {
     const b = opening();
     const veteran = buy(b, side, "archer")!;
-    const cell = { x: home(side), y: 3 };
+    const cell = { x: home(side, b.settings), y: 3 };
     assert.ok(place(b, side, veteran.id, cell));
     veteran.source = "survivor";
     b.coins[side] = 2;
@@ -17,10 +17,10 @@ test("either camp can spend its last coins on pairs without overlapping terrain 
     deployAI(b, side, () => draws.shift() ?? 0);
     assert.equal(b.coins[side], 0);
     assert.equal(at(b.units, cell), veteran);
-    assert.equal(king(b.units, side)!.x, home(side));
+    assert.equal(king(b.units, side)!.x, home(side, b.settings));
     assert.equal(b.units.filter(u => u.role === "wolf").length, 4);
     assert.equal(new Set(b.units.map(square)).size, 6);
-    assert.ok(b.units.every(u => friendlyHalf(u, side) && !at(b.pillars, u)));
+    assert.ok(b.units.every(u => friendlyHalf(u, side, b.settings) && !at(b.pillars, u)));
     assert.equal(b.reserve.length, 1);
     assert.notEqual(b.reserve[0]!.side, side);
   }
@@ -118,7 +118,7 @@ test("a surviving king stays put at deployment and takes a legal detour toward h
   deployAI(b, "red", () => 0);
   assert.equal(square(k), "I4");
   const order = aiOrder(b, "red");
-  assert.ok(legal(b.units, "red", order, b.pillars));
+  assert.ok(legal(b, "red", order));
   assert.ok(order !== "withdraw" && order.x === 9 && order.y !== 3);
   b.pillars.push({ x: 9, y: 2 }, { x: 9, y: 4 }, { x: 8, y: 2 }, { x: 8, y: 4 });
   assert.deepEqual(aiOrder(b, "red"), { x: 8, y: 3 });
