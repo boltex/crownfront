@@ -20,6 +20,8 @@ export function describe(event: Event) {
     case "hold": return name + (event.actor.role === "flagbearer" ? " raised the standard." : " held.");
     case "withdraw": return name + " left the field.";
     case "cast": return name + " cast on " + square(event.target) + ".";
+    case "sleep": return name + " put the " + event.target.role + " at " + square(event.target) + " to sleep.";
+    case "wake": return name + " missed an action and woke up.";
     case "raise": return name + " raised a skeleton at " + square(event.target) + ".";
     case "devour": return name + " devoured a body at " + square(event.target) + ".";
     case "convert": return name + " turned the " + event.target.role + " at " + square(event.target) + " into a zombie.";
@@ -47,6 +49,12 @@ export function afterEvent(units: VisibleUnit[], event: Event): VisibleUnit[] {
     return units.filter(u => !gone.has(u.id)).map(u => ({ ...u, x: u.x - event.gain }));
   }
   if (event.kind === "withdraw") return units.filter(u => u.id !== event.actor.id);
+  if (event.kind === "sleep") return units.map(u => u.id === event.target.id ? { ...u, asleep: true } : u);
+  if (event.kind === "wake") return units.map(u => {
+    if (u.id !== event.actor.id) return u;
+    const { asleep, ...awake } = u;
+    return awake;
+  });
   if (event.kind === "move") return units.map(u => u.id === event.actor.id ? { ...u, ...event.to } : u);
   if (event.kind === "transform") return units.map(u => u.id === event.actor.id ? { ...u, role: event.role } : u);
   if (event.kind === "raise") return [...units, { ...event.target, source: "raised" }];
@@ -102,7 +110,10 @@ export async function animateEvent(event: Event, signal: AbortSignal, duration: 
     const actor = token(event.actor);
     actor.classList.add("acting");
     const move = event.kind === "move" || event.kind === "withdraw";
-    if (move && !reduced) {
+    if (event.kind === "wake" && !reduced) {
+      animate(actor, [{ transform: "none" }, { transform: "translateY(6%) scale(.92)" },
+        { transform: "none" }]);
+    } else if (move && !reduced) {
       const dx = event.kind === "move" ? event.to.x - event.actor.x : event.actor.side === "red" ? 1 : -1;
       const dy = event.kind === "move" ? event.to.y - event.actor.y : 0;
       animate(actor, [{ transform: "none" }, { transform: translate(dx / 2, dy / 2) + " scale(1.13)" },
@@ -117,7 +128,18 @@ export async function animateEvent(event: Event, signal: AbortSignal, duration: 
         { transform: "rotate(12deg)" }, { transform: "rotate(0)" },
       ]);
     }
-    if (event.kind === "lightning") {
+    if (event.kind === "wake") {
+      const x = event.actor.x * 100 + 50;
+      const y = event.actor.y * 100 + 50;
+      paths.innerHTML = `<g transform="translate(${x} ${y})">
+        <path fill="#f1eaff" stroke="#3a265b" stroke-width="3" stroke-linejoin="round"
+          d="M-28 -8H4V0L-14 16H4V25H-28V17L-10 1H-28ZM6 -23H28V-16L17 -5H28V2H6V-5L17 -16H6Z"/>
+        </g>`;
+      if (!reduced) animate(paths.querySelector("path")!, [
+        { opacity: 0, transform: "translateY(8px)" }, { opacity: 1, offset: .3 },
+        { opacity: 0, transform: "translateY(-24px)" },
+      ]);
+    } else if (event.kind === "lightning") {
       // The opening bolt and its branches share one action, however large the group.
       paths.innerHTML = `<g fill="none" stroke-linejoin="round">${event.hits.map(bolt).join("")}</g>`;
       if (!reduced) {
@@ -213,17 +235,18 @@ export async function animateEvent(event: Event, signal: AbortSignal, duration: 
         animate(paths.querySelector("g")!, [{ opacity: 0 }, { opacity: 0, offset: .35 }, { opacity: 1, offset: .6 }, { opacity: 1 }]);
         animate(paths.querySelector("use")!, [{ transform: "translateY(25px)" }, { transform: "translateY(0)" }], duration * .55, duration * .35);
       }
-    } else if (event.kind === "equip" || (event.kind === "heal" && event.actor.role === "shaman")) {
-      const equip = event.kind === "equip";
-      const color = equip ? "#ffe28c" : "#ff8880";
+    } else if (event.kind === "sleep" || event.kind === "equip" || (event.kind === "heal" && event.actor.role === "shaman")) {
+      const color = { sleep: "#e4d2ff", equip: "#ffe28c", heal: "#ff8880" }[event.kind];
       const start = event.actor;
       const end = event.target;
       const x = end.x * 100 + 50;
       const y = end.y * 100 + 50;
       const arc = `M${start.x * 100 + 50} ${start.y * 100 + 50} Q${(start.x + end.x) * 50 + 85} ${(start.y + end.y) * 50 + 15} ${x} ${y}`;
-      const emblem = equip
-        ? "M0 -29Q15 -21 25 -21L22 5Q20 18 0 29Q-20 18 -22 5L-25 -21ZM-5 -15H5V-7H14V2H5V15H-5V2H-14V-7H-5Z"
-        : "M0 26C-8 19 -31 4 -27 -13Q-19 -33 0 -16Q19 -33 27 -13C31 4 8 19 0 26Z";
+      const emblem = {
+        sleep: "M5 -29A29 29 0 1 0 28 10A24 24 0 0 1 5 -29ZM16 -24L20 -14 30 -10 20 -6 16 4 12 -6 2 -10 12 -14Z",
+        equip: "M0 -29Q15 -21 25 -21L22 5Q20 18 0 29Q-20 18 -22 5L-25 -21ZM-5 -15H5V-7H14V2H5V15H-5V2H-14V-7H-5Z",
+        heal: "M0 26C-8 19 -31 4 -27 -13Q-19 -33 0 -16Q19 -33 27 -13C31 4 8 19 0 26Z",
+      }[event.kind];
       paths.innerHTML = `<path d="${arc}" fill="none" stroke="#34283b" stroke-width="9"/>
         <path d="${arc}" fill="none" stroke="${color}" stroke-width="5" pathLength="1" stroke-dasharray="1"/>
         <g transform="translate(${x} ${y})"><path d="${emblem}" fill="${color}" fill-rule="evenodd"

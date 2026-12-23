@@ -4,7 +4,7 @@ import type { FieldSize, WarSettings } from "./settings.js";
 export const FOLLOWER_COST = 1;
 export const RECRUITS = ["knight", "mercenary", "archer", "elf", "wolf", "samurai",
   "healer", "sorcerer", "zombie", "necromancer", "guard", "pikemen", "ghoul",
-  "shaman", "squire", "flagbearer", "barbarian", "wizard"] as const;
+  "shaman", "squire", "flagbearer", "barbarian", "wizard", "fairy"] as const;
 export const ROLES = ["king", ...RECRUITS, "skeleton", "berserker"] as const;
 export type Role = typeof ROLES[number];
 export type Follower = typeof RECRUITS[number];
@@ -12,12 +12,13 @@ export const recruitCount = (role: Follower) => role === "wolf" ? 2 : 1;
 export type Side = "gold" | "red";
 export type Cell = { x: number; y: number };
 export type Order = Cell | "withdraw";
-export type Piece = Cell & { id: string; side: Side; role: Role };
+export type Piece = Cell & { id: string; side: Side; role: Role; asleep?: true };
 export type LightningArc = { from: Cell; target: Piece };
 export type Deployment = "survivor" | "reserve" | "recruit" | "raised" | "converted";
 export type Result = { winner: Side; reason: "regicide" | "withdrawal" | "sea"; final: boolean };
 export type Action =
-  | { kind: "hold" | "withdraw"; actor: Piece }
+  | { kind: "hold" | "withdraw" | "wake"; actor: Piece }
+  | { kind: "sleep"; actor: Piece; target: Piece }
   | { kind: "move"; actor: Piece; to: Cell }
   | { kind: "hit" | "heal" | "cast" | "equip"; actor: Piece; target: Piece; lethal?: boolean };
 export type Event = Action

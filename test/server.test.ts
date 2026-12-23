@@ -94,6 +94,34 @@ test("the shop spends a single war budget, permits ten healers and never sells k
   assert.equal(g.apply({ type: "buy", role: "knight", version: v.version }, 0), 400);
 });
 
+test("a Fairy can put a Knight to sleep after it acts and rewind the visible effect", () => {
+  for (const debug of [false, true]) {
+    const g = new Practice(debug, 0, () => 0); // Red Knight on F1.
+    const bought = act(g, { type: "buy", role: "fairy" }).battle;
+    const fairy = bought.reserve.at(-1)!;
+    assert.equal(bought.coins.gold, 9);
+    assert.deepEqual(fairy.debug?.hp, debug ? [210, 90, 90, 210] : undefined);
+    act(g, { type: "place", id: fairy.id, to: { x: 4, y: 0 } });
+    act(g, { type: "deploy" });
+    const order = { type: "order", order: { x: 0, y: 3 } };
+    const first = act(g, order).battle;
+    assert.deepEqual(first.events.map(e => e.kind), ["hold", "hold", "sleep", "wake"]);
+    const second = act(g, order).battle;
+    assert.deepEqual(second.events.map(e => e.kind), ["hold", "hold", "hit", "sleep"]);
+    assert.equal(second.units.find(u => u.role === "knight")?.asleep, true);
+    const third = act(g, order).battle;
+    assert.deepEqual(third.events.map(e => e.kind), ["hold", "hold", "sleep", "wake"]);
+    assert.ok(third.units.every(u => !u.asleep));
+    if (!debug) {
+      assert.deepEqual(second.events.reduce(afterEvent, first.units), second.units);
+      assert.deepEqual(third.events.reduce(afterEvent, second.units), third.units);
+      assert.doesNotMatch(JSON.stringify(second), /"(hp|max|debug|roleState|slot)":/);
+    }
+    assert.deepEqual(act(g, { type: "rewind" }).battle, second);
+    assert.deepEqual(act(g, order).battle, third);
+  }
+});
+
 test("a purchased Wizard can hit both armies in one replayable cast without revealing health", () => {
   for (const debug of [false, true]) {
     const g = new Practice(debug, 0, () => 0); // Red Knight on F1.

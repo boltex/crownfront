@@ -47,6 +47,10 @@ function actorIds(b: Battle) {
   return b.events.flatMap(e => e.kind === "shift" ? [] : [e.actor.id]);
 }
 
+function visible({ id, side, role, source, x, y, asleep }: Unit): VisibleUnit {
+  return { id, side, role, source, x, y, ...(asleep && { asleep }) };
+}
+
 test("only unoccupied neighbours, adjacent enemies and the king's square are legal", () => {
   const u = formation();
   assert.ok(legal(u, "gold", { x: 1, y: 3 }));
@@ -319,7 +323,6 @@ test("public events replay the final board exactly and never disclose hidden val
       }
       const gold = i % 3 === 0 && k.x === 0 ? "withdraw" : choices[(i + step) % choices.length]!;
       const n = resolve(b, { gold, red: aiOrder(b, "red") });
-      const visible = ({ id, x, y, side, role, source }: Unit): VisibleUnit => ({ id, x, y, side, role, source });
       assert.deepEqual(n.events.reduce(afterEvent, b.units.map(visible)), n.units.map(visible));
       assert.deepEqual(n.events.reduce(fallenAfter, b.fallen), n.fallen);
       assert.doesNotMatch(JSON.stringify(n.events), /"(hp|max|power|damage|hitsTaken|armour|cost|regenerate|roleState|nextState|strength)":/);
@@ -471,7 +474,6 @@ test("a sorcerer can give a necromancer two distinct raises, with identical publ
   assert.deepEqual(summons.map(square), ["E5", "E3"]);
   assert.notEqual(summons[0]!.id, summons[1]!.id);
   assert.notEqual(summons[0]!.slot, summons[1]!.slot);
-  const visible = ({ id, side, role, source, x, y }: Unit): VisibleUnit => ({ id, side, role, source, x, y });
   assert.deepEqual(n.events.reduce(afterEvent, b.units.map(visible)), n.units.map(visible));
   assert.deepEqual(n.events.reduce(fallenAfter, b.fallen), []);
   assert.doesNotMatch(JSON.stringify(n.events), /"(hp|max|slot)":/);
@@ -566,7 +568,6 @@ test("a conversion replaces only the victim, without a body or an inherited acti
   assert.ok(actorIds(resolve(n, hold(n))).includes(convert.id));
   assert.deepEqual(n.fallen, b.fallen);
   assert.deepEqual(n.events.reduce(fallenAfter, b.fallen), n.fallen);
-  const visible = ({ id, side, role, source, x, y }: Unit) => ({ id, side, role, source, x, y });
   assert.deepEqual(n.events.reduce(afterEvent, b.units.map(visible)), n.units.map(visible));
   assert.doesNotMatch(JSON.stringify(n.events), /"(hp|max|slot|damage)":/);
 });
@@ -828,6 +829,111 @@ test("a Berserker walks into reach without hitting and stops on either lethal bl
   }
 });
 
+test("a Fairy ignores kings and moves just one step toward the nearest enemy follower", () => {
+  const fairy = unit("gold", "fairy", 3, 3);
+  const b = position(unit("gold", "king", 0, 0), unit("red", "king", 3, 2), fairy);
+  const retreating = resolve(b, hold(b));
+  assert.deepEqual(retreating.events.map(e => e.kind), ["hold", "hold", "move", "move"]);
+  assert.equal(retreating.units.find(u => u.id === fairy.id)?.x, 1);
+  assert.equal(king(retreating.units, "red")?.asleep, undefined);
+  const guard = unit("red", "guard", 5, 3);
+  b.units.push(guard, unit("red", "flagbearer", 3, 6, 2));
+  const n = resolve(b, hold(b));
+  const step = n.events[2];
+  assert.ok(step?.kind === "move" && step.actor.id === fairy.id);
+  assert.deepEqual(step.to, { x: 4, y: 3 });
+  assert.ok(!n.events.some(e => e.kind === "sleep"));
+
+  guard.x = 4;
+  guard.y = 4;
+  const cast = resolve(b, hold(b));
+  const spell = cast.events[2];
+  assert.ok(spell?.kind === "sleep" && spell.target.id === guard.id);
+  assert.equal(cast.events[3]?.kind, "wake");
+  assert.deepEqual(cast.units.find(u => u.id === guard.id)?.hp, guard.hp);
+  assert.equal(king(cast.units, "red")?.asleep, undefined);
+});
+
+test("a healthy Fairy flies home as soon as the last enemy follower falls", () => {
+  const fairy = unit("gold", "fairy", 1, 1);
+  const knight = unit("red", "knight", 1, 0);
+  knight.hp[0] = 17;
+  const b = flank(fairy, knight);
+  const n = resolve(b, { ...hold(b), gold: knight });
+  assert.deepEqual(n.events.map(e => e.kind), ["hit", "hold", "move", "withdraw"]);
+  assert.equal(n.reserve[0]?.id, fairy.id);
+  assert.deepEqual(n.reserve[0]?.hp, fairy.max);
+  assert.equal(n.result, undefined);
+});
+
+test("a wounded Fairy takes two retreat steps, checking obstacles and the exit on each one", () => {
+  for (const side of ["gold", "red"] as const) {
+    const x = (distance: number) => side === "gold" ? distance : WIDTH - 1 - distance;
+    const fairy = unit(side, "fairy", x(4), 3);
+    const b = flank(fairy, unit(other(side), "knight", x(5), 3));
+    b.first = side;
+    fairy.hp = [55, 55, 35, 35];
+    assert.equal(rules.fairy(fairy, b).kind, "sleep");
+    for (const channel of [0, 1, 2, 3] as const) {
+      fairy.hp[channel]--;
+      const n = resolve(b, hold(b));
+      assert.deepEqual(n.events.slice(2, 4).map(e => e.kind), ["move", "move"]);
+      assert.equal(n.units.find(u => u.id === fairy.id)?.x, x(2));
+      fairy.hp[channel]++;
+    }
+    fairy.hp[1] = 54;
+    b.pillars = [{ x: x(2), y: 3 }];
+    const detour = resolve(b, hold(b)).units.find(u => u.id === fairy.id)!;
+    assert.equal(detour.x, x(2));
+    assert.equal(Math.abs(detour.y - 3), 1);
+    fairy.x = x(1);
+    const gone = resolve(b, hold(b));
+    assert.deepEqual(gone.events.slice(2, 4).map(e => e.kind), ["move", "withdraw"]);
+    assert.equal(gone.reserve[0]?.id, fairy.id);
+  }
+});
+
+test("two Fairies cost one activation, even when a Sorcerer puts it ahead of the regular slot", () => {
+  const guard = unit("red", "guard", 4, 3, 3);
+  const b = flank(unit("gold", "fairy", 3, 3), unit("gold", "fairy", 3, 4, 2),
+    unit("red", "squire", 5, 4), unit("red", "sorcerer", 4, 2, 2), guard);
+  const n = resolve(b, hold(b));
+  // The Squire can equip the sleeping Guard. Only the Sorcerer grants an activation.
+  assert.deepEqual(n.events.map(e => e.kind), ["hold", "hold", "sleep", "equip", "sleep", "cast", "wake", "hit"]);
+  assert.deepEqual(actorIds(n).slice(-2), [guard.id, guard.id]);
+  assert.equal(n.units.find(u => u.id === guard.id)?.asleep, undefined);
+  assert.deepEqual(n.events.reduce(afterEvent, b.units.map(visible)), n.units.map(visible));
+});
+
+test("sleep skips a whole activation, including private state changes, regeneration and follow-ups", () => {
+  const guard = unit("gold", "guard", 3, 3);
+  const shaman = unit("gold", "shaman", 2, 3, 2);
+  const berserker = unit("gold", "berserker", 8, 6, 3);
+  guard.roleState = { guardResting: true };
+  shaman.hp[0] = 150;
+  for (const u of [guard, shaman, berserker]) u.asleep = true;
+  const b = flank(guard, shaman, berserker);
+  const n = resolve(b, hold(b));
+  assert.deepEqual(n.events.map(e => e.kind), ["hold", "hold", "wake", "wake", "wake"]);
+  assert.ok(n.units.every(u => !u.asleep));
+  assert.deepEqual(n.units.find(u => u.id === guard.id)?.roleState, guard.roleState);
+  assert.deepEqual(n.units.find(u => u.id === shaman.id)?.hp, shaman.hp);
+  assert.deepEqual(king(n.units, "red")?.hp, king(b.units, "red")?.hp);
+  assert.equal(guard.asleep, true);
+});
+
+test("sleep follows survivors through a shift and clears on return from reserve", () => {
+  const rear = unit("gold", "guard", 0, 3);
+  const front = unit("gold", "guard", 4, 3, 2);
+  rear.asleep = front.asleep = true;
+  const b = flank(rear, front);
+  const end = resolve(b, { ...hold(b), red: "withdraw" });
+  const next = nextBattle(end);
+  assert.equal(next.units.find(u => u.id === front.id)?.asleep, true);
+  assert.equal(next.reserve.find(u => u.id === rear.id)?.asleep, undefined);
+  assert.equal(end.reserve.find(u => u.id === rear.id)?.asleep, true);
+});
+
 test("a Wizard closes to two squares and a banner in reach can draw the whole spell", () => {
   const wizard = unit("gold", "wizard", 1, 3);
   const knight = unit("red", "knight", 4, 3);
@@ -938,7 +1044,6 @@ test("a samurai sweeps all adjacent enemies in one event, then advances on the c
   assert.deepEqual(n.units.find(u => u.id === survivor.id)!.hp, [95,119,69,59]);
   assert.deepEqual(n.units.find(u => u.id === ally.id)!.hp, ally.hp);
   assert.deepEqual(n.events.reduce(fallenAfter, b.fallen), n.fallen);
-  const visible = ({ id, side, role, source, x, y }: Unit) => ({ id, side, role, source, x, y });
   assert.deepEqual(n.events.reduce(afterEvent, b.units.map(visible)), n.units.map(visible));
   assert.doesNotMatch(JSON.stringify(n.events), /"(hp|max|slot|damage)":/);
 });

@@ -79,6 +79,7 @@ export class Practice {
     const visible = (u: Unit): VisibleUnit => {
       const { id, side, role, x, y, source } = u;
       const unit: VisibleUnit = { id, side, role, x, y, source };
+      if (u.asleep) unit.asleep = true;
       if (this.debug) {
         unit.debug = { hp: [...u.hp], max: [...u.max] };
         if (u.armour) unit.debug.armour = [...u.armour];

@@ -5,6 +5,7 @@ export function cueFor(event: Event) {
   if ((event.kind === "move" || event.kind === "hold") && event.actor.role === "flagbearer") return "banner";
   if (event.kind === "move" && (event.actor.role === "knight" || event.actor.role === "guard")) return "armor";
   if (event.kind === "move" && event.actor.role === "wolf") return "paws";
+  if (event.kind === "move" && event.actor.role === "fairy") return "flutter";
   if (event.kind === "hit" && event.lethal && shatters(event.target)) return "shatter";
   if (event.kind === "hit") {
     if (event.actor.role === "archer" || event.actor.role === "elf") return "bow";
@@ -62,6 +63,23 @@ export function synthesize(cue: Cue, durationMs: number) {
       tap(.015, 210, .13);
       tap(.075, 180, .105);
       tap(.18, 190, .12);
+      break;
+    case "flutter":
+      for (const start of [0, .065, .13]) {
+        layer(start, .09, .11, 0);
+        layer(start, .075, .055, 650, 990);
+      }
+      break;
+    case "sleep":
+      layer(0, impact + .1, .095, 1319);
+      layer(impact / 2, .2, .105, 988);
+      layer(impact, .15, .14, 659);
+      layer(impact, .12, .055, 1323);
+      break;
+    case "wake":
+      layer(0, .24, .12, 196, 147);
+      layer(.04, .17, .07, 0);
+      layer(.2, .16, .095, 392, 523);
       break;
     case "bite":
       layer(0, .2, .11, 138, 52);

@@ -3,22 +3,30 @@ import type { Cell, Order } from "../shared/board.js";
 import type { Command, View, VisibleUnit } from "../shared/protocol.js";
 
 export class ReserveSelection {
-  private queue: string[] = [];
+  private selected = "";
 
-  get id() { return this.queue[0] ?? ""; }
+  get id() { return this.selected; }
 
   select(id: string) {
-    if (id !== this.id) this.queue = [id];
+    this.selected = id;
   }
 
   update(reserve: VisibleUnit[], previous?: VisibleUnit[]) {
-    const gold = reserve.filter(u => u.side === "gold").map(u => u.id);
-    // A fresh deployment starts on the left. Only pieces arriving together
-    // during deployment (one purchase) get placed from right to left.
-    const arrivals = previous ? gold.filter(id => !previous.some(old => old.id === id)) : [];
-    if (arrivals.length) this.queue = arrivals.reverse();
-    else if (previous) this.queue = this.queue.filter(id => gold.includes(id));
-    if (!previous || !this.queue.length) this.queue = gold.slice(0, 1);
+    const gold = reserve.filter(u => u.side === "gold");
+    if (!previous) {
+      this.selected = gold[0]?.id ?? "";
+      return;
+    }
+    const before = previous.filter(u => u.side === "gold").map(u => u.id);
+    // Select the rightmost new purchase or the piece just picked up.
+    const arrival = gold.findLast(u => !before.includes(u.id));
+    if (arrival) this.selected = arrival.id;
+    else if (!gold.some(u => u.id === this.selected)) {
+      // Placement removes one icon. Its left neighbour stays in place, or
+      // wraps to the rightmost remaining icon when the first one was placed.
+      const placed = before.indexOf(this.selected);
+      this.selected = gold.at(placed < 0 ? 0 : placed - 1)?.id ?? "";
+    }
   }
 }
 

@@ -30,6 +30,7 @@ const lore: Record<Role | "pillar", string> = {
   flagbearer: "A strip of cloth from every village in the realm is sewn into the hem of the royal standard.",
   sorcerer: "At the college on the headland, the bells sometimes ring thirteen times at noon. Nobody agrees on which bell rang twice.",
   wizard: "The old tower has no roof. On stormy nights, the apprentices carry their desks upstairs.",
+  fairy: "At dusk, the moths bring her news of every candle still burning in the valley.",
   necromancer: "The abbey keeps a book of the departed. A hooded visitor comes each winter to correct the spelling of their names.",
   skeleton: "A ferryman once found a wedding ring on a finger of bare bone. He left it there.",
 };
@@ -268,7 +269,7 @@ function drawBoard() {
       active ? "selected" : choice ? u ? "attack" : "choice" : "",
       !playing && queued && queued !== "withdraw" && same(queued, cell) ? "queued" : ""].join(" ");
     const info = pillar ? " · Pillar" : u ? " · " + u.side + " " + u.role + (deploying ? " · " + u.source : "") : "";
-    const label = location + info + (count ? " · " + count + " fallen" : "") +
+    const label = location + info + (u?.asleep ? " · Asleep" : "") + (count ? " · " + count + " fallen" : "") +
       (placement?.to === null ? " · Return to reserve" : "") +
       (choice ? active ? " · Hold" : u ? " · Strike" : " · Step" : "");
     button.title = placement?.to ? "" : label;
@@ -288,8 +289,10 @@ function drawBoard() {
     }
     piece.style.left = u.x * 100 / width + "%";
     piece.style.top = u.y * 100 / height + "%";
+    piece.classList.toggle("asleep", !!u.asleep);
+    const openingKing = battle.round === 1 && u.role === "king";
     const badge = u.id === commander?.id ? '<span class="hold">Hold</span>'
-      : deploying && u.source !== "recruit"
+      : deploying && !openingKing && u.source !== "recruit"
       ? '<span class="badge">' + (u.source === "reserve" ? "R" : "◆") + "</span>" : "";
     piece.querySelector("span")?.remove();
     if (badge) piece.insertAdjacentHTML("beforeend", badge);

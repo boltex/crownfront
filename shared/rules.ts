@@ -27,6 +27,7 @@ export type Decision = (Movement
   | { kind: "heal"; target: Piece; strength: number; cost?: number }
   | { kind: "equip"; target: Piece; armour: number; strike?: Strike }
   | { kind: "cast"; target: Piece }
+  | { kind: "sleep"; target: Piece }
   | { kind: "raise" | "devour"; body: Cell }
   | { kind: "sweep"; targets: Piece[] }
   | { kind: "lightning"; arcs: LightningArc[] }
@@ -156,7 +157,7 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
     // One set of armour until the fighter returns to reserve. A weapon can
     // still prompt a single contact strike each time, even with worn armour.
     const enemy = nearestEnemy(ally, field.units);
-    const strike = enemy && steps(ally, enemy) === 1 ? contactStrike(ally, enemy) : undefined;
+    const strike = !ally.asleep && enemy && steps(ally, enemy) === 1 ? contactStrike(ally, enemy) : undefined;
     if (ally.armour && !strike) return { kind: "hold" };
     return { kind: "equip", target: ally, armour: 20, strike };
   },
@@ -181,6 +182,17 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
     if (!enemy) return { kind: "hold" };
     if (steps(actor, enemy) > WIZARD_RANGE) return walk(actor, enemy, field);
     return { kind: "lightning", arcs: lightningArcs(actor, enemy, field.units) };
+  },
+
+  fairy(actor, field) {
+    const enemy = nearest(actor, field.units.filter(u => u.side !== actor.side && u.role !== "king"));
+    if (!enemy || lowHealth(actor)) {
+      const first = retreat(actor, field);
+      // Recheck the path after landing. The second step can take her off the field.
+      return first.kind === "move" ? { ...first, nextStep: retreat } : first;
+    }
+    if (steps(actor, enemy) === 1) return { kind: "sleep", target: enemy };
+    return walk(actor, enemy, field);
   },
 
   zombie(actor, field) {

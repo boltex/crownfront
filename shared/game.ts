@@ -48,6 +48,7 @@ const base: Record<Role, Pools> = {
   healer: [80, 50, 90, 100],
   sorcerer: [50, 70, 130, 130],
   wizard: [60, 90, 170, 170],
+  fairy: [210, 90, 90, 210],
   necromancer: [50, 50, 90, 90],
   skeleton: [60, 30, 60, 20],
   ghoul: [90, 90, 90, 90],
@@ -84,6 +85,7 @@ function resetHealth(u: Unit) {
 
 export function restore(u: Unit) {
   delete u.roleState;
+  delete u.asleep;
   delete u.armour;
   resetHealth(u);
 }
@@ -286,6 +288,13 @@ export function resolve(start: Battle, orders: Record<Side, Order>): Battle {
   while (queue.length && !battle.result) {
     const unit = queue.shift()!;
     if (!battle.units.includes(unit)) continue;
+    // A Sorcerer's bonus activation can spend sleep before the ordinary slot.
+    // Skip the entire rule, including regeneration, follow-ups and private state changes.
+    if (unit.asleep) {
+      delete unit.asleep;
+      record(battle, { kind: "wake", actor: piece(unit) });
+      continue;
+    }
 
     let decision = unit.role === "king"
       ? followOrder(unit, orders[unit.side], battle.units)
@@ -406,6 +415,13 @@ function applyDecision(battle: Battle, unit: Unit, decision: Decision, queue: Un
       // A single strike uses normal damage and death handling. It consumes
       // neither the fighter's own activation nor its private role state.
       if (decision.strike) applyDecision(battle, ally, decision.strike, queue);
+      return;
+    }
+
+    case "sleep": {
+      const target = battle.units.find(u => u.id === decision.target.id)!;
+      target.asleep = true;
+      record(battle, { kind, actor, target: piece(target) });
       return;
     }
 

@@ -5,7 +5,7 @@ import { Practice } from "../server/practice.js";
 import { at } from "../shared/board.js";
 import type { Command } from "../shared/protocol.js";
 
-test("place a new pair right to left before returning to the leftmost reserve", () => {
+test("selection continues left across purchases and pieces picked up from the field", () => {
   const game = new Practice();
   let view = game.view("", 0);
   const selection = new ReserveSelection();
@@ -36,18 +36,18 @@ test("place a new pair right to left before returning to the leftmost reserve", 
   assert.equal(selection.id, first);
   click(2, 3);
   assert.equal(at(view.battle.units, { x: 2, y: 3 })?.id, first);
-  assert.equal(selection.id, king);
+  assert.equal(selection.id, knight);
 
-  // Clicking the occupied square picks up that exact wolf, even with the king selected.
+  // Clicking the occupied square picks up that exact wolf, even with the knight selected.
   click(3, 3);
   assert.equal(at(view.battle.units, { x: 3, y: 3 }), undefined);
   assert.deepEqual(view.battle.reserve.map(u => u.id), [king, knight, second]);
   assert.equal(selection.id, second);
   click(4, 3);
-  assert.equal(selection.id, king);
-  click(0, 3);
   assert.equal(selection.id, knight);
   click(1, 3);
+  assert.equal(selection.id, king);
+  click(0, 3);
   assert.equal(selection.id, "");
   assert.equal(placementAt(view.battle, { x: 0, y: 0 }, selection.id), undefined);
   click(0, 3);
@@ -68,7 +68,7 @@ test("new purchases take priority over older pairs and manual selection override
   selection.update(both.slice(0, -1), both);
   assert.equal(selection.id, "C");
   selection.update(older, both.slice(0, -1));
-  assert.equal(selection.id, king.id);
+  assert.equal(selection.id, "B");
 
   selection.update(both, older);
   selection.select("A");
@@ -76,6 +76,27 @@ test("new purchases take priority over older pairs and manual selection override
   assert.equal(selection.id, "A");
   selection.update(both.filter(u => u.id !== "A"), both);
   assert.equal(selection.id, king.id);
+});
+
+test("placing a manually chosen piece moves one icon left and wraps past the king", () => {
+  const king = new Practice().view("", 0).battle.reserve[0]!;
+  const knight = { ...king, id: "knight", role: "knight" as const };
+  const fairy = { ...king, id: "fairy", role: "fairy" as const };
+  const wizard = { ...king, id: "wizard", role: "wizard" as const };
+  const reserve = [king, knight, fairy, wizard];
+  const selection = new ReserveSelection();
+  selection.update(reserve);
+  selection.select(fairy.id);
+  selection.update([king, knight, wizard], reserve);
+  assert.equal(selection.id, knight.id);
+  selection.update([king, wizard], [king, knight, wizard]);
+  assert.equal(selection.id, king.id);
+
+  selection.update(reserve);
+  selection.update([knight, fairy, wizard], reserve);
+  assert.equal(selection.id, wizard.id);
+  selection.update([knight, fairy], [knight, fairy, wizard]);
+  assert.equal(selection.id, fairy.id);
 });
 
 test("only friendly reserves and movable gold pieces participate in placement", () => {
