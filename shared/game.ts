@@ -49,6 +49,7 @@ const base: Record<Role, Pools> = {
   sorcerer: [50, 70, 130, 130],
   wizard: [60, 90, 170, 170],
   fairy: [210, 90, 90, 210],
+  witch: [80, 100, 130, 170],
   necromancer: [50, 50, 90, 90],
   skeleton: [60, 30, 60, 20],
   ghoul: [90, 90, 90, 90],
@@ -81,6 +82,14 @@ const channels = [0, 1, 2, 3] as const;
 function resetHealth(u: Unit) {
   u.hp = [...base[u.role]];
   u.max = [...base[u.role]];
+}
+
+// A curse changes only the role. Wounds, maxima, armour and sleep belong to
+// the piece. Discard any old role's private cycle when it actually changes.
+function changeForm(unit: Unit, role: Role) {
+  if (unit.role === role) return;
+  unit.role = role;
+  delete unit.roleState;
 }
 
 export function restore(u: Unit) {
@@ -211,7 +220,7 @@ function checkPromotion(battle: Battle, unit: Unit) {
   const role = promotion(unit, battle.settings);
   if (!role) return;
   record(battle, { kind: "transform", actor: piece(unit), role });
-  unit.role = role;
+  changeForm(unit, role);
   resetHealth(unit);
 }
 
@@ -358,6 +367,8 @@ function applyDecision(battle: Battle, unit: Unit, decision: Decision, queue: Un
       if (kind === "withdraw") withdraw(battle, unit);
       return;
 
+    case "charge":
+    case "cooldown":
     case "move": {
       const { x, y } = decision.to;
       record(battle, { kind, actor, to: { x, y } });
@@ -415,6 +426,18 @@ function applyDecision(battle: Battle, unit: Unit, decision: Decision, queue: Un
       // A single strike uses normal damage and death handling. It consumes
       // neither the fighter's own activation nor its private role state.
       if (decision.strike) applyDecision(battle, ally, decision.strike, queue);
+      return;
+    }
+
+    case "polymorph": {
+      const ally = battle.units.find(u => u.id === decision.ally.id)!;
+      const enemy = battle.units.find(u => u.id === decision.enemy.id)!;
+      record(battle, { kind, actor, ally: piece(ally), enemy: piece(enemy) });
+      const oldRole = ally.role;
+      changeForm(ally, enemy.role);
+      changeForm(enemy, oldRole);
+      checkPromotion(battle, ally);
+      checkPromotion(battle, enemy);
       return;
     }
 

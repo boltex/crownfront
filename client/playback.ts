@@ -1,4 +1,4 @@
-import { shatters, square } from "../shared/board.js";
+import { same, shatters, square } from "../shared/board.js";
 import type { Event, LightningArc, Piece } from "../shared/board.js";
 import { DEFAULT_SETTINGS } from "../shared/settings.js";
 import { SHIFT_MS } from "../shared/protocol.js";
@@ -17,6 +17,11 @@ export function describe(event: Event) {
   const name = title(event.actor.side) + " " + event.actor.role + " " + square(event.actor);
   switch (event.kind) {
     case "move": return name + " → " + square(event.to);
+    case "charge":
+    case "cooldown": return name + (event.kind === "charge" ? " charged" : " cooled down") +
+      (same(event.actor, event.to) ? "." : " → " + square(event.to));
+    case "polymorph": return name + " exchanged the forms of the " + event.ally.role + " at " +
+      square(event.ally) + " and the " + event.enemy.role + " at " + square(event.enemy) + ".";
     case "hold": return name + (event.actor.role === "flagbearer" ? " raised the standard." : " held.");
     case "withdraw": return name + " left the field.";
     case "cast": return name + " cast on " + square(event.target) + ".";
@@ -55,7 +60,12 @@ export function afterEvent(units: VisibleUnit[], event: Event): VisibleUnit[] {
     const { asleep, ...awake } = u;
     return awake;
   });
-  if (event.kind === "move") return units.map(u => u.id === event.actor.id ? { ...u, ...event.to } : u);
+  if ("to" in event) return units.map(u => u.id === event.actor.id ? { ...u, ...event.to } : u);
+  if (event.kind === "polymorph") return units.map(u => {
+    if (u.id === event.ally.id) return { ...u, role: event.enemy.role };
+    if (u.id === event.enemy.id) return { ...u, role: event.ally.role };
+    return u;
+  });
   if (event.kind === "transform") return units.map(u => u.id === event.actor.id ? { ...u, role: event.role } : u);
   if (event.kind === "raise") return [...units, { ...event.target, source: "raised" }];
   if (event.kind === "convert") {
@@ -109,13 +119,13 @@ export async function animateEvent(event: Event, signal: AbortSignal, duration: 
   } else {
     const actor = token(event.actor);
     actor.classList.add("acting");
-    const move = event.kind === "move" || event.kind === "withdraw";
+    const move = "to" in event || event.kind === "withdraw";
     if (event.kind === "wake" && !reduced) {
       animate(actor, [{ transform: "none" }, { transform: "translateY(6%) scale(.92)" },
         { transform: "none" }]);
     } else if (move && !reduced) {
-      const dx = event.kind === "move" ? event.to.x - event.actor.x : event.actor.side === "red" ? 1 : -1;
-      const dy = event.kind === "move" ? event.to.y - event.actor.y : 0;
+      const dx = "to" in event ? event.to.x - event.actor.x : event.actor.side === "red" ? 1 : -1;
+      const dy = "to" in event ? event.to.y - event.actor.y : 0;
       animate(actor, [{ transform: "none" }, { transform: translate(dx / 2, dy / 2) + " scale(1.13)" },
         { transform: translate(dx, dy) }]);
     } else {
@@ -128,7 +138,57 @@ export async function animateEvent(event: Event, signal: AbortSignal, duration: 
         { transform: "rotate(12deg)" }, { transform: "rotate(0)" },
       ]);
     }
-    if (event.kind === "wake") {
+    if (event.kind === "charge" || event.kind === "cooldown") {
+      // The four sparks travel with the token even on a diagonal step.
+      const charging = event.kind === "charge";
+      const color = charging ? "#ffbaff" : "#98e9ff";
+      const x = event.actor.x * 100 + 50;
+      const y = event.actor.y * 100 + 50;
+      paths.innerHTML = `<g transform="translate(${x} ${y})">
+        <g stroke="#432453" stroke-width="2.5" fill="${color}">
+          <circle r="42" stroke="${color}" stroke-width="3" fill="none" stroke-dasharray="52 14"/>
+          ${[0,90,180,270].map(angle => `<path transform="rotate(${angle})"
+            d="M0 -56 4 -45 14 -42 4 -39 0 -28 -4 -39 -14 -42 -4 -45Z"/>`).join("")}
+        </g></g>`;
+      if (!reduced) {
+        animate(paths.firstElementChild!, [
+          { transform: `translate(${x}px,${y}px)` },
+          { transform: `translate(${event.to.x * 100 + 50}px,${event.to.y * 100 + 50}px)` },
+        ]);
+        const sparks = [
+          { opacity: 0, transform: "rotate(-60deg) scale(1.3)" },
+          { opacity: 1, transform: "rotate(0deg) scale(1)", offset: .5 },
+          { opacity: 0, transform: "rotate(60deg) scale(.25)" },
+        ];
+        animate(paths.querySelector("g g")!, charging ? sparks : sparks.reverse());
+      }
+    } else if (event.kind === "polymorph") {
+      // Send the two glyphs along opposite arcs. Both team tokens stay in place.
+      const arcs = [event.ally, event.enemy].map((from, i) => {
+        const to = i === 0 ? event.enemy : event.ally;
+        const dx = (to.x - from.x) * 100;
+        const dy = (to.y - from.y) * 100;
+        const bend = 54 / Math.hypot(dx, dy);
+        const curve = `M0 0 Q${dx / 2 - dy * bend} ${dy / 2 + dx * bend} ${dx} ${dy}`;
+        const origin = `translate(${from.x * 100 + 50} ${from.y * 100 + 50})`;
+        const trail = `<g transform="${origin}">
+          <path d="${curve}" stroke="#45225c" stroke-width="8" fill="none"/>
+          <path d="${curve}" stroke="#f7baff" stroke-width="4" fill="none"/>
+        </g>`;
+        const glyph = `<g transform="${origin}">
+          <g style="offset-path:path('${curve}');offset-rotate:0deg">
+            <circle r="32" fill="#49255f" stroke="#ffcbff" stroke-width="4"/>
+            <use href="/icons.svg#${from.role}" x="-24" y="-24" width="48" height="48" color="#fff5ff"/>
+          </g></g>`;
+        return { trail, glyph };
+      });
+      paths.innerHTML = arcs.map(a => a.trail).join("") + arcs.map(a => a.glyph).join("");
+      for (const glyph of paths.querySelectorAll("g g")) {
+        animate(glyph, reduced ? [{ offsetDistance: "100%" }, { offsetDistance: "100%" }] : [
+          { offsetDistance: "0%" }, { offsetDistance: "100%", offset: .8 }, { offsetDistance: "100%" },
+        ]);
+      }
+    } else if (event.kind === "wake") {
       const x = event.actor.x * 100 + 50;
       const y = event.actor.y * 100 + 50;
       paths.innerHTML = `<g transform="translate(${x} ${y})">

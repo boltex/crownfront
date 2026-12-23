@@ -118,6 +118,14 @@
       <path d="M8 9 10 14 15 16 10 18 8 23 6 18 1 16 6 14ZM39 12 41 17 46 19 41 21 39 26 37 21 32 19 37 17Z"/>
     </g>
   </symbol>
+  <symbol id="witch" viewBox="0 0 48 48">
+    <g fill="currentColor">
+      <path d="M19 9Q16 4 11 2Q23 0 25 7L23 20H17Z"/>
+      <path d="M5 16H43Q46 16 46 19T43 22H5Q2 22 2 19T5 16Z"/>
+      <path fill-rule="evenodd" d="M7 24H41Q46 35 37 41L40 46H33L31 43Q24 45 17 43L15 46H8L11 41Q2 35 7 24ZM24 25 21 30 14 32 21 34 24 40 27 34 34 32 27 30Z"/>
+      <circle cx="33" cy="10" r="4"/><circle cx="41" cy="4" r="2.5"/><circle cx="9" cy="11" r="2.5"/>
+    </g>
+  </symbol>
   <symbol id="fairy" viewBox="0 0 48 48">
     <g fill="currentColor">
       <path fill-rule="evenodd" d="M18 26Q2 25 1 6Q16 8 18 26ZM7 12L14 22Q14 16 7 12ZM30 26Q46 25 47 6Q32 8 30 26ZM41 12L34 22Q34 16 41 12Z"/>

@@ -94,6 +94,30 @@ test("the shop spends a single war budget, permits ten healers and never sells k
   assert.equal(g.apply({ type: "buy", role: "knight", version: v.version }, 0), 400);
 });
 
+test("rewind restores a Witch ready to cast and both original forms without exposing stats", () => {
+  for (const debug of [false, true]) {
+    const g = new Practice(debug, 0, () => 0); // Red Knight on F1.
+    for (const [role, y] of [["witch", 4], ["healer", 5]] as const) {
+      const { id } = act(g, { type: "buy", role }).battle.reserve.at(-1)!;
+      act(g, { type: "place", id, to: { x: 1, y } });
+    }
+    act(g, { type: "deploy" });
+    const order = { type: "order", order: { x: 0, y: 3 } };
+    act(g, order);
+    const before = act(g, order).battle;
+    const after = act(g, order).battle;
+    // The former Healer keeps 50 contusion HP, low enough for a lone Knight to flee.
+    assert.deepEqual(after.events.slice(-3).map(e => e.kind), ["polymorph", "move", "withdraw"]);
+    const knight = after.reserve.find(u => u.role === "knight")!;
+    assert.equal(knight.side, "gold");
+    assert.deepEqual(knight.debug?.max, debug ? [80, 50, 90, 100] : undefined);
+    if (!debug) assert.deepEqual(after.events.reduce(afterEvent, before.units), after.units);
+    assert.doesNotMatch(JSON.stringify(after.events), /"(hp|max|debug|roleState|slot)":/);
+    assert.deepEqual(act(g, { type: "rewind" }).battle, before);
+    assert.deepEqual(act(g, order).battle, after);
+  }
+});
+
 test("a Fairy can put a Knight to sleep after it acts and rewind the visible effect", () => {
   for (const debug of [false, true]) {
     const g = new Practice(debug, 0, () => 0); // Red Knight on F1.

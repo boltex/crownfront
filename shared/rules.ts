@@ -7,7 +7,11 @@ import type { Movement } from "./tactics.js";
 
 // A rule reads the live field and returns its action and any change to its
 // own private state. Only the resolver changes the battle and records events.
-export type RoleState = Readonly<{ guardResting?: boolean; shamanRetreating?: boolean }>;
+export type RoleState = Readonly<{
+  guardResting?: boolean;
+  shamanRetreating?: boolean;
+  witchCycle?: number;
+}>;
 type Actor = Readonly<Piece & {
   slot: number;
   hp: Readonly<Pools>;
@@ -28,6 +32,8 @@ export type Decision = (Movement
   | { kind: "equip"; target: Piece; armour: number; strike?: Strike }
   | { kind: "cast"; target: Piece }
   | { kind: "sleep"; target: Piece }
+  | { kind: "charge" | "cooldown"; to: Cell }
+  | { kind: "polymorph"; ally: Piece; enemy: Piece }
   | { kind: "raise" | "devour"; body: Cell }
   | { kind: "sweep"; targets: Piece[] }
   | { kind: "lightning"; arcs: LightningArc[] }
@@ -49,6 +55,7 @@ export function followOrder(actor: Piece, order: Order, units: readonly Piece[])
 }
 
 const WIZARD_RANGE = 2; // Only the opening bolt checks range.
+const WITCH_CYCLE = ["charge", "charge", "polymorph", "cooldown", "cooldown"] as const;
 const conductiveRoles: readonly Role[] = ["knight", "mercenary", "guard", "samurai", "pikemen"];
 
 // Every autonomous role needs an explicit rule, including summons that cannot be bought.
@@ -184,6 +191,18 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
     return { kind: "lightning", arcs: lightningArcs(actor, enemy, field.units) };
   },
 
+  witch(actor, field) {
+    // Casting takes the whole activation, even when there is no eligible pair.
+    const tick = actor.roleState?.witchCycle ?? 0;
+    const kind = WITCH_CYCLE[tick]!;
+    const nextState = { witchCycle: (tick + 1) % WITCH_CYCLE.length };
+    if (kind === "polymorph") return { ...polymorph(actor, field), nextState };
+
+    const threat = nearest(actor, field.units.filter(u => u.side !== actor.side));
+    const step = threat && walk(actor, threat, field, "away");
+    return { kind, to: step?.kind === "move" ? step.to : actor, nextState };
+  },
+
   fairy(actor, field) {
     const enemy = nearest(actor, field.units.filter(u => u.side !== actor.side && u.role !== "king"));
     if (!enemy || lowHealth(actor)) {
@@ -230,6 +249,18 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
 
 export const FED_GHOUL_HP = 108; // 120% of the starting 90 in each channel.
 const immuneToConversion = new Set<Role>(["king", "skeleton", "zombie", "ghoul"]);
+
+/**
+ * Choose both forms from the Witch's current square across the whole field.
+ * An enemy Witch is fair game. A missing partner still spends the attempt.
+ */
+function polymorph(actor: Actor, field: Field): Decision {
+  const ally = nearest(actor, field.units.filter(u =>
+    u.side === actor.side && u.role !== "king" && u.role !== "witch"));
+  const enemy = field.units.filter(u => u.side !== actor.side && u.role !== "king")
+    .sort((a, b) => distanceSquared(actor, b) - distanceSquared(actor, a) || a.slot - b.slot)[0];
+  return ally && enemy ? { kind: "polymorph", ally, enemy } : { kind: "hold" };
+}
 
 /**
  * The first bolt always lands. From a conductor, flood all eight neighbours

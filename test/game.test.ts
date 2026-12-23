@@ -829,6 +829,107 @@ test("a Berserker walks into reach without hitting and stops on either lethal bl
   }
 });
 
+test("a Witch backs away while charging and cooling, standing still to cast on 3, 8, 13 and 18", () => {
+  const witch = unit("gold", "witch", 4, 3);
+  assert.deepEqual(witch.hp, [80, 100, 130, 170]);
+  let b = flank(witch, unit("gold", "healer", 1, 1, 2), unit("red", "necromancer", 8, 5));
+  const casts: number[] = [];
+  for (let tick = 1; tick <= 20; tick++) {
+    const n = resolve(b, hold(b));
+    const events = n.events.filter(e => e.kind !== "shift" && e.actor.id === witch.id);
+    assert.equal(events.length, 1);
+    const action = events[0]!;
+    if (action.kind === "polymorph") {
+      casts.push(tick);
+      assert.equal(square(n.units.find(u => u.id === witch.id)!), square(b.units.find(u => u.id === witch.id)!));
+    } else {
+      assert.ok(action.kind === "charge" || action.kind === "cooldown");
+      assert.equal(action.kind, (tick - 1) % 5 < 2 ? "charge" : "cooldown");
+      if (tick === 1) assert.deepEqual(action.to, { x: 3, y: 2 });
+    }
+    assert.deepEqual(n.events.reduce(afterEvent, b.units.map(visible)), n.units.map(visible));
+    b = n;
+  }
+  assert.deepEqual(casts, [3, 8, 13, 18]);
+});
+
+test("polymorph chooses from the current square and swaps only roles before pending actions", () => {
+  const witch = unit("gold", "witch", 3, 3);
+  witch.roleState = { witchCycle: 2 };
+  const ally = unit("gold", "guard", 2, 3, 3);
+  ally.hp = [100, 80, 50, 60];
+  ally.max[0] = 199;
+  ally.roleState = { guardResting: true };
+  ally.armour = [5, 9];
+  const enemy = unit("red", "witch", 8, 3, 2);
+  enemy.hp[3] = 122;
+  enemy.asleep = true;
+  enemy.roleState = { witchCycle: 4 };
+  const b = flank(witch, ally, enemy, unit("gold", "healer", 4, 2, 2),
+    unit("gold", "witch", 3, 4, 4), unit("red", "flagbearer", 5, 3));
+  const n = resolve(b, hold(b));
+  const cast = n.events[2]!;
+  assert.ok(cast.kind === "polymorph");
+  assert.equal(square(cast.actor), "D4");
+  assert.deepEqual([cast.ally.id, cast.enemy.id], [ally.id, enemy.id]);
+  assert.match(describe(cast), /guard at C4 and the witch at I4/);
+  assert.doesNotMatch(JSON.stringify(cast), /hp|max|roleState|armour/);
+  const changed = n.units.find(u => u.id === ally.id)!;
+  assert.equal(changed.role, "witch");
+  assert.deepEqual(changed.roleState, { witchCycle: 1 });
+  assert.deepEqual(changed.armour, ally.armour);
+  assert.deepEqual(changed.hp, ally.hp);
+  assert.deepEqual(changed.max, ally.max);
+  const guard = n.units.find(u => u.id === enemy.id)!;
+  assert.equal(guard.role, "guard");
+  assert.equal(guard.roleState, undefined);
+  assert.equal(guard.asleep, undefined);
+  assert.deepEqual(guard.hp, enemy.hp);
+  assert.deepEqual(guard.max, enemy.max);
+  assert.deepEqual(n.events.reduce(afterEvent, b.units.map(visible)), n.units.map(visible));
+  assert.deepEqual(n.fallen, []);
+});
+
+test("a cornered Witch still charges, breaks distance ties by slot and excludes both kings", () => {
+  const witch = unit("gold", "witch", 0, 1);
+  const b = flank(witch, unit("gold", "witch", 1, 1, 2),
+    unit("gold", "archer", 3, 1, 4), unit("gold", "knight", 0, 4, 3),
+    unit("red", "guard", 4, 4, 2), unit("red", "wolf", 3, 5));
+  b.pillars = [{ x: 1, y: 0 }, { x: 0, y: 2 }, { x: 1, y: 2 }];
+  const charge = rules.witch(witch, b);
+  assert.ok(charge.kind === "charge");
+  assert.equal(square(charge.to), square(witch));
+  assert.deepEqual(charge.nextState, { witchCycle: 1 });
+  witch.roleState = { witchCycle: 2 };
+  const n = resolve(b, hold(b));
+  const cast = n.events[2]!;
+  assert.ok(cast.kind === "polymorph");
+  assert.equal(square(cast.actor), "A2");
+  assert.deepEqual([cast.ally.role, cast.enemy.role], ["knight", "wolf"]);
+  assert.deepEqual(resolve({ ...b, units: b.units.toReversed() }, hold(b)).events, n.events);
+});
+
+test("a missing partner spends the Witch's attempt, sleep pauses it and a bonus action advances it", () => {
+  const witch = unit("gold", "witch", 4, 3);
+  witch.roleState = { witchCycle: 2 };
+  for (const partner of [unit("gold", "knight", 2, 1, 2), unit("red", "knight", 6, 3)]) {
+    const b = flank(witch, partner);
+    const n = resolve(b, hold(b));
+    assert.equal(n.events[2]?.kind, "hold");
+    assert.equal(square(n.units.find(u => u.id === witch.id)!), square(witch));
+    assert.equal(resolve(n, hold(n)).events.find(e => e.kind !== "shift" && e.actor.id === witch.id)?.kind, "cooldown");
+  }
+  const sleeper = unit("gold", "witch", 4, 3, 2);
+  sleeper.roleState = { witchCycle: 2 };
+  sleeper.asleep = true;
+  const b = flank(unit("gold", "sorcerer", 3, 3), sleeper, unit("red", "healer", 8, 5));
+  assert.deepEqual(resolve(b, hold(b)).events.map(e => e.kind),
+    ["hold", "hold", "cast", "wake", "hold", "polymorph"]);
+  delete sleeper.asleep;
+  assert.deepEqual(resolve(b, hold(b)).events.map(e => e.kind),
+    ["hold", "hold", "cast", "polymorph", "move", "cooldown"]);
+});
+
 test("a Fairy ignores kings and moves just one step toward the nearest enemy follower", () => {
   const fairy = unit("gold", "fairy", 3, 3);
   const b = position(unit("gold", "king", 0, 0), unit("red", "king", 3, 2), fairy);

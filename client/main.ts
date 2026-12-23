@@ -31,6 +31,7 @@ const lore: Record<Role | "pillar", string> = {
   sorcerer: "At the college on the headland, the bells sometimes ring thirteen times at noon. Nobody agrees on which bell rang twice.",
   wizard: "The old tower has no roof. On stormy nights, the apprentices carry their desks upstairs.",
   fairy: "At dusk, the moths bring her news of every candle still burning in the valley.",
+  witch: "The village has two wells. She draws water from one and watches her reflection in the other.",
   necromancer: "The abbey keeps a book of the departed. A hooded visitor comes each winter to correct the spelling of their names.",
   skeleton: "A ferryman once found a wedding ring on a finger of bare bone. He left it there.",
 };
