@@ -94,6 +94,58 @@ test("the shop spends a single war budget, permits ten healers and never sells k
   assert.equal(g.apply({ type: "buy", role: "knight", version: v.version }, 0), 400);
 });
 
+test("a purchased Ghost drifts into a pillar, replays and rewinds without moving the stone", () => {
+  const g = new Practice(false, 0, () => 0); // Red Knight on F1.
+  const bought = act(g, { type: "buy", role: "ghost" }).battle;
+  const ghost = bought.reserve.at(-1)!;
+  assert.equal(bought.coins.gold, 9);
+  const pillar = bought.pillars[0]!;
+  assert.equal(g.apply({ type: "place", version: g.view("", 0).version, id: ghost.id, to: pillar }, 0), 400);
+  act(g, { type: "place", id: ghost.id, to: { x: 1, y: 6 } });
+  const before = act(g, { type: "deploy" }).battle;
+  const order = { type: "order", order: { x: 0, y: 3 } };
+  const haunted = act(g, order).battle;
+  assert.equal(square(haunted.units.find(u => u.id === ghost.id)!), square(pillar));
+  assert.deepEqual(haunted.pillars, before.pillars);
+  assert.deepEqual(haunted.events.reduce(afterEvent, before.units), haunted.units);
+  assert.deepEqual(act(g, { type: "rewind" }).battle, before);
+  assert.deepEqual(act(g, order).battle, haunted);
+});
+
+test("possession, ejection and rewind preserve both pieces without publishing the hidden Ghost", () => {
+  for (const debug of [false, true]) {
+    const draws = [0, recruitDraw("zombie")];
+    const g = new Practice(debug, 0, () => draws.shift() ?? 0);
+    const ghost = act(g, { type: "buy", role: "ghost" }).battle.reserve.at(-1)!;
+    act(g, { type: "place", id: ghost.id, to: { x: 3, y: 0 } });
+    act(g, { type: "deploy" });
+    const order = { type: "order", order: { x: 0, y: 3 } };
+    const first = act(g, order).battle;
+    const second = act(g, order).battle;
+    const third = act(g, order).battle;
+    const fourth = act(g, order).battle;
+    assert.deepEqual(first.events.map(e => e.kind), ["hold", "hold", "touch", "hit"]);
+    assert.deepEqual(second.events.map(e => e.kind), ["hold", "hold", "hit", "possess"]);
+    for (const b of [second, third]) {
+      assert.ok(!b.units.some(u => u.id === ghost.id));
+      assert.equal(b.units.find(u => u.possessed)?.side, "gold");
+      assert.doesNotMatch(JSON.stringify(b), /"(possession|ghostContact|roleState|slot|remaining)":/);
+    }
+    assert.equal(fourth.events.at(-1)?.kind, "eject");
+    const free = fourth.units.find(u => u.id === ghost.id)!;
+    assert.equal(square(free), "G3"); // H2 is a pillar directly above the host.
+    assert.equal(free.debug?.hp[0], debug ? 58 : undefined);
+    assert.equal(fourth.units.find(u => u.role === "zombie")!.side, "red");
+    if (!debug) {
+      assert.deepEqual(second.events.reduce(afterEvent, first.units), second.units);
+      assert.deepEqual(fourth.events.reduce(afterEvent, third.units), fourth.units);
+    }
+    assert.deepEqual(act(g, { type: "rewind" }).battle, third);
+    assert.deepEqual(act(g, order).battle, fourth);
+    assert.equal(act(g, order).battle.events[2]?.kind, "touch");
+  }
+});
+
 test("rewind restores a Witch ready to cast and both original forms without exposing stats", () => {
   for (const debug of [false, true]) {
     const g = new Practice(debug, 0, () => 0); // Red Knight on F1.

@@ -1,4 +1,4 @@
-import { same, shatters, square } from "../shared/board.js";
+import { other, same, shatters, square } from "../shared/board.js";
 import type { Event, LightningArc, Piece } from "../shared/board.js";
 import { DEFAULT_SETTINGS } from "../shared/settings.js";
 import { SHIFT_MS } from "../shared/protocol.js";
@@ -17,6 +17,11 @@ export function describe(event: Event) {
   const name = title(event.actor.side) + " " + event.actor.role + " " + square(event.actor);
   switch (event.kind) {
     case "move": return name + " → " + square(event.to);
+    case "touch": return name + (same(event.actor, event.to) ? "" : " → " + square(event.to)) +
+      " touched the " + event.target.role + " at " + square(event.target) + ".";
+    case "possess": return name + " possessed the " + event.target.role + " at " + square(event.target) + ".";
+    case "eject": return "A Ghost left the " + event.actor.role + " at " + square(event.actor) +
+      (event.banked ? " and returned to reserve." : " and emerged at " + square(event.ghost) + ".");
     case "charge":
     case "cooldown": return name + (event.kind === "charge" ? " charged" : " cooled down") +
       (same(event.actor, event.to) ? "." : " → " + square(event.to));
@@ -54,6 +59,18 @@ export function afterEvent(units: VisibleUnit[], event: Event): VisibleUnit[] {
     return units.filter(u => !gone.has(u.id)).map(u => ({ ...u, x: u.x - event.gain }));
   }
   if (event.kind === "withdraw") return units.filter(u => u.id !== event.actor.id);
+  if (event.kind === "possess") {
+    return units.filter(u => u.id !== event.actor.id).map(u => u.id === event.target.id
+      ? { ...u, side: event.actor.side, possessed: true } : u);
+  }
+  if (event.kind === "eject") {
+    const freed = units.map<VisibleUnit>(u => {
+      if (u.id !== event.actor.id) return u;
+      const { possessed, ...host } = u;
+      return { ...host, side: other(u.side) };
+    });
+    return event.banked ? freed : [...freed, event.ghost];
+  }
   if (event.kind === "sleep") return units.map(u => u.id === event.target.id ? { ...u, asleep: true } : u);
   if (event.kind === "wake") return units.map(u => {
     if (u.id !== event.actor.id) return u;
@@ -120,11 +137,15 @@ export async function animateEvent(event: Event, signal: AbortSignal, duration: 
     const actor = token(event.actor);
     actor.classList.add("acting");
     const move = "to" in event || event.kind === "withdraw";
-    if (event.kind === "wake" && !reduced) {
+    if (event.kind === "possess" && !reduced) {
+      const flight = translate(event.target.x - event.actor.x, event.target.y - event.actor.y);
+      animate(actor, [{ transform: "none" }, { transform: flight + " scale(.5)", opacity: .85, offset: .75 },
+        { transform: flight + " scale(.1)", opacity: 0 }]);
+    } else if (event.kind === "wake" && !reduced) {
       animate(actor, [{ transform: "none" }, { transform: "translateY(6%) scale(.92)" },
         { transform: "none" }]);
     } else if (move && !reduced) {
-      const dx = "to" in event ? event.to.x - event.actor.x : event.actor.side === "red" ? 1 : -1;
+      const dx = "to" in event ? event.to.x - event.actor.x : event.actor.x === 0 ? -1 : 1;
       const dy = "to" in event ? event.to.y - event.actor.y : 0;
       animate(actor, [{ transform: "none" }, { transform: translate(dx / 2, dy / 2) + " scale(1.13)" },
         { transform: translate(dx, dy) }]);
@@ -132,13 +153,37 @@ export async function animateEvent(event: Event, signal: AbortSignal, duration: 
       animate(actor, reduced ? [{ opacity: .8 }, { opacity: 1 }] :
         [{ transform: "none" }, { transform: "scale(1.15)" }, { transform: "none" }]);
     }
+    if (event.kind === "move" && event.actor.role === "ghost" && !reduced) {
+      animate(actor, [{ opacity: 1 }, { opacity: .35, filter: "drop-shadow(0 0 10px #93ffe4)" }, { opacity: 1 }]);
+    }
     if (event.actor.role === "flagbearer" && (event.kind === "move" || event.kind === "hold") && !reduced) {
       animate(actor.querySelector("svg")!, [
         { transform: "rotate(0)" }, { transform: "rotate(-18deg) scale(1.2)" },
         { transform: "rotate(12deg)" }, { transform: "rotate(0)" },
       ]);
     }
-    if (event.kind === "charge" || event.kind === "cooldown") {
+    if (event.kind === "touch" || event.kind === "possess" || event.kind === "eject") {
+      const from = event.kind === "touch" && !reduced ? event.to : event.actor;
+      const to = event.kind === "eject" ? (event.banked ? event.actor : event.ghost) : event.target;
+      const dx = (to.x - from.x) * 100;
+      const dy = (to.y - from.y) * 100;
+      const start = event.kind === "touch" ? .45 : 0;
+      paths.innerHTML = `<g transform="translate(${from.x * 100 + 50} ${from.y * 100 + 50})">
+        <path d="M0 0 Q${dx / 2 + 16} ${dy / 2 - 22} ${dx} ${dy}" fill="none"
+          stroke="#93ffe4" stroke-width="6" stroke-dasharray="9 5"/>
+        <circle cx="${dx}" cy="${dy}" r="42" stroke="#93ffe4" stroke-width="5" fill="none"/>
+        <g transform="translate(${dx} ${dy})"><g>
+          <circle r="26" fill="#103e43" stroke="#93ffe4" stroke-width="2"/>
+          <use href="/icons.svg#ghost" x="-21" y="-21" width="42" height="42" color="#93ffe4"/>
+        </g></g></g>`;
+      if (!reduced) {
+        animate(paths.firstElementChild!, [{ opacity: 0 }, { opacity: 0, offset: start },
+          { opacity: 1, offset: .68 }, { opacity: .85 }]);
+        animate(paths.querySelector("g g g")!, [
+          { transform: `translate(${-dx}px,${-dy}px) scale(.3)` }, { transform: "none" },
+        ], duration * (.9 - start), duration * start);
+      }
+    } else if (event.kind === "charge" || event.kind === "cooldown") {
       // The four sparks travel with the token even on a diagonal step.
       const charging = event.kind === "charge";
       const color = charging ? "#ffbaff" : "#98e9ff";

@@ -11,6 +11,7 @@ export type RoleState = Readonly<{
   guardResting?: boolean;
   shamanRetreating?: boolean;
   witchCycle?: number;
+  ghostContact?: string;
 }>;
 type Actor = Readonly<Piece & {
   slot: number;
@@ -18,6 +19,7 @@ type Actor = Readonly<Piece & {
   max: Readonly<Pools>;
   armour?: readonly [number, number];
   roleState?: RoleState;
+  possession?: { readonly remaining: number };
 }>;
 type Field = {
   readonly settings: FieldSize;
@@ -32,6 +34,8 @@ export type Decision = (Movement
   | { kind: "equip"; target: Piece; armour: number; strike?: Strike }
   | { kind: "cast"; target: Piece }
   | { kind: "sleep"; target: Piece }
+  | { kind: "touch"; target: Piece; to: Cell }
+  | { kind: "possess"; target: Piece; duration: number }
   | { kind: "charge" | "cooldown"; to: Cell }
   | { kind: "polymorph"; ally: Piece; enemy: Piece }
   | { kind: "raise" | "devour"; body: Cell }
@@ -214,6 +218,26 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
     return walk(actor, enemy, field);
   },
 
+  ghost(actor, field) {
+    // Drift through stone in either direction. Other pieces still block a step.
+    const terrain = { ...field, pillars: [] };
+    const hosts = field.units.filter(u =>
+      u.side !== actor.side && u.role !== "king" && u.role !== "ghost" && !u.possession);
+    if (lowHealth(actor) || !hosts.length) return { ...retreat(actor, terrain), nextState: {} };
+
+    const contact = actor.roleState?.ghostContact;
+    const target = hosts.find(u => u.id === contact && steps(actor, u) === 1) ?? nearest(actor, hosts)!;
+    const step = steps(actor, target) > 1 ? walk(actor, target, terrain) : undefined;
+    if (step && (step.kind !== "move" || steps(step.to, target) > 1)) return { ...step, nextState: {} };
+
+    // A step into contact counts. A second touch must be with the same host.
+    if (contact !== target.id) {
+      return { kind: "touch", target, to: step?.to ?? actor, nextState: { ghostContact: target.id } };
+    }
+    const possess: Decision = { kind: "possess", target, duration: 2, nextState: {} };
+    return step ? { ...step, nextStep: () => possess } : possess;
+  },
+
   zombie(actor, field) {
     return melee(actor, field);
   },
@@ -248,7 +272,7 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
 };
 
 export const FED_GHOUL_HP = 108; // 120% of the starting 90 in each channel.
-const immuneToConversion = new Set<Role>(["king", "skeleton", "zombie", "ghoul"]);
+const immuneToConversion = new Set<Role>(["king", "skeleton", "zombie", "ghoul", "ghost"]);
 
 /**
  * Choose both forms from the Witch's current square across the whole field.

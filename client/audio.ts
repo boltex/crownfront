@@ -6,6 +6,7 @@ export function cueFor(event: Event) {
   if (event.kind === "move" && (event.actor.role === "knight" || event.actor.role === "guard")) return "armor";
   if (event.kind === "move" && event.actor.role === "wolf") return "paws";
   if (event.kind === "move" && event.actor.role === "fairy") return "flutter";
+  if (event.kind === "move" && event.actor.role === "ghost") return "drift";
   if (event.kind === "hit" && event.lethal && shatters(event.target)) return "shatter";
   if (event.kind === "hit") {
     if (event.actor.role === "archer" || event.actor.role === "elf") return "bow";
@@ -83,6 +84,26 @@ export function synthesize(cue: Cue, durationMs: number) {
       layer(0, impact + .08, .12, 988, 330);
       layer(impact, .15, .13, 1319);
       layer(impact, .15, .1, 880);
+      break;
+    case "drift":
+      layer(0, .32, .08, 294, 392);
+      layer(.03, .3, .07, 298, 401);
+      layer(.08, .22, .08, 0);
+      break;
+    case "touch":
+      layer(0, .28, .095, 294, 440);
+      layer(impact, .15, .12, 660, 587);
+      break;
+    case "eject":
+      layer(0, .29, .11, 660, 220);
+      layer(.025, .3, .095, 648, 226);
+      layer(impact, .15, .13, 165, 494);
+      break;
+    case "possess":
+      layer(0, impact + .1, .11, 220, 660);
+      layer(.025, impact + .1, .095, 226, 648);
+      layer(impact, .15, .13, 494, 165);
+      layer(impact, .14, .09, 0);
       break;
     case "sleep":
       layer(0, impact + .1, .095, 1319);

@@ -6,6 +6,7 @@ import type { Cell, Deployment, Event, Order, Piece, Result, Role, Side } from "
 import type { Pools } from "./protocol.js";
 import { FED_GHOUL_HP, followOrder, promotion, rules } from "./rules.js";
 import type { Decision, RoleState } from "./rules.js";
+import { distanceSquared } from "./tactics.js";
 
 export { wounded } from "./rules.js";
 
@@ -13,6 +14,7 @@ export type Unit = Piece & {
   slot: number;
   source: Deployment;
   roleState?: RoleState;
+  possession?: { ghost: Unit; remaining: number };
   armour?: [number, number];
   hp: Pools;
   max: Pools;
@@ -50,6 +52,7 @@ const base: Record<Role, Pools> = {
   wizard: [60, 90, 170, 170],
   fairy: [210, 90, 90, 210],
   witch: [80, 100, 130, 170],
+  ghost: [90, 90, 80, 320],
   necromancer: [50, 50, 90, 90],
   skeleton: [60, 30, 60, 20],
   ghoul: [90, 90, 90, 90],
@@ -121,10 +124,15 @@ export function opening(settings: WarSettings = DEFAULT_SETTINGS): Battle {
   };
 }
 
-// A living follower keeps its initiative slot in reserve.
+// A borrowed follower keeps its owner's place in initiative. Its Ghost still
+// owns a slot too, even while absent from the board.
+const owner = (u: Unit) => u.possession ? other(u.side) : u.side;
+
 function nextSlot(b: Battle, side: Side) {
-  const roster = [...b.units, ...b.reserve].filter(u => u.side === side);
-  return 1 + Math.max(0, ...roster.map(u => u.slot));
+  const roster = [...b.units, ...b.reserve];
+  const hosts = b.units.filter(u => u.possession && u.side === side);
+  return 1 + Math.max(0, ...roster.filter(u => owner(u) === side).map(u => u.slot),
+    ...hosts.map(u => u.possession!.ghost.slot));
 }
 
 export function buy(b: Battle, side: Side, role: unknown): Unit | undefined {
@@ -186,7 +194,10 @@ export function deployKing(b: Battle, side: Side) {
 export function nextBattle(previous: Battle): Battle {
   if (!previous.result || previous.result.final) throw new Error("Cannot redeploy");
   const units = structuredClone(previous.units);
-  for (const u of units) u.source = "survivor";
+  for (const u of units) {
+    u.source = "survivor";
+    if (u.roleState?.ghostContact) delete u.roleState;
+  }
   const reserve = structuredClone(previous.reserve);
   for (const u of reserve) {
     u.source = "reserve";
@@ -224,7 +235,31 @@ function checkPromotion(battle: Battle, unit: Unit) {
   resetHealth(unit);
 }
 
+// A host that dies takes its Ghost with it. A living host returns to its
+// owner on expiry or withdrawal. Use board order to break equal distances.
+function eject(b: Battle, host: Unit) {
+  const { ghost } = host.possession!;
+  const actor = piece(host);
+  host.side = other(host.side);
+  delete host.possession;
+  const cell = fieldCells(b.settings).filter(c => !at(b.units, c) && !at(b.pillars, c))
+    .sort((a, c) => distanceSquared(host, a) - distanceSquared(host, c))[0];
+  if (cell) {
+    ghost.x = cell.x;
+    ghost.y = cell.y;
+    b.units.push(ghost);
+  } else {
+    b.reserve.push(ghost);
+  }
+  record(b, { kind: "eject", actor, ghost: { ...piece(ghost), source: ghost.source }, banked: !cell });
+}
+
 function withdraw(b: Battle, actor: Unit) {
+  // Settle allegiances before the front is calculated or reserves are banked.
+  if (actor.role === "king") {
+    for (const host of b.units.filter(u => u.possession)) eject(b, host);
+  } else if (actor.possession) eject(b, actor);
+  record(b, { kind: "withdraw", actor: piece(actor) });
   b.units = b.units.filter(u => u !== actor);
   const winner = other(actor.side);
   if (actor.role === "king" && atSea(b.front, actor.side, b.settings)) {
@@ -260,7 +295,7 @@ function withdraw(b: Battle, actor: Unit) {
   const pillars = pillarsAfter(b.pillars, shift);
   if (deploymentSpace({ ...b, pillars }, winner) < 0) {
     const rear = home(winner, b.settings);
-    const [escort] = b.units.filter(u => friendlyHalf(u, winner, b.settings))
+    const [escort] = b.units.filter(u => friendlyHalf(u, winner, b.settings) && !at(pillars, u))
       .sort((a, c) => Number(c.side === winner) - Number(a.side === winner) ||
         Math.abs(a.x - rear) - Math.abs(c.x - rear));
     if (escort) {
@@ -275,7 +310,7 @@ function withdraw(b: Battle, actor: Unit) {
 
 // Only the order is frozen. Every decision reads the live board when its slot arrives.
 export function initiative(b: Battle): Unit[] {
-  const roster = (side: Side) => b.units.filter(u => u.side === side)
+  const roster = (side: Side) => b.units.filter(u => owner(u) === side)
     .sort((a, c) => Number(c.role === "king") - Number(a.role === "king") || a.slot - c.slot);
   const first = roster(b.first);
   const second = roster(other(b.first));
@@ -315,6 +350,8 @@ export function resolve(start: Battle, orders: Record<Side, Order>): Battle {
       decision = decision.nextStep(unit, battle);
       if (decision.kind === "hold") break; // A blocked follow-up adds no extra animation.
     }
+    // A whole activation, including follow-ups, spends just one turn of control.
+    if (!battle.result && unit.possession && --unit.possession.remaining === 0) eject(battle, unit);
   }
   battle.first = other(start.first);
   battle.turn++;
@@ -361,11 +398,29 @@ function applyDecision(battle: Battle, unit: Unit, decision: Decision, queue: Un
   const { kind, regenerate } = decision;
   if (regenerate) heal(unit, () => regenerate);
   switch (kind) {
-    case "hold":
     case "withdraw":
-      record(battle, { kind, actor });
-      if (kind === "withdraw") withdraw(battle, unit);
+      withdraw(battle, unit);
       return;
+    case "hold":
+      record(battle, { kind, actor });
+      return;
+
+    case "touch": {
+      const { x, y } = decision.to;
+      record(battle, { kind, actor, target: piece(decision.target), to: { x, y } });
+      unit.x = x;
+      unit.y = y;
+      return;
+    }
+
+    case "possess": {
+      const host = battle.units.find(u => u.id === decision.target.id)!;
+      record(battle, { kind, actor, target: piece(host) });
+      battle.units = battle.units.filter(u => u !== unit);
+      host.possession = { ghost: unit, remaining: decision.duration };
+      host.side = unit.side;
+      return;
+    }
 
     case "charge":
     case "cooldown":
@@ -436,6 +491,9 @@ function applyDecision(battle: Battle, unit: Unit, decision: Decision, queue: Un
       const oldRole = ally.role;
       changeForm(ally, enemy.role);
       changeForm(enemy, oldRole);
+      // A polymorphed Ghost cannot itself contain another Ghost.
+      if (ally.possession && ally.role === "ghost") eject(battle, ally);
+      if (enemy.possession && enemy.role === "ghost") eject(battle, enemy);
       checkPromotion(battle, ally);
       checkPromotion(battle, enemy);
       return;

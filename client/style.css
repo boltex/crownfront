@@ -142,6 +142,13 @@ small { color: #d0d7ca; margin-top: 5px; font-size: 10px }
 }
 .piece { z-index: 1; container-type: inline-size; filter: drop-shadow(0 3px 2px #27190366) }
 .pillar svg { width: 88%; height: 88%; filter: drop-shadow(1px 3px 1px #30272170) }
+.piece.in-pillar .token { width: 57%; outline: 2px solid #93ffe4; box-shadow: 0 0 10px #0c7469 }
+.piece:has(.spirit) .token { outline: 2px solid #93ffe4; box-shadow: 0 0 10px #147e79 }
+.spirit {
+  position: absolute; top: 1%; left: 1%; width: 37%; aspect-ratio: 1; display: grid; place-items: center;
+  color: #93ffe4; background: #103e43; border-radius: 50%; border: 1px solid currentColor;
+}
+.spirit svg { width: 86%; height: 86% }
 .cell.blocked, .deploying .cell.enemyHalf { cursor: not-allowed }
 .fallen { color: #493a27 }
 .fallen svg { width: 85%; height: 85%; opacity: .45 }

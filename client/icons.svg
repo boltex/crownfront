@@ -140,6 +140,10 @@
       <path d="m12 22 5 2-1 3-3-1zm11 0-5 2 1 3 3-1z"/>
     </g>
   </symbol>
+  <symbol id="ghost" viewBox="0 0 48 48">
+    <path fill="currentColor" fill-rule="evenodd" d="M7 25C7 10 14 3 24 3S41 11 41 24Q40 35 47 39Q38 41 33 34Q32 42 38 45Q26 46 22 36Q19 43 9 45Q14 40 13 33Q9 39 1 38Q7 33 7 25Z
+      M13 16Q23 17 21 26Q13 27 13 16ZM35 16Q25 17 27 26Q35 27 35 16ZM21 34Q24 24 27 34Z"/>
+  </symbol>
   <symbol id="skeleton" viewBox="0 0 48 48">
     <path fill="currentColor" fill-rule="evenodd" d="M24 5C14 5 9 11 9 21L11 26 10 30 16 33 17 41H20V36H22V42H26V36H28V41H31L32 33 38 30 37 26 39 21C39 11 34 5 24 5ZM12 21a5 5.5 0 1 0 10 0a5 5.5 0 1 0-10 0ZM26 21a5 5.5 0 1 0 10 0a5 5.5 0 1 0-10 0ZM24 26L21 33 24 32 27 33Z"/>
   </symbol>

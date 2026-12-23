@@ -4,7 +4,7 @@ import type { FieldSize, WarSettings } from "./settings.js";
 export const FOLLOWER_COST = 1;
 export const RECRUITS = ["knight", "mercenary", "archer", "elf", "wolf", "samurai",
   "healer", "sorcerer", "zombie", "necromancer", "guard", "pikemen", "ghoul",
-  "shaman", "squire", "flagbearer", "barbarian", "wizard", "fairy", "witch"] as const;
+  "shaman", "squire", "flagbearer", "barbarian", "wizard", "fairy", "witch", "ghost"] as const;
 export const ROLES = ["king", ...RECRUITS, "skeleton", "berserker"] as const;
 export type Role = typeof ROLES[number];
 export type Follower = typeof RECRUITS[number];
@@ -19,6 +19,9 @@ export type Result = { winner: Side; reason: "regicide" | "withdrawal" | "sea"; 
 export type Action =
   | { kind: "hold" | "withdraw" | "wake"; actor: Piece }
   | { kind: "sleep"; actor: Piece; target: Piece }
+  | { kind: "touch"; actor: Piece; target: Piece; to: Cell }
+  | { kind: "possess"; actor: Piece; target: Piece }
+  | { kind: "eject"; actor: Piece; ghost: Piece & { source: Deployment }; banked: boolean }
   | { kind: "charge" | "cooldown"; actor: Piece; to: Cell }
   | { kind: "polymorph"; actor: Piece; ally: Piece; enemy: Piece }
   | { kind: "move"; actor: Piece; to: Cell }
@@ -47,6 +50,7 @@ export const friendlyHalf = (cell: Cell, side: Side, size: FieldSize) =>
   side === "gold" ? cell.x < size.width / 2 : cell.x >= size.width / 2;
 
 export const shatters = (piece: Piece) => piece.role === "skeleton";
+const leavesBody = (piece: Piece) => !shatters(piece) && piece.role !== "ghost";
 
 // Pillars are terrain. They keep their place in the world even outside the viewport.
 export function pillarsAfter(pillars: Cell[], event: Event): Cell[] {
@@ -54,14 +58,14 @@ export function pillarsAfter(pillars: Cell[], event: Event): Cell[] {
   return pillars.map(({ x, y }) => ({ x: x - event.gain, y }));
 }
 
-// Each entry is one body, even off screen. A shattered skeleton leaves any
-// bodies that were already underneath it untouched.
+// Each entry is one body, even off screen. Skeletons and Ghosts leave any
+// bodies that were already underneath them untouched.
 export function fallenAfter(fallen: Cell[], event: Event): Cell[] {
   if (event.kind === "sweep" || event.kind === "lightning") {
-    const bodies = event.hits.filter(h => h.lethal && !shatters(h.target));
+    const bodies = event.hits.filter(h => h.lethal && leavesBody(h.target));
     return [...fallen, ...bodies.map(({ target }) => ({ x: target.x, y: target.y }))];
   }
-  if (event.kind === "hit" && event.lethal && !shatters(event.target)) {
+  if (event.kind === "hit" && event.lethal && leavesBody(event.target)) {
     const { x, y } = event.target;
     return [...fallen, { x, y }];
   }
@@ -70,7 +74,7 @@ export function fallenAfter(fallen: Cell[], event: Event): Cell[] {
     return fallen.filter((_, i) => i !== index);
   }
   if (event.kind === "shift") {
-    const bodies = event.lost.filter(u => !shatters(u));
+    const bodies = event.lost.filter(leavesBody);
     return [...fallen, ...bodies].map(({ x, y }) => ({ x: x - event.gain, y }));
   }
   return fallen;
@@ -82,7 +86,9 @@ type Board = { units: readonly Piece[]; pillars: readonly Cell[]; settings: Fiel
 // square with a follower while the king is waiting in reserve.
 export function deploymentSpace({ units, pillars, settings }: Board, side: Side) {
   const onSide = (c: Cell) => inside(c, settings) && friendlyHalf(c, side, settings);
-  const free = settings.width / 2 * settings.height - units.filter(onSide).length - pillars.filter(onSide).length;
+  // A haunted pillar and its occupant use a single square.
+  const emptyPillars = pillars.filter(p => onSide(p) && !at(units, p));
+  const free = settings.width / 2 * settings.height - units.filter(onSide).length - emptyPillars.length;
   return free - (king(units, side) ? 0 : 1);
 }
 
@@ -90,6 +96,7 @@ export function legal({ units, pillars, settings }: Board, side: Side, order: Or
   const k = king(units, side);
   if (!k) return false;
   if (order === "withdraw") return k.x === home(side, settings);
-  return inside(order, settings) && !at(pillars, order) && steps(k, order) <= 1 &&
-    (same(k, order) || at(units, order)?.side !== side);
+  if (!inside(order, settings) || steps(k, order) > 1) return false;
+  const target = at(units, order);
+  return target ? same(k, order) || target.side !== side : !at(pillars, order);
 }

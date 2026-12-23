@@ -32,6 +32,7 @@ const lore: Record<Role | "pillar", string> = {
   wizard: "The old tower has no roof. On stormy nights, the apprentices carry their desks upstairs.",
   fairy: "At dusk, the moths bring her news of every candle still burning in the valley.",
   witch: "The village has two wells. She draws water from one and watches her reflection in the other.",
+  ghost: "At roll call the captain still reads the names of the lost. On foggy mornings, some of them answer.",
   necromancer: "The abbey keeps a book of the departed. A hooded visitor comes each winter to correct the spelling of their names.",
   skeleton: "A ferryman once found a wedding ring on a finger of bare bone. He left it there.",
 };
@@ -191,7 +192,7 @@ board.onpointermove = board.onpointerdown = event => {
 board.onpointerleave = () => placementCursor.remove();
 
 function choose(cell: Cell) {
-  if (!view || (busy && deadline === null) || playing || view.battle.result || at(pillars, cell)) return;
+  if (!view || (busy && deadline === null) || playing || view.battle.result) return;
   if (view.deploying) {
     const command = placementAt(view.battle, cell, selection.id);
     if (command) return void send(command);
@@ -266,11 +267,12 @@ function drawBoard() {
     const choice = !playing && !deploying && !battle.result && legal(view.battle, "gold", cell);
     button.className = ["cell", (cell.x + cell.y) % 2 ? "dark" : "",
       deploying && cell.x >= width / 2 ? "enemyHalf" : "",
-      pillar ? "blocked" : placement?.to ? "available" : placement ? "returnable" : "",
+      pillar && !u ? "blocked" : placement?.to ? "available" : placement ? "returnable" : "",
       active ? "selected" : choice ? u ? "attack" : "choice" : "",
       !playing && queued && queued !== "withdraw" && same(queued, cell) ? "queued" : ""].join(" ");
-    const info = pillar ? " · Pillar" : u ? " · " + u.side + " " + u.role + (deploying ? " · " + u.source : "") : "";
-    const label = location + info + (u?.asleep ? " · Asleep" : "") + (count ? " · " + count + " fallen" : "") +
+    const info = (pillar ? " · Pillar" : "") + (u ? " · " + u.side + " " + u.role + (deploying ? " · " + u.source : "") : "");
+    const label = location + info + (u?.asleep ? " · Asleep" : "") + (u?.possessed ? " · Possessed" : "") +
+      (count ? " · " + count + " fallen" : "") +
       (placement?.to === null ? " · Return to reserve" : "") +
       (choice ? active ? " · Hold" : u ? " · Strike" : " · Step" : "");
     button.title = placement?.to ? "" : label;
@@ -284,13 +286,15 @@ function drawBoard() {
     const piece = el(id) ?? document.createElement("div");
     piece.id = id;
     // Replacing the external SVG on every step can leave blank tokens mid-turn.
-    if (!piece.classList.contains(u.role)) {
+    if (!piece.classList.contains(u.role) || !piece.firstElementChild?.classList.contains(u.side)) {
       piece.className = "piece " + u.role;
       piece.innerHTML = '<div class="token ' + u.side + '">' + icon(u.role) + "</div>";
+      if (u.possessed) piece.insertAdjacentHTML("beforeend", '<i class="spirit">' + icon("ghost") + "</i>");
     }
     piece.style.left = u.x * 100 / width + "%";
     piece.style.top = u.y * 100 / height + "%";
     piece.classList.toggle("asleep", !!u.asleep);
+    piece.classList.toggle("in-pillar", !!at(pillars, u));
     const openingKing = battle.round === 1 && u.role === "king";
     const badge = u.id === commander?.id ? '<span class="hold">Hold</span>'
       : deploying && !openingKing && u.source !== "recruit"
@@ -374,7 +378,7 @@ document.addEventListener("keydown", event => {
 });
 
 function deployment() {
-  el("phase").textContent = "Deploy in secret";
+  el("phase").textContent = "Deploy your pieces";
   const { coins, reserve } = view.battle;
   const ready = reserve.find(u => u.id === selection.id);
   el("purse").innerHTML = icon("coin") + coins.gold + (coins.gold === 1 ? " coin" : " coins");

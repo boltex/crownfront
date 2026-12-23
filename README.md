@@ -22,7 +22,7 @@ Change the field to preview its size, starting pillars and distance between the 
 | Setting | Default | Choices |
 |---|---|---|
 | Field size | 10 × 7 | Even widths from 6 to 24, heights from 5 to 16 |
-| Coast distance per side | 16 | 0–64 columns. At zero, the first royal withdrawal ends the war. |
+| Coast distance per side | 8 | 0–64 columns. At zero, the first royal withdrawal ends the war. |
 | Obstacles | 2 | 0–20 pillars. Pairs mirror each other, with an odd extra pillar on Gold's side. |
 | Starting coins | 10 each | 0–100 per side |
 | Coins per battle | 0 each | 0–10 added before each deployment after the first |
@@ -35,7 +35,7 @@ Both coin settings start linked. Click a chain to change Gold and Red independen
 ## Play your first battle with the defaults
 
 1. **Recruit.** You lead Gold on the left. Your army starts in reserve. Two neutral pillars stand on the field. Your king is free and waits in the reserve below the board. Spend up to **10 coins for the whole war**. Each purchase costs one coin. **Wolf ×2** gives you two wolves to place independently. You can buy any mix, including several of the same kind. Red pays from its own purse.
-2. **Deploy.** You have **30 seconds** before each battle. Choose a reserve icon or buy a follower, then click a free square in A–E to place the highlighted piece. Its icon follows your pointer over valid squares. Buying a pair selects the rightmost wolf first. After each placement, selection moves one icon left, wrapping to the right end of the reserve. You can choose another icon at any time. Click a piece you just placed to pick it up again for free. Survivors (◆) stay fixed. Pillars block placement and movement.
+2. **Deploy.** You have **30 seconds** before each battle. Choose a reserve icon or buy a follower, then click a free square in A–E to place the highlighted piece. Its icon follows your pointer over valid squares. Buying a pair selects the rightmost wolf first. After each placement, selection moves one icon left, wrapping to the right end of the reserve. You can choose another icon at any time. Click a piece you just placed to pick it up again for free. Survivors (◆) stay fixed. Pillars block placement and ordinary movement.
 3. **Begin battle** ends private deployment early. Both sides see each other’s new placements only when battle begins, whether you press the button or time runs out. Fixed survivors stay visible throughout. Any missing king takes the nearest open rear square, starting the search at A4 for Gold. Unplaced followers stay in reserve.
 4. **Command.** Tap a marked square to step or an adjacent enemy to strike. Tap anywhere on your king’s square to **Hold**. On small boards a pause symbol marks that square. Arrow keys command the king directly.
 5. **Watch and listen.** Both kings commit their orders together. Each visible action takes 0.4 seconds and has a short sound cue. Use the speaker below the board to mute or restore effects. Gold opens the first turn. The lead alternates. The turn report shows what just happened. Discover the pieces through play. The **Field guide** contains stories from the kingdom.
@@ -60,9 +60,9 @@ The death of a king ends the war immediately. A king left alone can still fight.
 
 The victor gains ground based on its furthest surviving piece, with a minimum of one square. Watch the field slide. Pieces cut off beyond the edge go to the winner’s reserve or die if they belong to the defeated side. Survivors marked **◆** keep their ground and their wounds. Returning reserves marked **R** recover and can be placed again for free. Unspent coins carry over. If a shift fills the winning half and sends its king to reserve, a rear follower joins the reserve to leave room for the king.
 
-Faded crossbones mark a square with a body on it. Destroyed skeletons shatter without leaving a body. A number counts multiple bodies on the same square. You can walk across or deploy onto that square. The bones stay on the ground beneath passing pieces and move with the land as the front shifts.
+Faded crossbones mark a square with a body on it. Skeletons and Ghosts leave no body when destroyed. A number counts multiple bodies on the same square. You can walk across or deploy onto that square. The bones stay on the ground beneath passing pieces and move with the land as the front shifts.
 
-By default the coast is 16 squares from the original front in either direction. You can still fight back when you reach it. The withdrawal arrow turns red at the coast. Retreating into the sea loses the war.
+By default the coast is 8 squares from the original front in either direction. You can still fight back when you reach it. The withdrawal arrow turns red at the coast. Retreating into the sea loses the war.
 
 **A quick first experiment** — Buy two knights. Place one on D4 and leave the other in reserve. Begin battle with your king still in reserve to have it appear at A4. Withdraw immediately, then choose **Deploy next battle**. Check where the first knight ended up. You should still have eight coins and the second knight to place.
 
