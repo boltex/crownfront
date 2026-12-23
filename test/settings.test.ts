@@ -112,7 +112,7 @@ test("AI movement and an advance across a wide field use the selected boundaries
   assert.ok(b.units.filter(u => u.side === "red").every(u => friendlyHalf(u, "red", custom)));
   const red = king(b.units, "red")!;
   red.x = 11;
-  red.hitsTaken = 2;
+  red.hp[0] = 20;
   assert.deepEqual(aiOrder(b, "red"), { x: 12, y: 4 });
   const scout = b.units.find(u => u.role !== "king")!;
   scout.x = 2;

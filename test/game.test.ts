@@ -15,7 +15,7 @@ const { width: WIDTH, coast: COAST } = DEFAULT_SETTINGS;
 
 function unit(side: Side, role: Role, x: number, y: number, slot = role === "king" ? 0 : 1): Unit {
   const u: Unit = { side, role, slot, x, y, id: side + slot, source: "recruit",
-    hitsTaken: 0, hp: [0,0,0,0], max: [0,0,0,0] };
+    hp: [0,0,0,0], max: [0,0,0,0] };
   restore(u);
   return u;
 }
@@ -296,7 +296,7 @@ test("reaching either coast allows a last stand. The next retreat into the sea l
 test("the practice king can choose a fatal retreat, but a human in the same position can hold", () => {
   const b = flank(unit("gold", "knight", 5, 6));
   b.front = COAST;
-  king(b.units, "red")!.hitsTaken = 2;
+  king(b.units, "red")!.hp[0] = 20;
   assert.equal(aiOrder(b, "red"), "withdraw");
   assert.equal(resolve(b, hold(b)).result, undefined);
   assert.deepEqual(resolve(b, { ...hold(b), red: aiOrder(b, "red") }).result,

@@ -231,12 +231,14 @@ const lowHealth = (actor: Actor) => actor.hp.some((hp, i) => hp < courage[i]!);
 const fighters = new Set<Role>(["knight", "mercenary", "archer", "elf", "wolf", "samurai",
   "zombie", "skeleton", "ghoul", "guard", "pikemen"]);
 
+export const canFight = (unit: Piece) => unit.role === "king" || fighters.has(unit.role);
+
 /**
  * Give an idle Healer, Shaman or Necromancer a friendly fighter or king to
  * follow. If no one remains to escort, the caller heads home.
  */
 function nearestEscort(actor: Actor, units: readonly Actor[]) {
-  return nearest(actor, units.filter(u => u.side === actor.side && (fighters.has(u.role) || u.role === "king")));
+  return nearest(actor, units.filter(u => u.side === actor.side && canFight(u)));
 }
 
 /**

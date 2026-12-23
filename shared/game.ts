@@ -12,7 +12,6 @@ export { wounded } from "./rules.js";
 export type Unit = Piece & {
   slot: number;
   source: Deployment;
-  hitsTaken: number;
   roleState?: RoleState;
   armour?: [number, number];
   hp: Pools;
@@ -73,7 +72,6 @@ const healing: Pools = [16, 15, 10, 5];
 const channels = [0, 1, 2, 3] as const;
 
 export function restore(u: Unit) {
-  u.hitsTaken = 0;
   delete u.roleState;
   delete u.armour;
   u.hp = [...base[u.role]];
@@ -91,7 +89,7 @@ function heal(u: Unit, amount: (channel: typeof channels[number]) => number) {
 function createUnit(side: Side, role: Role, slot: number, round: number): Unit {
   const source = role === "king" ? "reserve" : role === "skeleton" ? "raised" : "recruit";
   return { id: side + "-" + slot + "-" + round, side, role, slot, source, x: -1, y: -1,
-    hitsTaken: 0, hp: [...base[role]], max: [...base[role]] };
+    hp: [...base[role]], max: [...base[role]] };
 }
 
 export function opening(settings: WarSettings = DEFAULT_SETTINGS): Battle {
@@ -300,7 +298,6 @@ function strike(battle: Battle, actor: Unit, victim: Piece) {
   const target = battle.units.find(u => u.id === victim.id)!;
   const power = damage[actor.role];
   if (!power) throw new Error(`Missing damage values for ${actor.role}`);
-  target.hitsTaken++;
   for (const i of channels) {
     let damageTaken = power[i];
     if (target.armour && (i === 0 || i === 1)) {

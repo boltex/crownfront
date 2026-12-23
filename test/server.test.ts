@@ -334,6 +334,27 @@ test("survivors stay fixed. Unspent money and unused reserves carry to the next 
   assert.equal(act(g, { type: "buy", role: "healer" }, 303).battle.coins.gold, 7);
 });
 
+test("an outnumbered practice king yields ground under pressure, then runs out of coast", () => {
+  const g = new Practice(false, 0, () => 0, {
+    ...DEFAULT_SETTINGS, coast: 3, obstacles: 0, startingCoins: { gold: 2, red: 0 },
+  });
+  for (const y of [3, 4]) {
+    const id = act(g, { type: "buy", role: "knight" }).battle.reserve.at(-1)!.id;
+    act(g, { type: "place", id, to: { x: 4, y } });
+  }
+  // The knights march to G. The second advance is clamped to one column.
+  for (const [front, reason] of [[2, "withdrawal"], [3, "withdrawal"], [3, "sea"]] as const) {
+    let { battle } = act(g, { type: "deploy" });
+    const hold = { type: "order", order: king(battle.units, "gold")! };
+    battle = act(g, hold).battle;
+    assert.equal(battle.result, undefined);
+    while (!battle.result && battle.turn <= 3) battle = act(g, hold).battle;
+    assert.equal(battle.front, front);
+    assert.deepEqual(battle.result, { winner: "gold", reason, final: reason === "sea" });
+    if (reason === "withdrawal") act(g, { type: "next" });
+  }
+});
+
 test("repeated retreats reach the coast, then lose at sea, without a deployment dead end", () => {
   const g = new Practice();
   for (let i = 0; i <= COAST; i++) {
