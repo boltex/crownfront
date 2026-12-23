@@ -111,6 +111,13 @@
     <path fill="currentColor" d="M32 5C12 2 2 19 8 32c7 14 27 15 35-3C24 42 10 15 32 5Z"/>
     <path fill="currentColor" d="M33 6l3 9 9 3-9 3-3 9-3-9-9-3 9-3z"/>
   </symbol>
+  <symbol id="wizard" viewBox="0 0 48 48">
+    <g fill="currentColor">
+      <path fill-rule="evenodd" d="M9 32Q15 20 18 9L34 2 28 11Q31 21 39 32Q24 27 9 32ZM24 12 17 23H22L21 29 30 18H24Z"/>
+      <path d="M1 39Q6 32 24 32T47 39Q42 45 24 45T1 39Z"/>
+      <path d="M8 9 10 14 15 16 10 18 8 23 6 18 1 16 6 14ZM39 12 41 17 46 19 41 21 39 26 37 21 32 19 37 17Z"/>
+    </g>
+  </symbol>
   <symbol id="necromancer" viewBox="0 0 48 48">
     <g fill="currentColor" transform="translate(7 1)">
       <path fill-rule="evenodd" d="M18 3Q6 9 5 28l5 4-8 6v5h30v-5l-7-6 5-4Q29 10 18 3Zm0 10Q10 18 10 26l8 11 7-11q0-8-7-13Z"/>

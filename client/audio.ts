@@ -90,6 +90,14 @@ export function synthesize(cue: Cue, durationMs: number) {
       tap(impact, 220, .26);
       layer(impact, .15, .1, 880, 872);
       break;
+    case "lightning":
+      layer(0, impact, .085, 480, 2100);
+      layer(impact * .55, .085, .24, 0);
+      layer(impact, .14, .5, 0);
+      layer(impact, .12, .16, 185, 48);
+      layer(impact + .03, .065, .095, 2100, 250);
+      layer(impact + .07, .075, .21, 0);
+      break;
     case "sweep":
       layer(0, impact, .29, 0);
       layer(.03, .18, .08, 900, 180);

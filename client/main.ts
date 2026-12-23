@@ -29,6 +29,7 @@ const lore: Record<Role | "pillar", string> = {
   squire: "Every page in the royal armoury knows the tale of the little brass buckle that saved the crown.",
   flagbearer: "A strip of cloth from every village in the realm is sewn into the hem of the royal standard.",
   sorcerer: "At the college on the headland, the bells sometimes ring thirteen times at noon. Nobody agrees on which bell rang twice.",
+  wizard: "The old tower has no roof. On stormy nights, the apprentices carry their desks upstairs.",
   necromancer: "The abbey keeps a book of the departed. A hooded visitor comes each winter to correct the spelling of their names.",
   skeleton: "A ferryman once found a wedding ring on a finger of bare bone. He left it there.",
 };

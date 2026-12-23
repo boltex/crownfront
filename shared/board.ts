@@ -4,7 +4,7 @@ import type { FieldSize, WarSettings } from "./settings.js";
 export const FOLLOWER_COST = 1;
 export const RECRUITS = ["knight", "mercenary", "archer", "elf", "wolf", "samurai",
   "healer", "sorcerer", "zombie", "necromancer", "guard", "pikemen", "ghoul",
-  "shaman", "squire", "flagbearer", "barbarian"] as const;
+  "shaman", "squire", "flagbearer", "barbarian", "wizard"] as const;
 export const ROLES = ["king", ...RECRUITS, "skeleton", "berserker"] as const;
 export type Role = typeof ROLES[number];
 export type Follower = typeof RECRUITS[number];
@@ -13,6 +13,7 @@ export type Side = "gold" | "red";
 export type Cell = { x: number; y: number };
 export type Order = Cell | "withdraw";
 export type Piece = Cell & { id: string; side: Side; role: Role };
+export type LightningArc = { from: Cell; target: Piece };
 export type Deployment = "survivor" | "reserve" | "recruit" | "raised" | "converted";
 export type Result = { winner: Side; reason: "regicide" | "withdrawal" | "sea"; final: boolean };
 export type Action =
@@ -25,6 +26,7 @@ export type Event = Action
   | { kind: "convert"; actor: Piece; target: Piece; zombie: Piece }
   | { kind: "transform"; actor: Piece; role: "berserker" }
   | { kind: "sweep"; actor: Piece; hits: { target: Piece; lethal: boolean }[] }
+  | { kind: "lightning"; actor: Piece; hits: (LightningArc & { lethal: boolean })[] }
   | { kind: "shift"; gain: number; banked: Piece[]; lost: Piece[] };
 
 export const other = (side: Side) => side === "gold" ? "red" : "gold";
@@ -52,7 +54,7 @@ export function pillarsAfter(pillars: Cell[], event: Event): Cell[] {
 // Each entry is one body, even off screen. A shattered skeleton leaves any
 // bodies that were already underneath it untouched.
 export function fallenAfter(fallen: Cell[], event: Event): Cell[] {
-  if (event.kind === "sweep") {
+  if (event.kind === "sweep" || event.kind === "lightning") {
     const bodies = event.hits.filter(h => h.lethal && !shatters(h.target));
     return [...fallen, ...bodies.map(({ target }) => ({ x: target.x, y: target.y }))];
   }

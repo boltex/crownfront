@@ -1,5 +1,5 @@
 import { at, home, inside, other, steps } from "./board.js";
-import type { Cell, Order, Piece, Role } from "./board.js";
+import type { Cell, LightningArc, Order, Piece, Role } from "./board.js";
 import type { FieldSize } from "./settings.js";
 import type { Pools } from "./protocol.js";
 import { distanceSquared, nearest, retreat, walk, walkToEdge } from "./tactics.js";
@@ -29,6 +29,7 @@ export type Decision = (Movement
   | { kind: "cast"; target: Piece }
   | { kind: "raise" | "devour"; body: Cell }
   | { kind: "sweep"; targets: Piece[] }
+  | { kind: "lightning"; arcs: LightningArc[] }
 ) & {
   // Replace the actor's private state for its next activation, even within this turn.
   nextState?: RoleState;
@@ -45,6 +46,9 @@ export function followOrder(actor: Piece, order: Order, units: readonly Piece[])
   if (target.side === actor.side) return { kind: "hold" };
   return { kind: "hit", target };
 }
+
+const WIZARD_RANGE = 2; // Only the opening bolt checks range.
+const conductiveRoles: readonly Role[] = ["knight", "mercenary", "guard", "samurai", "pikemen"];
 
 // Every autonomous role needs an explicit rule, including summons that cannot be bought.
 type Rule = (actor: Actor, field: Field) => Decision;
@@ -172,6 +176,13 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
     return walk(actor, target, field);
   },
 
+  wizard(actor, field) {
+    const enemy = nearestEnemy(actor, field.units, WIZARD_RANGE);
+    if (!enemy) return { kind: "hold" };
+    if (steps(actor, enemy) > WIZARD_RANGE) return walk(actor, enemy, field);
+    return { kind: "lightning", arcs: lightningArcs(actor, enemy, field.units) };
+  },
+
   zombie(actor, field) {
     return melee(actor, field);
   },
@@ -207,6 +218,28 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
 
 export const FED_GHOUL_HP = 108; // 120% of the starting 90 in each channel.
 const immuneToConversion = new Set<Role>(["king", "skeleton", "zombie", "ghoul"]);
+
+/**
+ * The first bolt always lands. From a conductor, flood all eight neighbours
+ * regardless of side. Each arc also queues its target for the next wave.
+ * Remove it on discovery so forks can meet without striking anyone twice.
+ */
+function lightningArcs(wizard: Piece, enemy: Piece, units: readonly Piece[]): LightningArc[] {
+  const arcs = [{ from: wizard, target: enemy }];
+  if (!conductiveRoles.includes(enemy.role)) return arcs;
+
+  // Read in board order so the same formation always draws the same branches.
+  const remaining = new Set(units.filter(u => u.id !== enemy.id && conductiveRoles.includes(u.role))
+    .sort((a, b) => a.y - b.y || a.x - b.x));
+  for (const { target: from } of arcs) {
+    for (const target of remaining) {
+      if (steps(from, target) !== 1) continue;
+      remaining.delete(target);
+      arcs.push({ from, target });
+    }
+  }
+  return arcs;
+}
 
 /** A march or a shift of the front can bring a surviving Barbarian to the far edge. */
 export function promotion(actor: Piece, settings: FieldSize) {
@@ -257,14 +290,14 @@ const courage: Pools = [55, 55, 35, 35];
  */
 const lowHealth = (actor: Actor) => actor.hp.some((hp, i) => hp < courage[i]!);
 
-// Squires can arm these roles. Other support pieces can also follow the king.
+// Squires can arm these roles. Other support pieces can also follow the king or a Wizard.
 const fighters = new Set<Role>(["knight", "mercenary", "archer", "elf", "wolf", "samurai",
   "zombie", "skeleton", "ghoul", "guard", "pikemen", "barbarian", "berserker"]);
 
-export const canFight = (unit: Piece) => unit.role === "king" || fighters.has(unit.role);
+export const canFight = (unit: Piece) => unit.role === "king" || unit.role === "wizard" || fighters.has(unit.role);
 
 /**
- * Give an idle Healer, Shaman or Necromancer a friendly fighter or king to
+ * Give an idle Healer, Shaman or Necromancer a friendly combatant to
  * follow. If no one remains to escort, the caller heads home.
  */
 function nearestEscort(actor: Actor, units: readonly Actor[]) {

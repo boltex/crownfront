@@ -47,6 +47,7 @@ const base: Record<Role, Pools> = {
   zombie: [100, 100, 100, 100],
   healer: [80, 50, 90, 100],
   sorcerer: [50, 70, 130, 130],
+  wizard: [60, 90, 170, 170],
   necromancer: [50, 50, 90, 90],
   skeleton: [60, 30, 60, 20],
   ghoul: [90, 90, 90, 90],
@@ -71,6 +72,7 @@ const damage: Partial<Record<Role, Pools>> = {
   ghoul: [16, 8, 1, 1],
   guard: [20, 15, 1, 1],
   pikemen: [18, 4, 1, 1],
+  wizard: [0, 0, 0, 20],
 };
 const healing: Pools = [16, 15, 10, 5];
 const channels = [0, 1, 2, 3] as const;
@@ -374,6 +376,14 @@ function applyDecision(battle: Battle, unit: Unit, decision: Decision, queue: Un
     case "sweep": {
       // Resolve every target, even if one is a king, as a single atomic strike.
       const hits = decision.targets.map(target => strike(battle, unit, target));
+      record(battle, { kind, actor, hits });
+      return;
+    }
+
+    case "lightning": {
+      // The entire chain was chosen before damage. A fallen link still conducts.
+      const hits = decision.arcs.map(({ from: { x, y }, target }) =>
+        ({ from: { x, y }, ...strike(battle, unit, target) }));
       record(battle, { kind, actor, hits });
       return;
     }

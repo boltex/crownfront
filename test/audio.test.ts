@@ -18,6 +18,7 @@ const events: Event[] = [
   { kind: "devour", actor: { ...actor, role: "ghoul" }, target: to },
   { kind: "convert", actor: { ...actor, role: "zombie" }, target, zombie: { ...target, side: "gold", role: "zombie" } },
   { kind: "sweep", actor: { ...actor, role: "samurai" }, hits: [{ target, lethal: false }] },
+  { kind: "lightning", actor: { ...actor, role: "wizard" }, hits: [{ from: { x: 0, y: 3 }, target, lethal: false }] },
   { kind: "transform", actor: { ...actor, role: "barbarian" }, role: "berserker" },
   { kind: "hit", actor: { ...actor, role: "archer" }, target },
   { kind: "hit", actor, target: { ...target, role: "skeleton" }, lethal: true },

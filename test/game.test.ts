@@ -828,6 +828,99 @@ test("a Berserker walks into reach without hitting and stops on either lethal bl
   }
 });
 
+test("a Wizard closes to two squares and a banner in reach can draw the whole spell", () => {
+  const wizard = unit("gold", "wizard", 1, 3);
+  const knight = unit("red", "knight", 4, 3);
+  const flag = unit("red", "flagbearer", 4, 4, 2);
+  const b = flank(wizard, knight);
+  assert.deepEqual(rules.wizard(wizard, b), { kind: "move", to: { x: 2, y: 3 } });
+  wizard.x = 2;
+  knight.x = 3;
+  b.units.push(flag);
+  const distracted = rules.wizard(wizard, b);
+  assert.ok(distracted.kind === "lightning");
+  assert.deepEqual(distracted.arcs.map(a => a.target.id), [flag.id]);
+  flag.x = 5;
+  const contact = rules.wizard(wizard, b);
+  assert.ok(contact.kind === "lightning" && contact.arcs[0]?.target === knight);
+});
+
+test("a nonconductive Archer takes the full bolt without passing it to touching conductors", () => {
+  const wizard = unit("gold", "wizard", 1, 3);
+  const archer = unit("red", "archer", 3, 3);
+  const knight = unit("red", "knight", 3, 2, 2);
+  const guard = unit("red", "guard", 4, 4, 3);
+  const b = flank(wizard, archer, knight, guard);
+  const n = resolve(b, hold(b));
+  const bolt = n.events[2];
+  assert.ok(bolt?.kind === "lightning");
+  assert.deepEqual(bolt.hits.map(h => h.target.id), [archer.id]);
+  const hpAfter = (piece: Unit) => n.units.find(u => u.id === piece.id)!.hp;
+  assert.deepEqual(hpAfter(archer), [...archer.hp.slice(0, 3), archer.hp[3] - 20]);
+  assert.deepEqual(hpAfter(knight), knight.hp);
+  assert.deepEqual(hpAfter(guard), guard.hp);
+});
+
+test("lightning floods a diamond once, crosses a dying ally and stops at an armoured Archer", () => {
+  // D4 forks to E3 and E5. Both touch F4, the only link to G4.
+  const wizard = unit("gold", "wizard", 1, 3);
+  const knight = unit("red", "knight", 3, 3);
+  const guard = unit("red", "guard", 4, 2, 2);
+  const mercenary = unit("red", "mercenary", 4, 4, 3);
+  const ally = unit("gold", "samurai", 5, 3, 2);
+  const pikes = unit("red", "pikemen", 6, 3, 4);
+  const archer = unit("red", "archer", 7, 3, 5);
+  const isolated = unit("red", "knight", 8, 3, 6);
+  knight.hp[3] = ally.hp[3] = 20;
+  guard.armour = [20, 20];
+  archer.armour = [20, 20];
+  const b = flank(wizard, knight, guard, mercenary, ally, pikes, archer, isolated);
+  const n = resolve(b, hold(b));
+  const bolt = n.events[2];
+  assert.ok(bolt?.kind === "lightning");
+  assert.deepEqual(bolt.hits.map(h => [square(h.from), square(h.target), h.lethal]), [
+    ["B4", "D4", true], ["D4", "E3", false], ["D4", "E5", false],
+    ["E3", "F4", true], ["F4", "G4", false],
+  ]);
+  assert.match(describe(bolt), /ally F4 \(slain\)/);
+  const survivor = (piece: Unit) => n.units.find(u => u.id === piece.id)!;
+  for (const u of [guard, mercenary, pikes]) {
+    assert.deepEqual(survivor(u).hp, [...u.hp.slice(0, 3), u.hp[3] - 20]);
+  }
+  assert.deepEqual(survivor(guard).armour, [20, 20]);
+  assert.deepEqual(survivor(archer).hp, archer.hp);
+  assert.deepEqual(survivor(isolated).hp, isolated.hp);
+  assert.deepEqual(n.fallen.map(square), ["D4", "F4"]);
+  assert.ok(!actorIds(n).includes(ally.id) && !actorIds(n).includes(knight.id));
+  assert.deepEqual(n.events.reduce(fallenAfter, b.fallen), n.fallen);
+  assert.deepEqual(n.events.reduce(afterEvent, b.units).map(square), n.units.map(square));
+  assert.deepEqual(resolve({ ...b, units: b.units.toReversed() }, hold(b)).events[2], bolt);
+});
+
+test("a Sorcerer's bonus bolt shatters a Skeleton and the next cast finds a new target", () => {
+  const wizard = unit("gold", "wizard", 2, 3, 2);
+  const skeleton = unit("red", "skeleton", 3, 3);
+  const guard = unit("red", "guard", 4, 3, 2);
+  const b = flank(unit("gold", "sorcerer", 1, 3), wizard, skeleton, guard);
+  const n = resolve(b, hold(b));
+  const bolts = n.events.filter(e => e.kind === "lightning");
+  assert.deepEqual(bolts.map(e => e.hits.map(h => h.target.role)), [["skeleton"], ["guard"]]);
+  assert.match(describe(bolts[0]!), /shattered/);
+  assert.deepEqual(n.fallen, []);
+  assert.equal(n.units.find(u => u.id === guard.id)!.hp[3], 40);
+});
+
+test("a direct lightning strike can end the war without jumping from a king", () => {
+  const b = flank(unit("red", "wizard", 2, 0), unit("gold", "guard", 0, 1));
+  b.first = "red";
+  king(b.units, "gold")!.hp[3] = 20;
+  const n = resolve(b, hold(b));
+  assert.deepEqual(n.events.map(e => e.kind), ["hold", "hold", "lightning"]);
+  assert.deepEqual(n.result, { winner: "red", reason: "regicide", final: true });
+  assert.deepEqual(n.fallen.map(square), ["A1"]);
+  assert.equal(n.units.find(u => u.role === "guard")!.hp[3], 60);
+});
+
 test("a samurai sweeps all adjacent enemies in one event, then advances on the cleared square", () => {
   const samurai = unit("gold", "samurai", 3, 3);
   const bone = unit("red", "skeleton", 3, 4, 2);
@@ -929,7 +1022,7 @@ test("a squire grants a single contact strike without spending the guard's norma
 
 test("squires follow fighters, respect contact range and never order a king or a caster", () => {
   const squire = unit("gold", "squire", 1, 1);
-  const b = flank(squire, unit("gold", "sorcerer", 1, 2, 2));
+  const b = flank(squire, unit("gold", "sorcerer", 1, 2, 2), unit("gold", "wizard", 2, 2, 4));
   const home = rules.squire(squire, b);
   assert.ok(home.kind === "move" && home.to.x === 0);
   const pikes = unit("gold", "pikemen", 4, 1, 3);

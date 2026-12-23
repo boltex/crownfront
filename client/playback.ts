@@ -1,5 +1,5 @@
 import { shatters, square } from "../shared/board.js";
-import type { Event, Piece } from "../shared/board.js";
+import type { Event, LightningArc, Piece } from "../shared/board.js";
 import { DEFAULT_SETTINGS } from "../shared/settings.js";
 import { SHIFT_MS } from "../shared/protocol.js";
 import type { VisibleUnit } from "../shared/protocol.js";
@@ -24,8 +24,13 @@ export function describe(event: Event) {
     case "devour": return name + " devoured a body at " + square(event.target) + ".";
     case "convert": return name + " turned the " + event.target.role + " at " + square(event.target) + " into a zombie.";
     case "transform": return name + " became a " + title(event.role) + ".";
-    case "sweep": return name + " swept " + event.hits.map(({ target, lethal }) =>
-      square(target) + (!lethal ? "" : shatters(target) ? " (shattered)" : " (slain)")).join(", ") + ".";
+    case "sweep":
+    case "lightning": {
+      const targets = event.hits.map(({ target, lethal }) =>
+        (target.side === event.actor.side ? "ally " : "") + square(target) +
+        (!lethal ? "" : shatters(target) ? " (shattered)" : " (slain)")).join(", ");
+      return event.kind === "sweep" ? name + " swept " + targets + "." : name + " struck " + targets + " with lightning.";
+    }
     case "heal": return name + (event.actor.role === "shaman" ? " shared life with " : " healed ") + square(event.target) + ".";
     case "equip": return name + " armed the " + event.target.role + " at " + square(event.target) + ".";
     case "hit": {
@@ -48,7 +53,7 @@ export function afterEvent(units: VisibleUnit[], event: Event): VisibleUnit[] {
   if (event.kind === "convert") {
     return [...units.filter(u => u.id !== event.target.id), { ...event.zombie, source: "converted" }];
   }
-  if (event.kind === "sweep") {
+  if (event.kind === "sweep" || event.kind === "lightning") {
     const killed = new Set(event.hits.filter(h => h.lethal).map(h => h.target.id));
     return units.filter(u => !killed.has(u.id));
   }
@@ -58,6 +63,22 @@ export function afterEvent(units: VisibleUnit[], event: Event): VisibleUnit[] {
 
 const token = (piece: Piece) => document.getElementById("piece-" + piece.id)!;
 const translate = (x: number, y: number) => "translate(" + x * 100 + "%," + y * 100 + "%)";
+
+// Replay the actual forks recorded at impact, including links that died in the cast.
+function bolt({ from, target }: LightningArc, index: number) {
+  const dx = (target.x - from.x) * 100;
+  const dy = (target.y - from.y) * 100;
+  const length = Math.hypot(dx, dy);
+  const angle = Math.atan2(dy, dx) * 180 / Math.PI;
+  const path = `M${index === 0 ? 24 : 0} 0L${length * .4} -10 ${length * .35} 6 ${length * .68} -7 ${length * .6} 10 ${length} 0`;
+  return `<g transform="translate(${from.x * 100 + 50} ${from.y * 100 + 50}) rotate(${angle})">
+    <path d="${path}" stroke="#253d91" stroke-width="12"/>
+    <path d="${path}" stroke="#7deaff" stroke-width="8"/>
+    <path d="${path}" stroke="white" stroke-width="3"/>
+    <path transform="translate(${length} 0)" fill="white" stroke="#59cfff" stroke-width="3"
+      d="M0 -26L5 -6 21 -12 9 0 20 12 4 6 0 26 -5 6 -21 12 -9 0 -20 -12 -4 -6Z"/>
+  </g>`;
+}
 
 export function eventDuration(event: Event, replay: boolean, actionMs = DEFAULT_SETTINGS.actionMs) {
   return event.kind === "shift" ? SHIFT_MS : actionMs * (replay ? 2 : 1);
@@ -96,7 +117,23 @@ export async function animateEvent(event: Event, signal: AbortSignal, duration: 
         { transform: "rotate(12deg)" }, { transform: "rotate(0)" },
       ]);
     }
-    if (event.kind === "sweep") {
+    if (event.kind === "lightning") {
+      // The opening bolt and its branches share one action, however large the group.
+      paths.innerHTML = `<g fill="none" stroke-linejoin="round">${event.hits.map(bolt).join("")}</g>`;
+      if (!reduced) {
+        for (const [index, branch] of [...paths.firstElementChild!.children].entries()) {
+          animate(branch, [
+            { opacity: 0 }, { opacity: 0, offset: index === 0 ? .1 : .4 },
+            { opacity: 1, offset: index === 0 ? .35 : .6 }, { opacity: 1, offset: .75 }, { opacity: 0 },
+          ]);
+        }
+      }
+      for (const hit of event.hits) {
+        animate(token(hit.target), [{ filter: "brightness(1)" },
+          { filter: "brightness(1.5) drop-shadow(0 0 8px #74ddff)" },
+          { filter: "brightness(1)", opacity: hit.lethal ? 0 : 1 }], duration * .8, duration * .2);
+      }
+    } else if (event.kind === "sweep") {
       const x = event.actor.x * 100 + 50;
       const y = event.actor.y * 100 + 50;
       paths.innerHTML = `<g transform="translate(${x} ${y})">

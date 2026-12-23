@@ -77,7 +77,7 @@ test("the shop spends a single war budget, permits ten healers and never sells k
   assert.equal(initial.battle.coins.gold, 10);
   assert.equal(initial.battle.units.filter(u => u.side === "gold").length, 0);
   assert.deepEqual(initial.battle.reserve.map(u => u.role), ["king"]);
-  for (const role of ["king", "skeleton", "berserker", "pillar", "wizard", "toString", null, 0]) {
+  for (const role of ["king", "skeleton", "berserker", "pillar", "unknown", "toString", null, 0]) {
     assert.equal(g.apply({ type: "buy", role, version: 0 }, 0), 400);
   }
   for (let i = 0; i < 10; i++) {
@@ -92,6 +92,34 @@ test("the shop spends a single war budget, permits ten healers and never sells k
   assert.equal(v.battle.coins.gold, 0);
   assert.equal(square(king(v.battle.units, "gold")!), "A4");
   assert.equal(g.apply({ type: "buy", role: "knight", version: v.version }, 0), 400);
+});
+
+test("a purchased Wizard can hit both armies in one replayable cast without revealing health", () => {
+  for (const debug of [false, true]) {
+    const g = new Practice(debug, 0, () => 0); // Red Knight on F1.
+    const bought = act(g, { type: "buy", role: "wizard" }).battle;
+    const wizard = bought.reserve.at(-1)!;
+    assert.equal(bought.coins.gold, 9);
+    assert.deepEqual(wizard.debug?.hp, debug ? [60, 90, 170, 170] : undefined);
+    act(g, { type: "place", id: wizard.id, to: { x: 3, y: 0 } });
+    const guard = act(g, { type: "buy", role: "guard" }).battle.reserve.at(-1)!;
+    act(g, { type: "place", id: guard.id, to: { x: 4, y: 1 } });
+    const before = act(g, { type: "deploy" }).battle;
+    const order = { type: "order", order: { x: 0, y: 3 } };
+    const after = act(g, order).battle;
+    const bolt = after.events[2];
+    assert.ok(bolt?.kind === "lightning");
+    assert.deepEqual(bolt.hits.map(h => square(h.target)), ["F1", "E2"]);
+    assert.doesNotMatch(JSON.stringify(bolt), /"(hp|max|slot|armour|debug|roleState)":/);
+    if (debug) {
+      // Each also takes one electrical point from the other's contact strike.
+      assert.equal(after.units.find(u => u.id === guard.id)!.debug!.hp[3], 39);
+    } else {
+      assert.deepEqual(after.events.reduce(afterEvent, before.units), after.units);
+    }
+    assert.deepEqual(act(g, { type: "rewind" }).battle, before);
+    assert.deepEqual(act(g, order).battle, after);
+  }
 });
 
 test("a purchased Barbarian changes icon on arrival, rewinds and replays without revealing health", () => {
