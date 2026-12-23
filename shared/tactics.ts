@@ -1,5 +1,5 @@
 import { at, home, inside } from "./board.js";
-import type { Cell, Piece } from "./board.js";
+import type { Cell, Piece, Side } from "./board.js";
 
 import type { FieldSize } from "./settings.js";
 
@@ -37,8 +37,12 @@ export function walk(actor: Cell, target: Cell, field: Terrain, direction: "towa
   return { kind: "hold" };
 }
 
+// Both a retreat and a Barbarian's march allow the same sideways detours.
+export function walkToEdge(actor: Cell, side: Side, field: Terrain): Movement {
+  return walk(actor, { x: home(side, field.settings), y: actor.y }, field);
+}
+
 export function retreat(actor: Piece, field: Terrain): Movement {
-  const x = home(actor.side, field.settings);
-  if (actor.x === x) return { kind: "withdraw" };
-  return walk(actor, { x, y: actor.y }, field);
+  if (actor.x === home(actor.side, field.settings)) return { kind: "withdraw" };
+  return walkToEdge(actor, actor.side, field);
 }

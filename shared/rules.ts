@@ -1,8 +1,8 @@
-import { at, inside, steps } from "./board.js";
+import { at, home, inside, other, steps } from "./board.js";
 import type { Cell, Order, Piece, Role } from "./board.js";
 import type { FieldSize } from "./settings.js";
 import type { Pools } from "./protocol.js";
-import { distanceSquared, nearest, retreat, walk } from "./tactics.js";
+import { distanceSquared, nearest, retreat, walk, walkToEdge } from "./tactics.js";
 import type { Movement } from "./tactics.js";
 
 // A rule reads the live field and returns its action and any change to its
@@ -33,8 +33,8 @@ export type Decision = (Movement
   // Replace the actor's private state for its next activation, even within this turn.
   nextState?: RoleState;
   regenerate?: number;
-  // A second step sees the result of the first action, before the next piece acts.
-  nextStep?: (actor: Actor, field: Field) => Movement;
+  // Follow-ups read the updated field before the next piece acts.
+  nextStep?: (actor: Actor, field: Field) => Decision;
 };
 
 // Kings have already committed to a square. Its occupant may have changed.
@@ -103,6 +103,31 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
       kind: "sweep", targets,
       nextStep: (samurai, current) => walk(samurai, enemy, current),
     };
+  },
+
+  barbarian(actor, field) {
+    // March like a retreating unit towards the other side. Even a sidestep beats a fight.
+    const step = walkToEdge(actor, other(actor.side), field);
+    if (step.kind === "move") return step;
+
+    const enemy = nearest(actor, field.units.filter(u => u.side !== actor.side && steps(actor, u) === 1));
+    return enemy ? contactStrike(actor, enemy) : { kind: "hold" };
+  },
+
+  berserker(actor, field) {
+    const enemy = nearestEnemy(actor, field.units);
+    if (!enemy) return { kind: "hold" };
+    if (steps(actor, enemy) > 1) return walk(actor, enemy, field);
+
+    // A kill can expose a second target. Step towards the last foe struck.
+    return { ...contactStrike(actor, enemy), nextStep(fighter, current) {
+      const second = nearestEnemy(fighter, current.units);
+      if (!second || steps(fighter, second) > 1) return walk(fighter, enemy, current);
+      return {
+        ...contactStrike(fighter, second),
+        nextStep: (unit, updated) => walk(unit, second, updated),
+      };
+    } };
   },
 
   healer(actor, field) {
@@ -183,6 +208,11 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
 export const FED_GHOUL_HP = 108; // 120% of the starting 90 in each channel.
 const immuneToConversion = new Set<Role>(["king", "skeleton", "zombie", "ghoul"]);
 
+/** A march or a shift of the front can bring a surviving Barbarian to the far edge. */
+export function promotion(actor: Piece, settings: FieldSize) {
+  if (actor.role === "barbarian" && actor.x === home(other(actor.side), settings)) return "berserker";
+}
+
 /**
  * Build one hit after the caller checks reach. A Squire uses the fighter as
  * the attacker so a Zombie can still convert an eligible victim on a kill.
@@ -229,7 +259,7 @@ const lowHealth = (actor: Actor) => actor.hp.some((hp, i) => hp < courage[i]!);
 
 // Squires can arm these roles. Other support pieces can also follow the king.
 const fighters = new Set<Role>(["knight", "mercenary", "archer", "elf", "wolf", "samurai",
-  "zombie", "skeleton", "ghoul", "guard", "pikemen"]);
+  "zombie", "skeleton", "ghoul", "guard", "pikemen", "barbarian", "berserker"]);
 
 export const canFight = (unit: Piece) => unit.role === "king" || fighters.has(unit.role);
 

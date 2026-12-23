@@ -4,8 +4,8 @@ import type { FieldSize, WarSettings } from "./settings.js";
 export const FOLLOWER_COST = 1;
 export const RECRUITS = ["knight", "mercenary", "archer", "elf", "wolf", "samurai",
   "healer", "sorcerer", "zombie", "necromancer", "guard", "pikemen", "ghoul",
-  "shaman", "squire", "flagbearer"] as const;
-export const ROLES = ["king", ...RECRUITS, "skeleton"] as const;
+  "shaman", "squire", "flagbearer", "barbarian"] as const;
+export const ROLES = ["king", ...RECRUITS, "skeleton", "berserker"] as const;
 export type Role = typeof ROLES[number];
 export type Follower = typeof RECRUITS[number];
 export const recruitCount = (role: Follower) => role === "wolf" ? 2 : 1;
@@ -23,6 +23,7 @@ export type Event = Action
   | { kind: "raise"; actor: Piece; target: Piece }
   | { kind: "devour"; actor: Piece; target: Cell }
   | { kind: "convert"; actor: Piece; target: Piece; zombie: Piece }
+  | { kind: "transform"; actor: Piece; role: "berserker" }
   | { kind: "sweep"; actor: Piece; hits: { target: Piece; lethal: boolean }[] }
   | { kind: "shift"; gain: number; banked: Piece[]; lost: Piece[] };
 

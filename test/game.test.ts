@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { afterEvent, describe } from "../client/playback.js";
 import { DEFAULT_SETTINGS } from "../shared/settings.js";
-import { fallenAfter, inside, king, legal, pillarsAfter, square } from "../shared/board.js";
+import { fallenAfter, inside, king, legal, other, pillarsAfter, square } from "../shared/board.js";
 import type { Role, Side } from "../shared/board.js";
 import { aiOrder, deployAI } from "../server/ai.js";
 import { advance, buy, deployKing, initiative, nextBattle, opening, place,
@@ -10,6 +10,7 @@ import { advance, buy, deployKing, initiative, nextBattle, opening, place,
 import type { Battle, Unit } from "../shared/game.js";
 import type { VisibleUnit } from "../shared/protocol.js";
 import { rules } from "../shared/rules.js";
+import { retreat } from "../shared/tactics.js";
 
 const { width: WIDTH, coast: COAST } = DEFAULT_SETTINGS;
 
@@ -716,6 +717,114 @@ test("pikemen strike at one or two squares, including diagonally over an ally, a
       assert.equal(square(n.units.find(u => u.id === pikes.id)!), "C3");
       if (distance === 1) assert.deepEqual(king(n.units, "red")!.hp, [62,76,79,79]);
     }
+  }
+});
+
+test("a Barbarian follows the opposite retreat path, even sideways beside an enemy", () => {
+  for (const side of ["gold", "red"] as const) {
+    const forward = side === "gold" ? 1 : -1;
+    const actor = unit(side, "barbarian", 4, 3);
+    actor.hp[0] = 1;
+    const enemy = unit(other(side), "knight", 4 - forward, 3);
+    const b = flank(actor, enemy);
+    const direct = { x: 4 + forward, y: 3 };
+    for (const cell of [direct, { ...direct, y: 3 + forward }, { ...direct, y: 3 - forward },
+      { x: 4, y: 3 + forward }, { x: 4, y: 3 - forward }]) {
+      const action = rules.barbarian(actor, b);
+      assert.deepEqual(action, retreat({ ...actor, side: other(side) }, b));
+      assert.deepEqual(action, { kind: "move", to: cell });
+      b.pillars.push(cell);
+    }
+    // All five routes are blocked. The closest enemy beats a diagonal one.
+    b.units.push(unit(other(side), "guard", 4 - forward, 2, 2));
+    const hit = rules.barbarian(actor, b);
+    assert.ok(hit.kind === "hit" && hit.target.id === enemy.id);
+    b.units = b.units.filter(u => u.role !== "guard" && u.role !== "knight");
+    assert.deepEqual(rules.barbarian(actor, b), { kind: "hold" });
+  }
+});
+
+test("arrival at either far edge immediately restores full Berserker health and preserves identity", () => {
+  for (const side of ["gold", "red"] as const) {
+    const edge = side === "gold" ? 13 : 0;
+    const actor = unit(side, "barbarian", edge ? 12 : 1, 2);
+    assert.deepEqual(actor.hp, [120,160,80,80]);
+    actor.hp = [1,2,3,4];
+    actor.max = [70,75,60,50];
+    actor.armour = [3,0];
+    const b = flank(actor);
+    b.settings = { ...b.settings, width: 14 };
+    const n = resolve(b, hold(b));
+    assert.deepEqual(n.events.map(e => e.kind), ["hold", "hold", "move", "transform"]);
+    const promoted = n.units.find(u => u.id === actor.id)!;
+    assert.equal(promoted.x, edge);
+    assert.equal(promoted.role, "berserker");
+    assert.equal(promoted.slot, actor.slot);
+    assert.deepEqual(promoted.armour, [3,0]);
+    assert.deepEqual(promoted.hp, [140,180,180,140]);
+    assert.deepEqual(promoted.max, promoted.hp);
+    assert.notEqual(promoted.hp, promoted.max);
+    assert.equal(actor.role, "barbarian");
+    assert.match(describe(n.events[3]!), /became a Berserker/);
+    assert.doesNotMatch(JSON.stringify(n.events), /"(hp|max|armour|slot)":/);
+  }
+});
+
+test("a field shift can bring a Barbarian to the edge and a banked Berserker keeps its form", () => {
+  const marcher = unit("red", "barbarian", 1, 3);
+  const veteran = unit("gold", "berserker", 0, 2);
+  marcher.hp[1] = veteran.hp[1] = 1;
+  const b = flank(marcher, veteran);
+  const end = resolve(b, { ...hold(b), red: "withdraw" });
+  assert.deepEqual(end.events.map(e => e.kind), ["hold", "withdraw", "shift", "transform"]);
+  const next = nextBattle(end);
+  const survivor = next.units.find(u => u.id === marcher.id)!;
+  assert.deepEqual([survivor.role, survivor.x, survivor.source], ["berserker", 0, "survivor"]);
+  assert.deepEqual(survivor.hp, [140,180,180,140]);
+  const returned = next.reserve.find(u => u.id === veteran.id)!;
+  assert.equal(returned.role, "berserker");
+  assert.deepEqual(returned.hp, survivor.hp);
+  assert.ok(place(next, "gold", returned.id, { x: 1, y: 1 }));
+});
+
+test("a Sorcerer's extra march transforms the same piece before its ordinary slot", () => {
+  const actor = unit("gold", "barbarian", 8, 5, 2);
+  const b = flank(unit("gold", "sorcerer", 7, 5), actor);
+  const n = resolve(b, hold(b));
+  assert.deepEqual(n.events.map(e => e.kind), ["hold", "hold", "cast", "move", "transform", "hit", "hit", "move"]);
+  assert.deepEqual(actorIds(n).slice(3), Array(5).fill(actor.id));
+  assert.deepEqual(king(n.units, "red")!.hp, [32,44,78,78]);
+  assert.deepEqual(n.events.reduce(fallenAfter, b.fallen), []);
+});
+
+test("a Berserker retargets after a kill, then steps onto the last cleared square", () => {
+  const fighter = unit("gold", "berserker", 3, 3);
+  const first = unit("red", "guard", 4, 3);
+  const second = unit("red", "knight", 4, 4, 2);
+  first.hp[0] = 24;
+  second.hp[1] = 18;
+  const b = flank(fighter, first, second);
+  const n = resolve(b, hold(b));
+  assert.deepEqual(n.events.map(e => e.kind), ["hold", "hold", "hit", "hit", "move"]);
+  assert.deepEqual(n.fallen, [{ x: 4, y: 3 }, { x: 4, y: 4 }]);
+  assert.deepEqual(n.events.reduce(fallenAfter, []), n.fallen);
+  assert.equal(square(n.units.find(u => u.id === fighter.id)!), "E5");
+
+  second.x = 5; // Out of reach even if the first hit kills.
+  const one = resolve(b, hold(b));
+  assert.deepEqual(one.events.slice(2, 4).map(e => e.kind), ["hit", "move"]);
+  assert.equal(square(one.units.find(u => u.id === fighter.id)!), "E4");
+});
+
+test("a Berserker walks into reach without hitting and stops on either lethal blow to a king", () => {
+  const b = flank(unit("gold", "berserker", 7, 6));
+  const next = resolve(b, hold(b));
+  assert.deepEqual(next.events.map(e => e.kind), ["hold", "hold", "move"]);
+  for (const hits of [1, 2]) {
+    king(next.units, "red")!.hp[0] = hits * 24;
+    const n = resolve(next, hold(next));
+    assert.equal(n.result?.reason, "regicide");
+    assert.deepEqual(n.events.map(e => e.kind), ["hold", "hold", ...Array(hits).fill("hit")]);
   }
 });
 

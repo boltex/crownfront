@@ -83,6 +83,13 @@ export function synthesize(cue: Cue, durationMs: number) {
       tap(impact, 131, .24);
       layer(impact, .14, .1, 310, 930);
       break;
+    case "transform":
+      tap(0, 135, .23);
+      layer(0, impact + .11, .14, 98, 196);
+      layer(.04, impact + .09, .09, 147, 294);
+      tap(impact, 220, .26);
+      layer(impact, .15, .1, 880, 872);
+      break;
     case "sweep":
       layer(0, impact, .29, 0);
       layer(.03, .18, .08, 900, 180);

@@ -23,6 +23,7 @@ export function describe(event: Event) {
     case "raise": return name + " raised a skeleton at " + square(event.target) + ".";
     case "devour": return name + " devoured a body at " + square(event.target) + ".";
     case "convert": return name + " turned the " + event.target.role + " at " + square(event.target) + " into a zombie.";
+    case "transform": return name + " became a " + title(event.role) + ".";
     case "sweep": return name + " swept " + event.hits.map(({ target, lethal }) =>
       square(target) + (!lethal ? "" : shatters(target) ? " (shattered)" : " (slain)")).join(", ") + ".";
     case "heal": return name + (event.actor.role === "shaman" ? " shared life with " : " healed ") + square(event.target) + ".";
@@ -42,6 +43,7 @@ export function afterEvent(units: VisibleUnit[], event: Event): VisibleUnit[] {
   }
   if (event.kind === "withdraw") return units.filter(u => u.id !== event.actor.id);
   if (event.kind === "move") return units.map(u => u.id === event.actor.id ? { ...u, ...event.to } : u);
+  if (event.kind === "transform") return units.map(u => u.id === event.actor.id ? { ...u, role: event.role } : u);
   if (event.kind === "raise") return [...units, { ...event.target, source: "raised" }];
   if (event.kind === "convert") {
     return [...units.filter(u => u.id !== event.target.id), { ...event.zombie, source: "converted" }];
@@ -137,6 +139,24 @@ export async function animateEvent(event: Event, signal: AbortSignal, duration: 
       }
       animate(actor, [{ filter: "brightness(1)" }, { filter: "brightness(1.6) drop-shadow(0 0 9px #c1ef75)" },
         { filter: "brightness(1)" }], duration * .4, duration * .6);
+    } else if (event.kind === "transform") {
+      const x = event.actor.x * 100 + 50;
+      const y = event.actor.y * 100 + 50;
+      paths.innerHTML = `<g transform="translate(${x} ${y})">
+        <circle r="38" fill="none" stroke="#ffe299" stroke-width="5"/>
+        <g><circle r="35" fill="#502116" stroke="#ffae55" stroke-width="3"/>
+          <use href="/icons.svg#${event.role}" x="-27" y="-27" width="54" height="54" color="#fff2bf"/>
+        </g></g>`;
+      if (!reduced) {
+        animate(paths.querySelector("circle")!, [
+          { opacity: 0, transform: "scale(.5)" }, { opacity: 1, offset: .55 },
+          { opacity: 0, transform: "scale(1.65)" },
+        ]);
+        animate(paths.querySelector("g g")!, [
+          { opacity: 0, transform: "scale(.4)" }, { opacity: 1, transform: "scale(1.2)", offset: .6 },
+          { opacity: 1, transform: "scale(1)" },
+        ]);
+      }
     } else if (event.kind === "raise" || event.kind === "convert") {
       // The new token doesn't exist until this action finishes.
       const converting = event.kind === "convert";

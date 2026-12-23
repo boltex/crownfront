@@ -4,7 +4,7 @@ import { DEFAULT_SETTINGS, fieldCells, openingPillars } from "./settings.js";
 import type { WarSettings } from "./settings.js";
 import type { Cell, Deployment, Event, Order, Piece, Result, Role, Side } from "./board.js";
 import type { Pools } from "./protocol.js";
-import { FED_GHOUL_HP, followOrder, rules } from "./rules.js";
+import { FED_GHOUL_HP, followOrder, promotion, rules } from "./rules.js";
 import type { Decision, RoleState } from "./rules.js";
 
 export { wounded } from "./rules.js";
@@ -42,6 +42,8 @@ const base: Record<Role, Pools> = {
   elf: [110, 90, 90, 120],
   wolf: [40, 60, 60, 60],
   samurai: [100, 100, 70, 60],
+  barbarian: [120, 160, 80, 80],
+  berserker: [140, 180, 180, 140],
   zombie: [100, 100, 100, 100],
   healer: [80, 50, 90, 100],
   sorcerer: [50, 70, 130, 130],
@@ -62,6 +64,8 @@ const damage: Partial<Record<Role, Pools>> = {
   elf: [12, 2, 1, 1],
   wolf: [10, 6, 1, 1],
   samurai: [25, 1, 1, 1],
+  barbarian: [18, 14, 1, 1],
+  berserker: [24, 18, 1, 1],
   zombie: [16, 6, 3, 6],
   skeleton: [10, 8, 1, 1],
   ghoul: [16, 8, 1, 1],
@@ -71,11 +75,15 @@ const damage: Partial<Record<Role, Pools>> = {
 const healing: Pools = [16, 15, 10, 5];
 const channels = [0, 1, 2, 3] as const;
 
+function resetHealth(u: Unit) {
+  u.hp = [...base[u.role]];
+  u.max = [...base[u.role]];
+}
+
 export function restore(u: Unit) {
   delete u.roleState;
   delete u.armour;
-  u.hp = [...base[u.role]];
-  u.max = [...base[u.role]];
+  resetHealth(u);
 }
 
 function heal(u: Unit, amount: (channel: typeof channels[number]) => number) {
@@ -194,6 +202,15 @@ function record(b: Battle, event: Event) {
   b.pillars = pillarsAfter(b.pillars, event);
 }
 
+// Change form in place so pending activations, initiative and worn armour survive.
+function checkPromotion(battle: Battle, unit: Unit) {
+  const role = promotion(unit, battle.settings);
+  if (!role) return;
+  record(battle, { kind: "transform", actor: piece(unit), role });
+  unit.role = role;
+  resetHealth(unit);
+}
+
 function withdraw(b: Battle, actor: Unit) {
   b.units = b.units.filter(u => u !== actor);
   const winner = other(actor.side);
@@ -240,6 +257,7 @@ function withdraw(b: Battle, actor: Unit) {
     }
   }
   record(b, shift);
+  for (const survivor of b.units) checkPromotion(b, survivor);
 }
 
 // Only the order is frozen. Every decision reads the live board when its slot arrives.
@@ -267,14 +285,15 @@ export function resolve(start: Battle, orders: Record<Side, Order>): Battle {
     const unit = queue.shift()!;
     if (!battle.units.includes(unit)) continue;
 
-    const decision = unit.role === "king"
+    let decision = unit.role === "king"
       ? followOrder(unit, orders[unit.side], battle.units)
       : rules[unit.role](unit, battle);
-    applyDecision(battle, unit, decision, queue);
-    if (decision.nextState) unit.roleState = decision.nextState;
-    if (!battle.result && decision.nextStep) {
-      const step = decision.nextStep(unit, battle);
-      if (step.kind === "move") applyDecision(battle, unit, step, queue);
+    while (true) {
+      applyDecision(battle, unit, decision, queue);
+      if (decision.nextState) unit.roleState = decision.nextState;
+      if (battle.result || !decision.nextStep) break;
+      decision = decision.nextStep(unit, battle);
+      if (decision.kind === "hold") break; // A blocked follow-up adds no extra animation.
     }
   }
   battle.first = other(start.first);
@@ -333,6 +352,7 @@ function applyDecision(battle: Battle, unit: Unit, decision: Decision, queue: Un
       record(battle, { kind, actor, to: { x, y } });
       unit.x = x;
       unit.y = y;
+      checkPromotion(battle, unit);
       return;
     }
 

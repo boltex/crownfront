@@ -7,6 +7,7 @@ import { king, square } from "../shared/board.js";
 import { opening } from "../shared/game.js";
 import type { View } from "../shared/protocol.js";
 import { recruitDraw } from "./fixtures.js";
+import { afterEvent } from "../client/playback.js";
 
 const timedSettings = { ...DEFAULT_SETTINGS, orderSeconds: 5 };
 const DEPLOY_MS = DEFAULT_SETTINGS.deploySeconds * 1000;
@@ -76,7 +77,7 @@ test("the shop spends a single war budget, permits ten healers and never sells k
   assert.equal(initial.battle.coins.gold, 10);
   assert.equal(initial.battle.units.filter(u => u.side === "gold").length, 0);
   assert.deepEqual(initial.battle.reserve.map(u => u.role), ["king"]);
-  for (const role of ["king", "skeleton", "pillar", "wizard", "toString", null, 0]) {
+  for (const role of ["king", "skeleton", "berserker", "pillar", "wizard", "toString", null, 0]) {
     assert.equal(g.apply({ type: "buy", role, version: 0 }, 0), 400);
   }
   for (let i = 0; i < 10; i++) {
@@ -91,6 +92,31 @@ test("the shop spends a single war budget, permits ten healers and never sells k
   assert.equal(v.battle.coins.gold, 0);
   assert.equal(square(king(v.battle.units, "gold")!), "A4");
   assert.equal(g.apply({ type: "buy", role: "knight", version: v.version }, 0), 400);
+});
+
+test("a purchased Barbarian changes icon on arrival, rewinds and replays without revealing health", () => {
+  const g = new Practice(false, 0, () => 0, {
+    ...DEFAULT_SETTINGS, width: 6, height: 5, obstacles: 0, startingCoins: { gold: 1, red: 0 },
+  });
+  const bought = act(g, { type: "buy", role: "barbarian" }).battle;
+  assert.equal(bought.coins.gold, 0);
+  const id = bought.reserve.at(-1)!.id;
+  act(g, { type: "place", id, to: { x: 2, y: 1 } });
+  act(g, { type: "deploy" });
+  const hold = { type: "order", order: { x: 0, y: 2 } };
+  act(g, hold);
+  const before = act(g, hold).battle;
+  const after = act(g, hold).battle;
+  assert.equal(before.units.find(u => u.id === id)?.role, "barbarian");
+  assert.equal(after.units.find(u => u.id === id)?.role, "berserker");
+  assert.deepEqual(after.events.map(e => e.kind), ["hold", "hit", "move", "transform"]);
+  assert.deepEqual(after.events.reduce(afterEvent, before.units), after.units);
+  assert.doesNotMatch(JSON.stringify(after), /"(hp|max|debug|damage|armour|roleState)":/);
+  assert.deepEqual(act(g, { type: "rewind" }).battle, before);
+  assert.deepEqual(act(g, hold).battle, after);
+  const blows = act(g, hold).battle;
+  assert.deepEqual(blows.events.map(e => e.kind), ["hit", "hold", "hit", "hit", "move"]);
+  assert.deepEqual(blows.events.reduce(afterEvent, after.units), blows.units);
 });
 
 test("both armies can buy and privately place guards, pikemen and ghouls at one coin each", () => {

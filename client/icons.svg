@@ -46,6 +46,18 @@
     <path fill="currentColor" d="M3 3Q14 19 24 11Q34 19 45 3Q43 17 28 20H20Q5 17 3 3ZM24 1l5 6-5 3-5-3ZM10 19Q24 26 38 19l4 8Q24 23 6 27ZM7 29l6-1 3 11-13 3Zm34 0-6-1-3 11 13 3Z"/>
     <path fill="currentColor" fill-rule="evenodd" d="M16 28h16l-2 12-6 6-6-6Zm1 2 6 2v3l-5-2Zm14 0-6 2v3l5-2Zm-10 8h6l-3 3Z"/>
   </symbol>
+  <symbol id="barbarian" viewBox="0 0 48 48">
+    <g fill="currentColor" transform="translate(23 24) rotate(40) scale(.9) translate(-24 -24)">
+      <path d="M17 1H24V5H17ZM17 18H24L23 43L25 47H15L17 43Z"/>
+      <path fill-rule="evenodd" d="M8 6H24Q32 6 39 1Q48 15 38 28Q36 17 24 16H8ZM16 11L20 8L24 11L20 14Z"/>
+    </g>
+  </symbol>
+  <symbol id="berserker" viewBox="0 0 48 48">
+    <g fill="currentColor">
+      <path d="M2 5Q11 9 19 3L25 10L15 19Q8 24 12 31Q-2 24 2 5ZM46 5Q37 9 29 3L23 10L33 19Q40 24 36 31Q50 24 46 5Z"/>
+      <path d="M15 22L20 17L43 40L38 45ZM33 22L28 17L5 40L10 45Z"/>
+    </g>
+  </symbol>
   <symbol id="zombie" viewBox="0 0 48 48">
     <g fill="currentColor" transform="rotate(-9 24 24)">
       <path fill-rule="evenodd" d="M7 24Q4 4 21 3L20 9 28 3Q42 5 41 21L37 25 41 28 37 38 31 44H15L9 37 10 30 5 28 4 22ZM11 20a5.8 5.8 0 1 0 11.6 0a5.8 5.8 0 1 0-11.6 0ZM26 16L29 14 32 17 35 14 37 17 34 20 36 23 33 25 31 22 28 25 26 22 29 19ZM14 33L21 30V34H25V30L33 32 32 38 27 39V36H23V39H15Z"/>

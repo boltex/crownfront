@@ -18,6 +18,8 @@ const lore: Record<Role | "pillar", string> = {
   elf: "A silver leaf pinned behind the ear marks a promise made before the oldest tree in the valley.",
   wolf: "The shepherds of the north road still leave a bowl of milk outside on the longest night.",
   samurai: "Beneath the lacquer of each helm lies a poem. The smith alone has read them all.",
+  barbarian: "Every axe in the north bears two names. One belongs to the smith. The other belongs to the tree.",
+  berserker: "The old smith swears he forged a single axe that winter. Both bear his mark.",
   zombie: "The gravedigger swears he heard someone humming an old harvest song under the bridge. He knew the voice.",
   ghoul: "The sexton counts the graves each morning. Lately he has taken to counting the shovels, too.",
   pillar: "The stonecutters carved a name on each capital. Rain has taken all but the first letter.",

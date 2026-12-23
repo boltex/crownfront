@@ -89,6 +89,8 @@ The player view omits health, damage values and advance previews of army behavio
 
 To follow a turn, start at `resolve()` in `shared/game.ts`. Each rule reads the current field and returns an action. A rule can also return `nextState` to replace the piece’s private `roleState` before its next activation, including a Sorcerer’s extra action. See `rules.guard` for an example. `applyDecision()` updates the board and records the public events for playback.
 
+A rule can return a `nextStep` callback for follow-up actions within the same activation. Each callback reads the board after the preceding action resolves. See `rules.berserker` for an example. A transformation keeps the piece’s identity so the turn queue and replay both follow its change of form.
+
 To add a role, register it in `RECRUITS` if it can be bought or directly in `ROLES` if it can only be summoned. Add its stats, rule, icon, Field Guide story and tests. A role that uses existing actions needs no new code in the turn loop. An optional `nextStep` lets a piece check the updated field once more before the next activation.
 
 ## Scope

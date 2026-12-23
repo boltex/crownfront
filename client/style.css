@@ -231,7 +231,7 @@ p { margin: 0 0 16px; color: #c4cec5 }
 .shop-title > span { font: 21px var(--serif) }
 #purse { color: #ffda87; gap: 6px; font-variant-numeric: tabular-nums }
 #purse svg { width: 20px; height: 20px }
-#offers { position: relative; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px }
+#offers { position: relative; display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 6px }
 #offers button, button.reserve-unit {
   min-height: 44px; border: 1px solid var(--line); border-radius: 4px;
   background: linear-gradient(#ecdc9f0e, #ecdc9f04); font-size: 13px;
@@ -290,7 +290,7 @@ dialog button { font-size: 32px; padding: 0; line-height: 1 }
   .deploying aside { margin-top: 0 }
 }
 @media (min-width: 600px) and (max-width: 880px) {
-  #offers { grid-template-columns: repeat(8, minmax(0, 1fr)) }
+  #offers { grid-template-columns: repeat(9, minmax(0, 1fr)) }
 }
 @media (max-width: 540px) {
   header { height: 54px }
