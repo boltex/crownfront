@@ -335,25 +335,41 @@ function drawReserve() {
   if (!tray.childElementCount) tray.innerHTML = "<em>Reserve empty</em>";
 }
 
+// Hover and keyboard focus can land on different recruits. Show only the latest one.
+let activeLore: HTMLSpanElement | undefined;
 for (const role of RECRUITS) {
+  const tile = document.createElement("div");
+  const tip = document.createElement("span");
+  tip.id = "lore-" + role;
+  tip.setAttribute("role", "tooltip");
+  tip.textContent = lore[role];
   const offer = document.createElement("button");
   const count = recruitCount(role);
-  const label = title(role) + (count > 1 ? " ×" + count : "");
-  offer.title = "Buy " + label + " for " + FOLLOWER_COST + " coin";
-  offer.setAttribute("aria-label", offer.title);
-  offer.innerHTML = icon(role) + label;
+  offer.setAttribute("aria-label", "Buy " + title(role) + (count > 1 ? " ×" + count : ""));
+  offer.setAttribute("aria-describedby", tip.id);
+  offer.innerHTML = icon(role);
+  tile.onpointerenter = offer.onfocus = () => {
+    if (activeLore) activeLore.hidden = true;
+    activeLore = tip;
+    tip.hidden = false;
+  };
   offer.onclick = async event => {
+    tip.hidden = true;
     await send({ type: "buy", role });
     if (event.detail === 0 && view.deploying && selection.id) cells[cursorIndex]!.button.focus();
   };
-  el("offers").append(offer);
+  tile.append(tip, offer);
+  el("offers").append(tile);
 }
+
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && activeLore) activeLore.hidden = true;
+});
 
 function deployment() {
   el("phase").textContent = "Deploy in secret";
   const { coins, reserve } = view.battle;
   const ready = reserve.find(u => u.id === selection.id);
-  el("price").innerHTML = icon("coin") + FOLLOWER_COST + " per purchase";
   el("purse").innerHTML = icon("coin") + coins.gold + (coins.gold === 1 ? " coin" : " coins");
   for (const offer of el("offers").querySelectorAll("button")) offer.disabled = coins.gold < FOLLOWER_COST;
   const lastFile = String.fromCharCode(64 + view.battle.settings.width / 2);

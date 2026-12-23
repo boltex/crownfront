@@ -226,22 +226,30 @@ p { margin: 0 0 16px; color: #c4cec5 }
 .secondary { width: 100%; margin-top: 8px; border: 1px solid var(--line); border-radius: 4px }
 .deploying aside { align-self: start; margin-top: 50px }
 .deploying #hint { font-size: 14px; min-height: 3em }
-.shop-title, #purse, #price { display: flex; align-items: center }
+.shop-title, #purse { display: flex; align-items: center }
 .shop-title { justify-content: space-between; border-top: 1px solid var(--line); padding-top: 14px; margin-bottom: 10px }
 .shop-title > span { font: 21px var(--serif) }
-#price { gap: 3px; margin: 0 auto 0 8px; letter-spacing: 0; text-transform: none; font-size: 11px }
-#price svg { width: 14px; height: 14px }
 #purse { color: #ffda87; gap: 6px; font-variant-numeric: tabular-nums }
 #purse svg { width: 20px; height: 20px }
-#offers { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 7px }
+#offers { position: relative; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px }
 #offers button, button.reserve-unit {
   min-height: 44px; border: 1px solid var(--line); border-radius: 4px;
   background: linear-gradient(#ecdc9f0e, #ecdc9f04); font-size: 13px;
 }
-#offers button { padding: 6px; justify-content: start; gap: 5px }
-#offers button:last-child:nth-child(odd) { grid-column: 1 / -1 }
-#offers button > svg { color: var(--brass); flex-shrink: 0; width: 21px; height: 21px }
+#offers button { display: flex; width: 100%; padding: 10px 0 }
+#offers button > svg { color: var(--brass); width: 32px; height: 32px }
 #offers button:enabled:hover, button.reserve-unit:hover { background: #dbae5520; border-color: #dbba78aa }
+/* The tooltip spans the grid above its row, without shifting the field or intercepting clicks. */
+#offers [role="tooltip"] {
+  position: absolute; z-index: 5; inset-inline: 0; transform: translateY(calc(-100% - 6px));
+  pointer-events: none; visibility: hidden; padding: 11px 14px;
+  color: var(--paper); background: #0a1e1e; border: 1px solid #bb985e; border-radius: 5px;
+  box-shadow: 0 5px 14px #03121180; font: italic 15px/1.45 var(--serif);
+}
+@media (hover: hover) {
+  #offers > div:hover [role="tooltip"] { visibility: visible; transition: visibility 0s .3s }
+}
+#offers > div:has(:focus-visible) [role="tooltip"] { visibility: visible; transition: none }
 .muster-note { margin: 10px 0 0; font-size: 13px; text-align: center; color: var(--muted) }
 #alert { color: #ffc493; font-size: 14px }
 #alert:not(:empty) { margin-top: 12px }
@@ -259,17 +267,16 @@ dialog button { font-size: 32px; padding: 0; line-height: 1 }
   .score { margin-bottom: 10px }
   aside { padding: 22px }
 }
-/* Keep Begin battle in reach with eight rows of recruits. */
+/* Keep Begin battle in reach on short screens. */
 @media (max-height: 960px) and (min-width: 881px) {
   .deploying aside { margin-top: 0 }
   .deploying h1 { margin-top: 8px }
   .deploying #hint { margin-bottom: 10px }
-  #offers button { min-height: 36px }
   .deploying #actions { margin-top: 12px; padding-top: 12px }
 }
 @media (max-height: 750px) and (min-width: 881px) {
   .deploying aside { padding-block: 16px }
-  #offers { row-gap: 4px }
+  #offers button { padding-block: 7px }
 }
 @media (max-width: 880px) {
   main { width: min(94%, 680px); grid-template-columns: 1fr; gap: 12px; margin: 20px auto }
@@ -281,6 +288,9 @@ dialog button { font-size: 32px; padding: 0; line-height: 1 }
   #actions, #details { padding-top: 12px; margin-top: 12px }
   .tools { margin-top: 4px }
   .deploying aside { margin-top: 0 }
+}
+@media (min-width: 600px) and (max-width: 880px) {
+  #offers { grid-template-columns: repeat(8, minmax(0, 1fr)) }
 }
 @media (max-width: 540px) {
   header { height: 54px }
