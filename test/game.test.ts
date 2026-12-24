@@ -847,6 +847,30 @@ test("a Berserker walks into reach without hitting and stops on either lethal bl
   }
 });
 
+test("the Amazon hunts the worst wound within two squares and approaches the closest enemy otherwise", () => {
+  const amazon = unit("gold", "amazon", 4, 3);
+  const banner = unit("red", "flagbearer", 5, 3);
+  const prey = unit("red", "knight", 6, 5, 2);
+  const distant = unit("red", "elf", 7, 3, 3);
+  const ally = unit("gold", "knight", 4, 4, 2);
+  const b = flank(amazon, banner, prey, distant, ally);
+  assert.deepEqual(rules.amazon(amazon, b), { kind: "hit", target: banner });
+  banner.hp[1] = 45; // Half of its contusion pool.
+  prey.hp[0] = 68; // Forty percent of its laceration pool.
+  distant.hp[0] = ally.hp[0] = 1;
+  assert.deepEqual(rules.amazon(amazon, b), { kind: "hit", target: prey });
+  prey.x = 7;
+  banner.x = 7;
+  distant.x = 4;
+  distant.y = 0;
+  assert.deepEqual(rules.amazon(amazon, b), { kind: "move", to: { x: 5, y: 3 } }); // Equal range, earlier slot.
+  distant.x = 3;
+  amazon.x = 3;
+  banner.x = 6;
+  banner.y = 4;
+  assert.deepEqual(rules.amazon(amazon, b), { kind: "move", to: { x: 3, y: 2 } }); // Closest is no longer the banner.
+});
+
 test("a Witch charges in place at a safe distance and casts on activations 3, 8, 13 and 18", () => {
   const witch = unit("gold", "witch", 4, 3);
   assert.deepEqual(witch.hp, [80, 100, 130, 170]);

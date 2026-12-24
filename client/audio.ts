@@ -9,7 +9,7 @@ export function cueFor(event: Event) {
   if (event.kind === "move" && event.actor.role === "ghost") return "drift";
   if (event.kind === "hit" && event.lethal && shatters(event.target)) return "shatter";
   if (event.kind === "hit") {
-    if (event.actor.role === "archer" || event.actor.role === "elf") return "bow";
+    if (event.actor.role === "archer" || event.actor.role === "elf" || event.actor.role === "amazon") return "bow";
     if (event.actor.role === "pikemen") return "thrust";
     if (event.actor.role === "zombie" || event.actor.role === "wolf" || event.actor.role === "ghoul") return "bite";
     return "blade";

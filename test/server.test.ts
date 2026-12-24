@@ -146,6 +146,24 @@ test("possession, ejection and rewind preserve both pieces without publishing th
   }
 });
 
+test("a purchased Amazon uses the Python health pools and throws a replayable two-square javelin", () => {
+  const g = new Practice(true, 0, () => 0); // Red Knight on F1.
+  const bought = act(g, { type: "buy", role: "amazon" }).battle;
+  const amazon = bought.reserve.at(-1)!;
+  assert.deepEqual(amazon.debug?.hp, [110, 60, 80, 100]);
+  assert.equal(bought.coins.gold, 9);
+  act(g, { type: "place", id: amazon.id, to: { x: 3, y: 0 } });
+  const opened = act(g, { type: "deploy" }).battle;
+  const after = act(g, { type: "order", order: { x: 0, y: 3 } }).battle;
+  const throwEvent = after.events[2]!;
+  assert.ok(throwEvent.kind === "hit");
+  assert.equal(throwEvent.actor.id, amazon.id);
+  assert.equal(square(throwEvent.target), "F1");
+  assert.deepEqual(after.units.find(u => u.id === throwEvent.target.id)?.debug?.hp, [154, 126, 99, 59]);
+  assert.deepEqual(after.events.reduce(afterEvent, opened.units).map(square), after.units.map(square));
+  assert.doesNotMatch(JSON.stringify(after.events), /"(hp|max|debug|armour)":/);
+});
+
 test("rewind restores a Witch ready to cast and both original forms without exposing stats", () => {
   for (const debug of [false, true]) {
     const g = new Practice(debug, 0, () => 0); // Red Knight on F1.

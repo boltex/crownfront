@@ -35,6 +35,9 @@
       <path d="M-8-4-4-13-11-10-13-4V4L-11 10-4 13-8 4ZM-28-3H-15V3H-28Z"/>
     </g>
   </symbol>
+  <symbol id="amazon" viewBox="0 0 48 48">
+    <path fill="currentColor" d="M4 36L32 13 33 7 46 4 40 16 35 16 7 40ZM5 23L18 12 20 15 7 26ZM20 37L37 23 39 26 22 40Z"/>
+  </symbol>
   <symbol id="elf" viewBox="0 0 48 48">
     <path fill="currentColor" d="M8 20Q11 7 24 1Q37 7 40 20L35 23 24 12 13 23ZM12 33L24 39 36 33 38 38 24 47 10 38Z"/>
     <path fill="currentColor" d="M0 17L12 25 12 31Q5 28 0 17ZM48 17L36 25 36 31Q43 28 48 17ZM16 24L23 27Q17 31 16 24ZM32 24L25 27Q31 31 32 24Z"/>

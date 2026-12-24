@@ -80,6 +80,10 @@ export function describe(event: Event) {
     case "heal": return name + (event.actor.role === "shaman" ? " shared life with " : " healed ") + square(event.target) + ".";
     case "equip": return name + " armed the " + event.target.role + " at " + square(event.target) + ".";
     case "hit": {
+      if (event.actor.role === "amazon") {
+        return name + " threw a javelin at the " + event.target.role + " at " + square(event.target) +
+          (event.lethal ? (shatters(event.target) ? " and shattered it." : " and slew it.") : ".");
+      }
       const verb = !event.lethal ? "struck" : shatters(event.target) ? "shattered" : "slew";
       return name + " " + verb + " " + event.target.role + " " + square(event.target) + ".";
     }
@@ -409,7 +413,9 @@ export async function animateEvent(event: Event, signal: AbortSignal, duration: 
       const length = Math.hypot(dx, dy);
       const angle = Math.atan2(dy, dx) * 180 / Math.PI;
       const pike = event.kind === "hit" && event.actor.role === "pikemen";
-      const tip = pike ? "M-16 0L1 -9 24 0 1 9Z" : "M-16 -6L8 0L-16 6Z";
+      const javelin = event.kind === "hit" && event.actor.role === "amazon";
+      const tip = javelin ? "M-38 -3H2V-8L22 0 2 8V3H-38Z"
+        : pike ? "M-16 0L1 -9 24 0 1 9Z" : "M-16 -6L8 0L-16 6Z";
       const icon = event.kind === "heal" ? "M-5 -20H5V-5H20V5H5V20H-5V5H-20V-5H-5Z"
         : event.kind === "cast" ? "M0 -26L7 -7L26 0L7 7L0 26L-7 7L-26 0L-7 -7Z" : "M-24 12L18 -21L5 -4L24 -12L-18 21L-5 4Z";
       paths.innerHTML = `<g transform="translate(${x} ${y}) rotate(${angle})">

@@ -17,6 +17,7 @@ const lore: Record<Role | "pillar", string> = {
   mercenary: "At the Copper Stag, the innkeeper accepts two kinds of currency. The second is a good story about a bad employer.",
   guard: "Inside every helm of the palace watch, a child of the city has scratched a name for luck.",
   pikemen: "They cut their first pikes from the orchard fence. The trees still blossom on the anniversary of the siege.",
+  amazon: "At the first thaw, the huntresses hang ribbons from the trees to mark the paths they walked in winter.",
   elf: "A silver leaf pinned behind the ear marks a promise made before the oldest tree in the valley.",
   wolf: "The shepherds of the north road still leave a bowl of milk outside on the longest night.",
   samurai: "Beneath the lacquer of each helm lies a poem. The smith alone has read them all.",

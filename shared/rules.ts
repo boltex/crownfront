@@ -87,6 +87,17 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
     return melee(actor, field, 2);
   },
 
+  amazon(actor, field) {
+    const enemies = field.units.filter(u => u.side !== actor.side);
+    const target = enemies.filter(u => steps(actor, u) <= 2).sort((a, b) =>
+      weakestHealthFraction(a) - weakestHealthFraction(b) ||
+      distanceSquared(actor, a) - distanceSquared(actor, b) || a.slot - b.slot)[0];
+    if (target) return { kind: "hit", target };
+
+    const closest = nearest(actor, enemies);
+    return closest ? walk(actor, closest, field) : { kind: "hold" };
+  },
+
   archer(actor, field) {
     if (lowHealth(actor)) return retreat(actor, field);
     return bow(actor, field);
@@ -350,6 +361,11 @@ function lastOfKind(actor: Actor, field: Field) {
  */
 export const wounded = (actor: Actor) => actor.hp.some((hp, i) => hp < actor.max[i]!);
 
+/** One depleted pool can kill a unit, so the Huntress looks for the worst wound. */
+function weakestHealthFraction(actor: Actor) {
+  return actor.hp.reduce((lowest, hp, i) => Math.min(lowest, hp / actor.max[i]!), 1);
+}
+
 const courage: Pools = [55, 55, 35, 35];
 
 /**
@@ -360,7 +376,7 @@ const lowHealth = (actor: Actor) => actor.hp.some((hp, i) => hp < courage[i]!);
 
 // Squires can arm these roles. Other support pieces can also follow the king or a Wizard.
 const fighters = new Set<Role>(["knight", "mercenary", "archer", "elf", "wolf", "samurai",
-  "zombie", "skeleton", "ghoul", "guard", "pikemen", "barbarian", "berserker"]);
+  "zombie", "skeleton", "ghoul", "guard", "pikemen", "barbarian", "berserker", "amazon"]);
 
 export const canFight = (unit: Piece) => unit.role === "king" || unit.role === "wizard" || fighters.has(unit.role);
 
