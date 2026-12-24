@@ -1,6 +1,6 @@
 import {
-  at, atSea, deploymentSpace, fallenAfter, FOLLOWER_COST, inside, king, legal,
-  pillarsAfter, recruitCount, RECRUITS, ROLES, same, square
+  at, atSea, bouldersAfter, deploymentSpace, fallenAfter, FOLLOWER_COST, inside, king, legal,
+  pillarsAfter, recruitCount, RECRUITS, ROLES, same, square, steps
 } from "../shared/board.js";
 import type { Cell, Order, Role } from "../shared/board.js";
 import type { Command, View, VisibleUnit } from "../shared/protocol.js";
@@ -40,6 +40,7 @@ const lore: Record<Role | "pillar", string> = {
   sorcerer: "At the college on the headland, the bells sometimes ring thirteen times at noon. Nobody agrees on which bell rang twice.",
   wizard: "The old tower has no roof. On stormy nights, the apprentices carry their desks upstairs.",
   efreet: "At the brass market, a lamp with no wick costs a silver piece. A lamp that whispers your name costs a kingdom.",
+  catapult: "The quarrymen carve their initials into every stone. Last spring a mason found his grandfather’s name in the palace roof.",
   fairy: "At dusk, the moths bring her news of every candle still burning in the valley.",
   witch: "The village has two wells. She draws water from one and watches her reflection in the other.",
   ghost: "At roll call the captain still reads the names of the lost. On foggy mornings, some of them answer.",
@@ -62,6 +63,7 @@ let view: View;
 let draft: VisibleUnit[] = [];
 let fallen: Cell[] = [];
 let pillars: Cell[] = [];
+let boulders: Cell[] = [];
 let replayStart: View["battle"] | null = null;
 let playing = false;
 const selection = new ReserveSelection();
@@ -249,6 +251,7 @@ function drawBoard() {
     stone.innerHTML = icon("pillar");
     layer.append(stone);
   }
+  drawShadows(layer, width, height);
   const bodies = new Map<string, number>();
   for (const cell of fallen.filter(c => inside(c, battle.settings))) bodies.set(square(cell), (bodies.get(square(cell)) ?? 0) + 1);
   for (const marker of layer.querySelectorAll(".fallen")) {
@@ -281,7 +284,9 @@ function drawBoard() {
       active ? "selected" : choice ? u ? "attack" : "choice" : "",
       !playing && queued && queued !== "withdraw" && same(queued, cell) ? "queued" : ""].join(" ");
     const info = (pillar ? " · Pillar" : "") + (u ? " · " + u.side + " " + u.role + (deploying ? " · " + u.source : "") : "");
-    const label = location + info + (u?.asleep ? " · Asleep" : "") + (u?.possessed ? " · Possessed" : "") +
+    const warning = at(boulders, cell) ? " · Incoming boulder"
+      : boulders.some(c => steps(c, cell) === 1) ? " · Near incoming boulder" : "";
+    const label = location + info + warning + (u?.asleep ? " · Asleep" : "") + (u?.possessed ? " · Possessed" : "") +
       (count ? " · " + count + " fallen" : "") +
       (placement?.to === null ? " · Return to reserve" : "") +
       (choice ? active ? " · Hold" : u ? " · Strike" : " · Step" : "");
@@ -314,6 +319,31 @@ function drawBoard() {
     if (!piece.isConnected) el("pieces").append(piece);
   }
 }
+
+// Keep warnings on the terrain layer, so a shift carries them with the land.
+// A centre one file off the board can still threaten the outermost column.
+function drawShadows(layer: HTMLElement, width: number, height: number) {
+  for (const marker of layer.querySelectorAll(".landing")) marker.remove();
+  const markers = new Map<string, { center: Cell; count: number }>();
+  for (const center of boulders) {
+    if (center.x < -1 || center.x > width) continue;
+    const key = center.x + "," + center.y;
+    markers.set(key, { center, count: (markers.get(key)?.count ?? 0) + 1 });
+  }
+  for (const { center, count } of markers.values()) {
+    const marker = document.createElement("div");
+    marker.className = "landing";
+    marker.style.left = center.x * 100 / width + "%";
+    marker.style.top = center.y * 100 / height + "%";
+    const corners = "M5 27V5H27 M73 5H95V27 M95 73V95H73 M27 95H5V73";
+    marker.innerHTML = `<svg viewBox="0 0 100 100" fill="none">
+      <path d="${corners}" stroke="#4a150f" stroke-width="9"/>
+      <path d="${corners}" stroke="#ff8d40" stroke-width="5"/>
+      </svg><b>${count > 1 ? count : ""}</b>`;
+    layer.append(marker);
+  }
+}
+
 function actionButton(text: string, fn: () => void, primary = true) {
   const b = document.createElement("button");
   b.className = primary ? "primary" : "secondary";
@@ -511,6 +541,7 @@ async function playback(start: View["battle"], events: View["battle"]["events"],
   draft = start.units;
   fallen = start.fallen;
   pillars = start.pillars;
+  boulders = start.boulders;
   button("undo").disabled = button("replay").disabled = button("reset").disabled = true;
   el("debug").hidden = true;
   el("actions").replaceChildren();
@@ -556,6 +587,7 @@ async function playback(start: View["battle"], events: View["battle"]["events"],
       draft = afterEvent(draft, event);
       fallen = fallenAfter(fallen, event);
       pillars = pillarsAfter(pillars, event);
+      boulders = bouldersAfter(boulders, event);
       drawBoard();
     }
   } finally {
@@ -564,6 +596,7 @@ async function playback(start: View["battle"], events: View["battle"]["events"],
     draft = structuredClone(view.battle.units);
     fallen = view.battle.fallen;
     pillars = view.battle.pillars;
+    boulders = view.battle.boulders;
   }
 }
 
@@ -630,6 +663,7 @@ async function send(command: Command | { type: "new"; settings: WarSettings } | 
     draft = structuredClone(view.battle.units);
     fallen = view.battle.fallen;
     pillars = view.battle.pillars;
+    boulders = view.battle.boulders;
     render();
     if (response.status === 409) el("alert").textContent = previous.deploying
       ? "Placement ended before that change arrived." : "That turn has already closed.";

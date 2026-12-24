@@ -5,7 +5,7 @@ export const FOLLOWER_COST = 1;
 export const RECRUITS = ["knight", "mercenary", "archer", "elf", "wolf", "samurai",
   "healer", "sorcerer", "zombie", "necromancer", "guard", "pikemen", "ghoul",
   "shaman", "squire", "flagbearer", "barbarian", "wizard", "fairy", "witch", "ghost", "amazon", "leprechaun",
-  "monk", "automaton", "ogre", "priest", "beast", "efreet"] as const;
+  "monk", "automaton", "ogre", "priest", "beast", "efreet", "catapult"] as const;
 export const ROLES = ["king", ...RECRUITS, "skeleton", "berserker"] as const;
 export type Role = typeof ROLES[number];
 export type Follower = typeof RECRUITS[number];
@@ -32,6 +32,9 @@ export type Action =
   | { kind: "hit"; actor: Piece; target: Piece; lethal?: boolean; pushedTo?: Cell }
   | { kind: "heal" | "cast" | "equip"; actor: Piece; target: Piece; lethal?: boolean };
 export type Event = Action
+  | { kind: "launch"; actor: Piece; center: Cell }
+  | { kind: "reload"; actor: Piece }
+  | { kind: "impact"; center: Cell; offField: boolean; hits: { target: Piece; lethal: boolean }[] }
   | { kind: "kingFall"; actor: Piece }
   | { kind: "loot"; actor: Piece; body: Cell }
   | { kind: "steal"; actor: Piece; king: Piece }
@@ -59,13 +62,23 @@ export const steps = (a: Cell, b: Cell) => Math.max(Math.abs(a.x - b.x), Math.ab
 export const friendlyHalf = (cell: Cell, side: Side, size: FieldSize) =>
   side === "gold" ? cell.x < size.width / 2 : cell.x >= size.width / 2;
 
-export const shatters = (piece: Piece) => piece.role === "skeleton" || piece.role === "automaton";
+export const shatters = (piece: Piece) =>
+  piece.role === "skeleton" || piece.role === "automaton" || piece.role === "catapult";
 export const leavesBody = (piece: Piece) => !shatters(piece) && piece.role !== "ghost";
 
 // Pillars are terrain. They keep their place in the world even outside the viewport.
 export function pillarsAfter(pillars: Cell[], event: Event): Cell[] {
   if (event.kind !== "shift") return pillars;
   return pillars.map(({ x, y }) => ({ x: x - event.gain, y }));
+}
+
+// The queue holds landing squares in launch order. A shift moves the ground
+// under the shot. Two boulders aimed at the same square still land separately.
+export function bouldersAfter(boulders: Cell[], event: Event): Cell[] {
+  if (event.kind === "launch") return [...boulders, event.center];
+  if (event.kind === "impact") return boulders.slice(1);
+  if (event.kind === "shift") return boulders.map(({ x, y }) => ({ x: x - event.gain, y }));
+  return boulders;
 }
 
 // Each entry is one body, even off screen. Pieces that leave no cadaver

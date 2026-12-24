@@ -1,10 +1,10 @@
-import { at, atSea, cadaversAfter, deploymentSpace, FOLLOWER_COST, friendlyHalf, home, inside, king, legal,
+import { at, atSea, bouldersAfter, cadaversAfter, deploymentSpace, FOLLOWER_COST, friendlyHalf, home, inside, king, legal,
   other, pillarsAfter, recruitCount, RECRUITS, same } from "./board.js";
 import { DEFAULT_SETTINGS, fieldCells, openingPillars } from "./settings.js";
 import type { WarSettings } from "./settings.js";
 import type { Cadaver, Cell, Deployment, Event, Order, Piece, Result, Role, Side } from "./board.js";
 import type { Pools } from "./protocol.js";
-import { FED_GHOUL_HP, followOrder, promotion, rules } from "./rules.js";
+import { boulderDamage, FED_GHOUL_HP, followOrder, promotion, rules } from "./rules.js";
 import type { Decision, RoleState } from "./rules.js";
 import { distanceSquared } from "./tactics.js";
 
@@ -28,6 +28,7 @@ export type Battle = {
   coins: Record<Side, number>;
   fallen: Cadaver[];
   pillars: Cell[];
+  boulders: Cell[];
   first: Side;
   turn: number;
   round: number;
@@ -53,6 +54,7 @@ const base: Record<Role, Pools> = {
   sorcerer: [50, 70, 130, 130],
   wizard: [60, 90, 170, 170],
   efreet: [120, 110, 200, 120],
+  catapult: [40, 80, 40, 80],
   fairy: [210, 90, 90, 210],
   witch: [80, 100, 130, 170],
   ghost: [90, 90, 80, 320],
@@ -134,7 +136,7 @@ function createUnit(side: Side, role: Role, slot: number, round: number): Unit {
 export function opening(settings: WarSettings = DEFAULT_SETTINGS): Battle {
   return {
     units: [], reserve: [createUnit("gold", "king", 0, 1), createUnit("red", "king", 0, 1)],
-    settings, coins: { ...settings.startingCoins }, fallen: [], pillars: openingPillars(settings),
+    settings, coins: { ...settings.startingCoins }, fallen: [], pillars: openingPillars(settings), boulders: [],
     first: "gold", round: 1, turn: 1, front: 0, events: [],
   };
 }
@@ -156,8 +158,8 @@ export function buy(b: Battle, side: Side, role: unknown): Unit | undefined {
   const slot = nextSlot(b, side);
   const recruits = Array.from({ length: recruitCount(recruit) }, (_, i) =>
     createUnit(side, recruit, slot + i, b.round));
-  // Animal trainers keep the fee, so their charges never receive a coin.
-  if (recruit !== "wolf" && recruit !== "beast") recruits[0]!.coin = true;
+  // Animal trainers and siege engineers keep the fee.
+  if (recruit !== "wolf" && recruit !== "beast" && recruit !== "catapult") recruits[0]!.coin = true;
   b.coins[side] -= FOLLOWER_COST;
   b.reserve.push(...recruits);
   return recruits[0];
@@ -224,6 +226,7 @@ export function nextBattle(previous: Battle): Battle {
   const { settings } = previous;
   const coins = { gold: previous.coins.gold + settings.income.gold, red: previous.coins.red + settings.income.red };
   return { settings, units, reserve, coins, fallen: [...previous.fallen], pillars: [...previous.pillars],
+    boulders: [...previous.boulders],
     front: previous.front, first: previous.first, round: previous.round + 1, turn: 1, events: [] };
 }
 
@@ -247,6 +250,7 @@ function record(b: Battle, event: Event, details?: { casualties?: readonly Unit[
     revivedBody: details?.revivedBody,
   });
   b.pillars = pillarsAfter(b.pillars, event);
+  b.boulders = bouldersAfter(b.boulders, event);
   // The attack already removed the king and left a body. Give each fallen
   // crown its own playback beat without spending another activation.
   const hits = "hits" in event ? event.hits : event.kind === "hit" ? [event] : [];
@@ -366,15 +370,14 @@ export function resolve(start: Battle, orders: Record<Side, Order>): Battle {
   const battle: Battle = { ...start, units: structuredClone(start.units), reserve: [...start.reserve],
     coins: { ...start.coins }, events: [] };
   const queue = initiative(battle);
-  while (queue.length && !battle.result) {
-    const unit = queue.shift()!;
-    if (!battle.units.includes(unit)) continue;
+  function activate(unit: Unit) {
+    if (!battle.units.includes(unit)) return;
     // A Sorcerer's bonus activation can spend sleep before the ordinary slot.
     // Skip the entire rule, including regeneration, follow-ups and private state changes.
     if (unit.asleep) {
       delete unit.asleep;
       record(battle, { kind: "wake", actor: piece(unit) });
-      continue;
+      return;
     }
 
     let decision = unit.role === "king"
@@ -390,9 +393,19 @@ export function resolve(start: Battle, orders: Record<Side, Order>): Battle {
     // A whole activation, including follow-ups, spends just one turn of control.
     if (!battle.result && unit.possession && --unit.possession.remaining === 0) eject(battle, unit);
   }
+
+  // Both kings have a slot, even if the first order kills the second king.
+  // A withdrawal interrupts before impact and carries the shots into deployment.
+  for (const monarch of queue.splice(0, 2)) {
+    activate(monarch);
+    if (battle.result) break;
+  }
   // Withdrawal and the sea still interrupt immediately. After combat, a
   // Priest may have restored either king during the remaining activations.
   if (!battle.result) {
+    for (const center of start.boulders) landBoulder(battle, center);
+    while (queue.length) activate(queue.shift()!);
+
     const gold = king(battle.units, "gold");
     const red = king(battle.units, "red");
     if (!gold && !red) battle.result = { winner: null, reason: "draw", final: true };
@@ -420,6 +433,21 @@ function strike(battle: Battle, actor: Unit, victim: Piece) {
   const target = battle.units.find(u => u.id === victim.id)!;
   const power = damage[actor.role];
   if (!power) throw new Error(`Missing damage values for ${actor.role}`);
+  return damageUnit(battle, target, power);
+}
+
+// Boulders outlive their launchers. Check the occupants at impact and let
+// each shot leave casualties before resolving another overlapping shot.
+function landBoulder(battle: Battle, center: Cell) {
+  const hits = battle.units.flatMap(target => {
+    const amount = boulderDamage(center, target);
+    return amount ? [damageUnit(battle, target, [0, amount, 0, 0])] : [];
+  });
+  record(battle, { kind: "impact", center, offField: !inside(center, battle.settings), hits: hits.map(publicHit) },
+    { casualties: hits.map(hit => hit.target) });
+}
+
+function damageUnit(battle: Battle, target: Unit, power: Pools) {
   for (const i of channels) {
     let damageTaken = power[i];
     if (target.armour && (i === 0 || i === 1)) {
@@ -445,6 +473,12 @@ function applyDecision(battle: Battle, unit: Unit, decision: Decision, queue: Un
   const { kind, regenerate } = decision;
   if (regenerate) heal(unit, () => regenerate);
   switch (kind) {
+    case "launch":
+      record(battle, { kind, actor, center: decision.center });
+      return;
+    case "reload":
+      record(battle, { kind, actor });
+      return;
     case "withdraw":
       withdraw(battle, unit);
       return;

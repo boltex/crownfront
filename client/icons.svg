@@ -45,6 +45,13 @@
   <symbol id="wolf" viewBox="0 0 48 48">
     <path fill="currentColor" fill-rule="evenodd" d="M3 2l14 9 7-2 7 2 14-9-4 17 4 12-8-3 2 8-8-3-7 13-7-13-8 3 2-8-8 3 4-12ZM9 10l5 4-4 3Zm30 0-5 4 4 3ZM11 20l10 4-1 4-6-3Zm26 0-10 4 1 4 6-3ZM19 33h10l-5 6Z"/>
   </symbol>
+  <symbol id="catapult" viewBox="0 0 48 48">
+    <g fill="currentColor">
+      <circle cx="10" cy="8" r="6"/>
+      <path d="M1 9Q8 18 17 11L42 29H46V34H2V29H13L19 20 14 17Q2 20 1 9ZM19 29H33L23 22Z" fill-rule="evenodd"/>
+      <path fill-rule="evenodd" d="M11 32a7 7 0 1 0 0 14 7 7 0 1 0 0-14Zm0 4a3 3 0 1 0 0 6 3 3 0 1 0 0-6ZM37 32a7 7 0 1 0 0 14 7 7 0 1 0 0-14Zm0 4a3 3 0 1 0 0 6 3 3 0 1 0 0-6Z"/>
+    </g>
+  </symbol>
   <symbol id="efreet" viewBox="0 0 48 48">
     <path fill="currentColor" d="M22 25C12 23 13 14 16 10Q16 16 20 16C18 9 28 7 24 0Q35 6 30 16Q34 15 35 10C39 19 33 24 27 25Q30 21 25 15Q26 19 22 21Q21 23 22 25Z"/>
     <path fill="currentColor" fill-rule="evenodd" d="M1 21H8Q11 28 20 28H33C39 20 48 25 47 32Q46 39 35 38L29 41V43L34 44V47H15V44L20 43V41Q12 39 9 31ZM36 34Q44 35 43 30Q41 26 37 30Z"/>

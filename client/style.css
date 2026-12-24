@@ -137,10 +137,26 @@ small { color: #d0d7ca; margin-top: 5px; font-size: 10px }
 .cell.attack { box-shadow: inset 0 0 0 4px #b83221; background-color: #e77f5c }
 .cell.queued { outline: 4px solid #fff2aa; outline-offset: -4px; background-color: #68b583 }
 #pieces, #paths { pointer-events: none }
-.piece, .fallen, .pillar {
+.piece, .fallen, .pillar, .landing {
   display: grid; place-items: center; position: absolute; width: calc(100% / var(--columns)); height: calc(100% / var(--rows));
 }
 .piece { z-index: 1; container-type: inline-size; filter: drop-shadow(0 3px 2px #27190366) }
+.landing { pointer-events: none }
+.landing::before {
+  content: ""; position: absolute; inset: -98%; background: #b53a1115;
+  border: 2px dashed #93310fc2; box-shadow: inset 0 0 0 1px #ffb06080;
+}
+.landing::after {
+  content: ""; position: absolute; inset: 14% 10%;
+  background: radial-gradient(ellipse, #160d09ed 0 36%, #361706a8 54%, transparent 72%);
+}
+.landing svg, .landing b { position: absolute; z-index: 2 }
+.landing svg { width: 100%; height: 100% }
+.landing b {
+  top: 0; left: 50%; transform: translateX(-50%); padding: 1px 4px;
+  color: #fff3d6; background: #732608; border-radius: 3px; font: bold 11px/1.1 "Segoe UI", sans-serif;
+}
+.landing b:empty { display: none }
 .pillar svg { width: 88%; height: 88%; filter: drop-shadow(1px 3px 1px #30272170) }
 .piece.in-pillar .token { width: 57%; outline: 2px solid #93ffe4; box-shadow: 0 0 10px #0c7469 }
 .piece:has(.spirit) .token { outline: 2px solid #93ffe4; box-shadow: 0 0 10px #147e79 }

@@ -1,8 +1,9 @@
-import { FOLLOWER_COST, king, other, recruitCount, RECRUITS, steps } from "../shared/board.js";
-import type { Order, Side } from "../shared/board.js";
+import { at, FOLLOWER_COST, home, king, legal, other, recruitCount, RECRUITS, same, steps } from "../shared/board.js";
+import type { Cell, Order, Side } from "../shared/board.js";
 import { buy, deployKing, freeCells, place } from "../shared/game.js";
 import type { Battle, Unit } from "../shared/game.js";
-import { canFight } from "../shared/rules.js";
+import { boulderDamage, canFight } from "../shared/rules.js";
+import { fieldCells } from "../shared/settings.js";
 import { nearest, retreat } from "../shared/tactics.js";
 
 // Run once when deployment opens. Keep survivors fixed and give returning
@@ -47,6 +48,23 @@ function shouldRetreat(battle: Battle, k: Unit) {
 // Commit to a square before either king acts. If escape is blocked, fight.
 export function aiOrder(battle: Battle, side: Side): Order {
   const k = king(battle.units, side)!;
+  const order = normalOrder(battle, k);
+  if (order === "withdraw" || !battle.boulders.length) return order;
+
+  // Striking leaves the king on its own square. Dodge only when doing so
+  // reduces the combined damage from all visible landing zones.
+  const danger = (cell: Cell) => battle.boulders.reduce((sum, center) => sum + boulderDamage(center, cell), 0);
+  const risk = danger(at(battle.units, order) ? k : order);
+  if (!risk) return order;
+  const rear = home(side, battle.settings);
+  const safer = fieldCells(battle.settings).filter(c => steps(k, c) <= 1 && legal(battle, side, c) &&
+    (same(k, c) || !at(battle.units, c)) && danger(c) < risk);
+  return safer.sort((a, b) => danger(a) - danger(b) ||
+    Math.abs(a.x - rear) - Math.abs(b.x - rear) || Math.abs(a.y - k.y) - Math.abs(b.y - k.y))[0] ?? order;
+}
+
+function normalOrder(battle: Battle, k: Unit): Order {
+  const side = k.side;
   if (shouldRetreat(battle, k)) {
     const step = retreat(k, battle);
     if (step.kind === "withdraw") return "withdraw";

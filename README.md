@@ -44,7 +44,7 @@ Both coin settings start linked. Click a chain to change Gold and Red independen
 
 After a battle, **Quick rematch** starts a fresh war with the same settings and a newly randomized opponent.
 
-**Practice opponent.** Red spends a random amount from one coin up to its remaining budget when it can recruit. It picks random followers and deploys them and returning reserves on open squares. Its king starts at the centre of its rear column (J4 by default) or the closest available square. It strikes an adjacent enemy, including diagonally, favouring your king. It tries to retreat when badly wounded or when your fighters close in with a clear numerical advantage. If the way home is blocked, it fights back. With no reason to retreat and no target, it holds.
+**Practice opponent.** Red spends a random amount from one coin up to its remaining budget when it can recruit. It picks random followers and deploys them and returning reserves on open squares. Its king starts at the centre of its rear column (J4 by default) or the closest available square. It strikes an adjacent enemy, including diagonally, favouring your king. It tries to retreat when badly wounded or when your fighters close in with a clear numerical advantage. If the way home is blocked, it fights back. It looks for a safer square when a boulder is incoming. With no threat or target, it holds.
 
 During deployment, use arrows to navigate and Enter to select a square. In battle, every order starts from your king. Use the number pad with Num Lock on or off, or press **5** to hold.
 
@@ -64,7 +64,9 @@ A king left alone can still fight. To save yours, move back to column A. On a su
 
 The victor gains ground based on its furthest surviving piece, with a minimum of one square. Watch the field slide. Pieces cut off beyond the edge go to the winner’s reserve or die if they belong to the defeated side. Survivors marked **◆** keep their ground and their wounds. Returning reserves marked **R** recover and can be placed again for free. Unspent coins carry over. If a shift fills the winning half and sends its king to reserve, a rear follower joins the reserve to leave room for the king.
 
-Faded crossbones mark a square with a body on it. Skeletons, Ghosts, and Automatons leave no body when destroyed. A number counts multiple bodies on the same square. You can walk across or deploy onto that square. The bones stay on the ground beneath passing pieces and move with the land as the front shifts.
+Faded crossbones mark a square with a body on it. Skeletons, Ghosts, Automatons and Catapults leave no body when destroyed. A number counts multiple bodies on the same square. You can walk across or deploy onto that square. The bones stay on the ground beneath passing pieces and move with the land as the front shifts.
+
+**Incoming boulders.** Orange corners mark the impact square. The dashed outline encloses all nine squares at risk. Each boulder lands after both kings act on the next turn. If a king withdraws first, the warning moves with the land and stays visible during deployment. You can still place pieces there.
 
 By default the coast is 8 squares from the original front in either direction. You can still fight back when you reach it. The withdrawal arrow turns red at the coast. Retreating into the sea loses the war.
 

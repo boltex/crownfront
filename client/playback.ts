@@ -41,6 +41,12 @@ export class PlaybackGate {
 }
 
 export function describe(event: Event) {
+  if (event.kind === "impact") {
+    const where = event.offField ? "beyond the field" : "at " + square(event.center);
+    const victims = event.hits.map(({ target, lethal }) => square(target) +
+      (lethal ? shatters(target) ? " (shattered)" : " (slain)" : ""));
+    return "A boulder landed " + where + (victims.length ? ", hitting " + victims.join(", ") : "") + ".";
+  }
   if (event.kind === "shift") {
     const distance = Math.abs(event.gain);
     let text = (event.gain > 0 ? "Gold" : "Red") + " took " + distance + (distance === 1 ? " square." : " squares.");
@@ -50,6 +56,8 @@ export function describe(event: Event) {
   }
   const name = title(event.actor.side) + " " + event.actor.role + " " + square(event.actor);
   switch (event.kind) {
+    case "launch": return name + " launched a boulder toward " + square(event.center) + ".";
+    case "reload": return name + " wound the winch.";
     case "kingFall": return "The " + title(event.actor.side) + " king fell at " + square(event.actor) + ".";
     case "move": return name + " → " + square(event.to);
     case "touch": return name + (same(event.actor, event.to) ? "" : " → " + square(event.to)) +
@@ -173,6 +181,10 @@ export function eventDuration(event: Event, replay: boolean, actionMs = DEFAULT_
   return actionMs * (replay ? 2 : 1) * (event.kind === "kingFall" ? 2 : 1);
 }
 
+const boulder = `<path d="M-21 -9L-9 -22 10 -20 22 -5 18 12 4 22 -15 16 -23 4Z" fill="#5a5045" stroke="#281e19" stroke-width="4"/>
+  <path d="M-18 -8L-7 -19 9 -17 14 -10 -5 -6 -15 6Z" fill="#b9ab93"/>
+  <path d="M-11 14L4 6 17 -5 15 10 4 18Z" fill="#392e28"/>`;
+
 export async function animateEvent(event: Event, signal: AbortSignal, duration: number) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const animations: Animation[] = [];
@@ -181,7 +193,32 @@ export async function animateEvent(event: Event, signal: AbortSignal, duration: 
     const animation = element.animate(frames, { duration: span, delay, easing: "ease-in-out", fill: "forwards" });
     animations.push(animation);
   }
-  if (event.kind === "kingFall") {
+  if (event.kind === "impact") {
+    // The launcher may no longer exist. The landing uses only the world
+    // square and the occupants recorded after both king orders.
+    paths.innerHTML = `<g transform="translate(${event.center.x * 100 + 50} ${event.center.y * 100 + 50})">
+      <g class="shock">
+        <rect x="-146" y="-146" width="292" height="292" rx="15" stroke="#ffc376" stroke-width="6" fill="#b1492438"/>
+        <circle r="125" fill="none" stroke="#fff2c6" stroke-width="10" stroke-dasharray="42 9 16 3"/>
+        ${Array.from({ length: 12 }, (_, i) => `<path transform="rotate(${i * 30})" fill="#59422f" stroke="#ffe3ad"
+          stroke-width="2" d="M-7 -80L0 -${i % 2 ? 112 : 138} 8 -96 3 -85Z"/>`).join("")}
+      </g><g class="stone">${boulder}</g></g>`;
+    if (!reduced) {
+      animate(paths.querySelector(".stone")!, [
+        { transform: "translateY(-200px) scale(2) rotate(-90deg)", opacity: 0 },
+        { opacity: 1, offset: .15 }, { transform: "translateY(0) scale(1.35)", offset: .48 },
+        { transform: "scale(1.5,.85)", offset: .55 }, { opacity: 0, transform: "scale(.75)" },
+      ]);
+      animate(paths.querySelector(".shock")!, [
+        { opacity: 0, transform: "scale(.12)" }, { opacity: 0, transform: "scale(.12)", offset: .44 },
+        { opacity: 1, transform: "scale(.85)", offset: .66 }, { opacity: 0, transform: "scale(1.1)" },
+      ]);
+    }
+    for (const { target, lethal } of event.hits) {
+      animate(token(target), [{ filter: "brightness(1)" }, { filter: "brightness(1.8)" },
+        { filter: "brightness(1)", opacity: lethal ? 0 : 1 }], duration * .55, duration * .45);
+    }
+  } else if (event.kind === "kingFall") {
     // The attack has already removed the token. Centre the broken crown on
     // the fatal square, even if another piece will occupy it next.
     const { x, y, side } = event.actor;
@@ -258,7 +295,30 @@ export async function animateEvent(event: Event, signal: AbortSignal, duration: 
         { transform: "rotate(12deg)" }, { transform: "rotate(0)" },
       ]);
     }
-    if (event.kind === "touch" || event.kind === "possess" || event.kind === "eject") {
+    if (event.kind === "launch") {
+      const dx = (event.center.x - event.actor.x) * 100;
+      const dy = (event.center.y - event.actor.y) * 100;
+      paths.innerHTML = `<g transform="translate(${event.actor.x * 100 + 50} ${event.actor.y * 100 + 50})">
+        <path d="M0 0Q${dx / 2} ${dy / 2 - 150} ${dx} ${dy}" fill="none" stroke="#fff2c6"
+          stroke-width="5" stroke-dasharray="7 9"/>
+        <g class="stone">${boulder}</g>
+        <circle cx="${dx}" cy="${dy}" r="44" fill="none" stroke="#eb6729" stroke-width="6"/>
+      </g>`;
+      if (!reduced) {
+        // Show the ascent only. The stone stays aloft through the next orders.
+        animate(paths.querySelector(".stone")!, Array.from({ length: 9 }, (_, i) => {
+          const t = i / 16;
+          return { transform: `translate(${dx * t}px,${dy * t - 300 * t * (1-t)}px) scale(${1 + t}) rotate(${i * 14}deg)`,
+            opacity: Math.min(1, (8 - i) / 3) };
+        }));
+      }
+    } else if (event.kind === "reload") {
+      paths.innerHTML = `<g transform="translate(${event.actor.x * 100 + 50} ${event.actor.y * 100 + 50})">
+        <circle r="43" stroke="#59331a" stroke-width="9" fill="none"/>
+        <circle r="43" stroke="#ffd578" stroke-width="7" stroke-dasharray="14 8.5" fill="none"/>
+      </g>`;
+      if (!reduced) animate(paths.querySelector("circle:last-child")!, [{ transform: "rotate(0)" }, { transform: "rotate(90deg)" }]);
+    } else if (event.kind === "touch" || event.kind === "possess" || event.kind === "eject") {
       const from = event.kind === "touch" && !reduced ? event.to : event.actor;
       const to = event.kind === "eject" ? (event.banked ? event.actor : event.ghost) : event.target;
       const dx = (to.x - from.x) * 100;

@@ -1,6 +1,6 @@
 import { at, home, inside, king, leavesBody, other, steps } from "./board.js";
 import type { Cadaver, Cell, LightningArc, Order, Piece, Role, Side } from "./board.js";
-import type { FieldSize } from "./settings.js";
+import { fieldCells, type FieldSize } from "./settings.js";
 import type { Pools } from "./protocol.js";
 import { distanceSquared, nearest, retreat, walk, walkToEdge } from "./tactics.js";
 import type { Movement } from "./tactics.js";
@@ -13,6 +13,7 @@ export type RoleState = Readonly<{
   shamanRetreating?: boolean;
   witchCycle?: number;
   ghostContact?: string;
+  reload?: number;
 }>;
 type Actor = Readonly<Piece & {
   slot: number;
@@ -46,6 +47,8 @@ export type Decision = (Movement
   | { kind: "steal"; king: Piece }
   | { kind: "sweep"; targets: Piece[] }
   | { kind: "blast"; end: Cell; targets: Piece[] }
+  | { kind: "launch"; center: Cell }
+  | { kind: "reload" }
   | { kind: "lightning"; arcs: LightningArc[] }
 ) & {
   // Replace the actor's private state for its next activation, even within this turn.
@@ -239,6 +242,14 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
     return { kind: "lightning", arcs: lightningArcs(actor, enemy, field.units) };
   },
 
+  catapult(actor, field) {
+    const reload = actor.roleState?.reload ?? 0;
+    if (reload > 0) return { kind: "reload", nextState: { reload: reload - 1 } };
+    const center = aimCatapult(actor, field);
+    if (!center) return { kind: "hold" };
+    return { kind: "launch", center, nextState: { reload: 2 } };
+  },
+
   efreet(actor, field) {
     if (lowHealth(actor)) return retreat(actor, field);
     // This innate attack can start on an Automaton. Only the first target must be hostile.
@@ -356,8 +367,40 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
 };
 
 export const FED_GHOUL_HP = 108; // 120% of the starting 90 in each channel.
-const immuneToConversion = new Set<Role>(["king", "skeleton", "zombie", "ghoul", "ghost", "automaton"]);
+const immuneToConversion = new Set<Role>(["king", "skeleton", "zombie", "ghoul", "ghost", "automaton", "catapult"]);
 const cannotRevive = new Set<Role>(["priest", "zombie", "skeleton"]);
+
+/**
+ * An empty square can cover more enemies than any occupied one. On equal
+ * counts prefer a direct hit, then the closer square, then board order.
+ * Save only the square so later movement can change who gets hit.
+ */
+function aimCatapult(actor: Actor, field: Field): Cell | undefined {
+  const enemies = field.units.filter(u => u.side !== actor.side);
+  if (!enemies.length) return;
+  let best: Cell | undefined;
+  let bestScore = 0;
+  for (const cell of fieldCells(field.settings)) {
+    // Two points per enemy in the area, one extra for a direct hit.
+    let score = 0;
+    for (const enemy of enemies) {
+      const range = steps(cell, enemy);
+      if (range <= 1) score += range === 0 ? 3 : 2;
+    }
+    if (!best || score > bestScore ||
+        (score === bestScore && distanceSquared(actor, cell) < distanceSquared(actor, best))) {
+      best = cell;
+      bestScore = score;
+    }
+  }
+  return best;
+}
+
+/** Contusion is the only damage channel affected by falling stone. */
+export function boulderDamage(center: Cell, cell: Cell): number {
+  const range = steps(center, cell);
+  return range === 0 ? 80 : range === 1 ? 30 : 0;
+}
 
 /** Take up to two steps home. The second can carry the piece into reserve. */
 function fastRetreat(actor: Actor, field: Field): Decision {
@@ -468,12 +511,12 @@ const courage: Pools = [55, 55, 35, 35];
 const lowHealth = (actor: Actor, threshold: Readonly<Pools> = courage) =>
   actor.hp.some((hp, i) => hp < threshold[i]!);
 
-// Squires can arm these roles. Other support pieces also follow kings, Wizards and Efreet.
+// Squires can arm these roles. Other support pieces can follow any combatant.
 const fighters = new Set<Role>(["knight", "mercenary", "archer", "elf", "wolf", "beast", "samurai",
   "zombie", "skeleton", "ghoul", "guard", "pikemen", "barbarian", "berserker", "amazon", "monk", "automaton", "ogre"]);
 
 export const canFight = (unit: Piece) =>
-  unit.role === "king" || unit.role === "wizard" || unit.role === "efreet" || fighters.has(unit.role);
+  unit.role === "king" || unit.role === "wizard" || unit.role === "efreet" || unit.role === "catapult" || fighters.has(unit.role);
 
 /**
  * Give an idle Healer, Shaman or Necromancer a friendly combatant to

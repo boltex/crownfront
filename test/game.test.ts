@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { afterEvent, describe } from "../client/playback.js";
 import { DEFAULT_SETTINGS } from "../shared/settings.js";
-import { deploymentSpace, fallenAfter, inside, king, legal, other, pillarsAfter, square } from "../shared/board.js";
+import { bouldersAfter, deploymentSpace, fallenAfter, inside, king, legal, other, pillarsAfter, square } from "../shared/board.js";
 import type { Cell, Role, Side } from "../shared/board.js";
 import { aiOrder, deployAI } from "../server/ai.js";
 import { advance, buy, deployKing, initiative, nextBattle, opening, place,
@@ -44,7 +44,7 @@ function flank(...units: Unit[]) {
 }
 
 function actorIds(b: Battle) {
-  return b.events.flatMap(e => e.kind === "shift" ? [] : [e.actor.id]);
+  return b.events.flatMap(e => "actor" in e ? [e.actor.id] : []);
 }
 
 function visible({ id, side, role, source, x, y, asleep, possession }: Unit): VisibleUnit {
@@ -367,6 +367,7 @@ test("public events replay the final board exactly and never disclose hidden val
       const gold = i % 3 === 0 && k.x === 0 ? "withdraw" : choices[(i + step) % choices.length]!;
       const n = resolve(b, { gold, red: aiOrder(b, "red") });
       assert.deepEqual(n.events.reduce(afterEvent, b.units.map(visible)), n.units.map(visible));
+      assert.deepEqual(n.events.reduce(bouldersAfter, b.boulders), n.boulders);
       assert.deepEqual(n.events.reduce(fallenAfter, b.fallen.map(publicCell)), n.fallen.map(publicCell));
       assert.doesNotMatch(JSON.stringify(n.events), /"(hp|max|power|damage|hitsTaken|armour|cost|regenerate|roleState|nextState|strength)":/);
       assert.equal(new Set(n.units.map(square)).size, n.units.length);
@@ -764,7 +765,7 @@ test("wolves run up to two steps, stop at contact and bite only when starting in
     const enemy = unit("red", "knight", 2 + distance, 3);
     const b = flank(wolf, enemy);
     const n = resolve(b, hold(b));
-    const actions = n.events.filter(e => e.kind !== "shift" && e.actor.id === wolf.id);
+    const actions = n.events.filter(e => "actor" in e && e.actor.id === wolf.id);
     assert.deepEqual(actions.map(e => e.kind), distance === 1 ? ["hit"] : distance === 2 ? ["move"] : ["move", "move"]);
     assert.equal(n.units.find(u => u.id === wolf.id)!.x, 2 + Math.min(2, distance - 1));
     assert.deepEqual(n.units.find(u => u.id === enemy.id)!.hp, distance === 1 ? [160,124,99,59] : enemy.hp);
@@ -778,7 +779,7 @@ test("a Beast strikes once at contact, including after either of its two steps",
     const enemy = unit("red", "knight", 2 + distance, 3);
     const b = flank(beast, enemy);
     const n = resolve(b, hold(b));
-    const actions = n.events.filter(e => e.kind !== "shift" && e.actor.id === beast.id);
+    const actions = n.events.filter(e => "actor" in e && e.actor.id === beast.id);
     const expected = Array(Math.min(distance - 1, 2)).fill("move");
     if (distance <= 3) expected.push("hit");
     assert.deepEqual(actions.map(e => e.kind), expected);
@@ -1279,7 +1280,7 @@ test("a Witch charges in place at a safe distance and casts on activations 3, 8,
   const casts: number[] = [];
   for (let tick = 1; tick <= 20; tick++) {
     const n = resolve(b, hold(b));
-    const events = n.events.filter(e => e.kind !== "shift" && e.actor.id === witch.id);
+    const events = n.events.filter(e => "actor" in e && e.actor.id === witch.id);
     assert.equal(events.length, 1);
     const action = events[0]!;
     if (action.kind === "polymorph") {
@@ -1393,7 +1394,7 @@ test("a missing partner spends the Witch's attempt, sleep pauses it and a bonus 
     const n = resolve(b, hold(b));
     assert.equal(n.events[2]?.kind, "hold");
     assert.equal(square(n.units.find(u => u.id === witch.id)!), square(witch));
-    assert.equal(resolve(n, hold(n)).events.find(e => e.kind !== "shift" && e.actor.id === witch.id)?.kind, "cooldown");
+    assert.equal(resolve(n, hold(n)).events.find(e => "actor" in e && e.actor.id === witch.id)?.kind, "cooldown");
   }
   const sleeper = unit("gold", "witch", 4, 3, 2);
   sleeper.roleState = { witchCycle: 2 };
@@ -1509,6 +1510,118 @@ test("sleep follows survivors through a shift and clears on return from reserve"
   assert.equal(next.units.find(u => u.id === front.id)?.asleep, true);
   assert.equal(next.reserve.find(u => u.id === rear.id)?.asleep, undefined);
   assert.equal(end.reserve.find(u => u.id === rear.id)?.asleep, true);
+});
+
+test("a Catapult can aim between enemies and prefers a direct hit on equal coverage", () => {
+  const engine = unit("gold", "catapult", 1, 3);
+  const b = flank(engine, unit("red", "knight", 5, 2), unit("red", "knight", 7, 4, 2));
+  const shot = rules.catapult(engine, b);
+  assert.ok(shot.kind === "launch");
+  assert.deepEqual(shot.center, { x: 6, y: 3 });
+  b.units.push(unit("red", "knight", 5, 3, 3));
+  b.units.find(u => u.slot === 2)!.x = 6;
+  const direct = rules.catapult(engine, b);
+  assert.ok(direct.kind === "launch");
+  assert.deepEqual(direct.center, { x: 5, y: 3 });
+});
+
+test("a shot outlives a wrecked Catapult and follows neither king nor launcher", () => {
+  const b = position(unit("gold", "king", 0, 0), unit("red", "king", 9, 6), unit("red", "knight", 5, 3));
+  const engine = buy(b, "gold", "catapult")!;
+  assert.deepEqual(engine.hp, [40, 80, 40, 80]);
+  assert.equal(engine.coin, undefined);
+  assert.ok(place(b, "gold", engine.id, { x: 4, y: 3 }));
+  engine.hp[0] = 25;
+  const launched = resolve(b, hold(b));
+  assert.deepEqual(launched.events.map(e => e.kind), ["hold", "hold", "launch", "hit"]);
+  assert.deepEqual(launched.fallen, []);
+  assert.deepEqual(launched.boulders, [{ x: 5, y: 3 }]);
+  assert.ok(!launched.units.some(u => u.id === engine.id));
+  const landed = resolve(launched, hold(launched));
+  assert.deepEqual(landed.events.map(e => e.kind), ["hold", "hold", "impact", "move"]);
+  assert.deepEqual(landed.units.find(u => u.role === "knight")!.hp, [170, 50, 100, 60]);
+  assert.deepEqual(landed.boulders, []);
+  assert.deepEqual(launched.boulders, [{ x: 5, y: 3 }]);
+});
+
+test("overlapping impacts hit both armies, respect armour and remove casualties before their slots", () => {
+  const direct = unit("red", "knight", 5, 3);
+  const ally = unit("gold", "monk", 4, 2);
+  const enemy = unit("red", "guard", 6, 4, 2);
+  const outside = unit("gold", "guard", 3, 3, 2);
+  direct.hp[1] = 80;
+  direct.coin = true;
+  // Isolate the impacts from any subsequent melee attacks.
+  ally.asleep = enemy.asleep = outside.asleep = true;
+  ally.armour = [20, 20];
+  const b = flank(direct, ally, enemy, outside);
+  b.boulders = [{ x: 5, y: 3 }, { x: 5, y: 3 }];
+  const n = resolve(b, hold(b));
+  const impacts = n.events.filter(e => e.kind === "impact");
+  assert.deepEqual(impacts.map(e => e.hits.map(h => square(h.target))), [["F4","E3","G5"], ["E3","G5"]]);
+  assert.ok(!actorIds(n).includes(direct.id));
+  assert.deepEqual(n.fallen, [{ x: 5, y: 3, identity: { side: "red", role: "knight" }, coin: true }]);
+  assert.equal(n.units.find(u => u.id === ally.id)!.hp[1], 140);
+  assert.equal(n.units.find(u => u.id === enemy.id)!.hp[1], 150);
+  assert.deepEqual(n.units.find(u => u.id === outside.id)!.hp, outside.hp);
+  assert.deepEqual(n.events.reduce(bouldersAfter, b.boulders), []);
+  assert.deepEqual(n.events.reduce(afterEvent, b.units.map(visible)), n.units.map(visible));
+  assert.deepEqual(n.events.reduce(fallenAfter, [] as Cell[]), n.fallen.map(publicCell));
+});
+
+test("an incoming boulder allows a king to dodge or a Priest to revive it before the result", () => {
+  const b = flank();
+  b.boulders = [{ x: 0, y: 0 }];
+  const dead = resolve(b, hold(b));
+  assert.equal(dead.result?.winner, "red");
+  assert.deepEqual(dead.events.map(e => e.kind), ["hold", "hold", "impact", "kingFall"]);
+  const dodged = resolve(b, { ...hold(b), gold: { x: 1, y: 1 } });
+  assert.equal(king(dodged.units, "gold")!.hp[1], 50);
+  const priest = unit("gold", "priest", 1, 0);
+  priest.armour = [20, 20];
+  b.units.push(priest);
+  const saved = resolve(b, hold(b));
+  assert.equal(saved.result, undefined);
+  assert.equal(king(saved.units, "gold")!.hp[1], 10);
+  assert.deepEqual(saved.events.map(e => e.kind), ["hold", "hold", "impact", "kingFall", "revive"]);
+});
+
+test("withdrawal shifts a pending shot through deployment and a newly deployed piece can be hit", () => {
+  const b = flank();
+  b.boulders = [{ x: 5, y: 3 }];
+  const end = resolve(b, { ...hold(b), red: "withdraw" });
+  assert.deepEqual(end.boulders, [{ x: 4, y: 3 }]);
+  assert.deepEqual(end.events.reduce(bouldersAfter, b.boulders), end.boulders);
+  const fresh = nextBattle(end);
+  deployKing(fresh, "gold");
+  deployKing(fresh, "red");
+  const target = buy(fresh, "gold", "archer")!;
+  assert.ok(place(fresh, "gold", target.id, fresh.boulders[0]!));
+  const n = resolve(fresh, hold(fresh));
+  assert.deepEqual(n.events.map(e => e.kind), ["hold", "hold", "impact"]);
+  assert.equal(n.fallen[0]?.identity?.role, "archer");
+  assert.equal(n.boulders.length, 0);
+});
+
+test("an off-field landing still splashes the edge and consumes the shot", () => {
+  const b = flank();
+  b.boulders = [{ x: -1, y: 0 }];
+  const n = resolve(b, hold(b));
+  assert.equal(king(n.units, "gold")!.hp[1], 50);
+  assert.match(describe(n.events[2]!), /beyond the field/);
+  assert.deepEqual(n.boulders, []);
+});
+
+test("two reload activations are required, including Sorcerer bonuses but excluding sleep", () => {
+  const b = flank(unit("gold", "sorcerer", 1, 3), unit("gold", "catapult", 2, 3, 2));
+  const first = resolve(b, hold(b));
+  assert.deepEqual(first.events.slice(2).map(e => e.kind), ["cast", "launch", "reload"]);
+  first.units.find(u => u.role === "catapult")!.asleep = true;
+  const second = resolve(first, { ...hold(first), red: { x: 8, y: 6 } });
+  assert.deepEqual(second.events.slice(2).map(e => e.kind), ["impact", "cast", "wake", "reload"]);
+  const third = resolve(second, hold(second));
+  assert.deepEqual(third.events.slice(2).map(e => e.kind), ["cast", "launch", "reload"]);
+  assert.equal(square(third.units.find(u => u.role === "catapult")!), "C4");
 });
 
 test("an Efreet closes to contact and fires through an Automaton without chaining or hitting a third square", () => {

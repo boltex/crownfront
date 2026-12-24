@@ -236,6 +236,31 @@ test("a Fairy can put a Knight to sleep after it acts and rewind the visible eff
   }
 });
 
+test("Catapult warnings survive private deployment and replay and disappear on rewind to before launch", () => {
+  const g = new Practice(false, 0, () => 0);
+  const bought = act(g, { type: "buy", role: "catapult" }).battle;
+  assert.equal(bought.coins.gold, 9);
+  act(g, { type: "place", id: bought.reserve.at(-1)!.id, to: { x: 4, y: 0 } });
+  const before = act(g, { type: "deploy" }).battle;
+  const order = { type: "order", order: { x: 0, y: 3 } };
+  const fired = act(g, order).battle;
+  assert.deepEqual(fired.boulders, [{ x: 5, y: 0 }]);
+  assert.deepEqual(act(g, { type: "rewind" }).battle, before);
+  assert.deepEqual(act(g, order).battle, fired);
+  const end = act(g, { type: "order", order: "withdraw" }).battle;
+  assert.deepEqual(end.boulders, [{ x: 6, y: 0 }]);
+  const placement = act(g, { type: "next" }).battle;
+  assert.deepEqual(placement.boulders, end.boulders);
+  assert.deepEqual(placement.events, []);
+  const next = act(g, { type: "deploy" }).battle;
+  const landed = act(g, order).battle;
+  assert.equal(landed.events[2]!.kind, "impact");
+  assert.deepEqual(landed.boulders, []);
+  assert.doesNotMatch(JSON.stringify(landed), /"(hp|max|armour|roleState|debug)":/);
+  assert.deepEqual(act(g, { type: "rewind" }).battle, next);
+  assert.deepEqual(act(g, order).battle, landed);
+});
+
 test("a purchased Efreet fires from E1 through the Knight on F1 and rewinds cleanly", () => {
   const g = new Practice(true, 0, () => 0);
   const bought = act(g, { type: "buy", role: "efreet" }).battle;

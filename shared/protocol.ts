@@ -28,6 +28,7 @@ export type View = {
     coins: { gold: number; red?: number };
     fallen: Cell[];
     pillars: Cell[];
+    boulders: Cell[];
     turn: number;
     round: number;
     front: number;

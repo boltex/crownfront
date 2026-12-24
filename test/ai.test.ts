@@ -44,6 +44,19 @@ test("the same recruits can land on different squares and the budget can be save
   assert.equal(full.units.filter(u => u.role === "necromancer").length, 9);
 });
 
+test("the practice king dodges overlapping impacts without stepping onto a pillar or occupied square", () => {
+  const b = opening();
+  deployKing(b, "gold");
+  deployKing(b, "red");
+  b.boulders = [{ x: 9, y: 3 }, { x: 9, y: 2 }];
+  b.pillars.push({ x: 9, y: 4 });
+  assert.deepEqual(aiOrder(b, "red"), { x: 8, y: 4 });
+  assert.ok(place(b, "red", buy(b, "red", "knight")!.id, { x: 8, y: 4 }));
+  assert.deepEqual(aiOrder(b, "red"), { x: 8, y: 3 });
+  b.boulders = [{ x: 8, y: 2 }];
+  assert.deepEqual(aiOrder(b, "red"), { x: 9, y: 3 });
+});
+
 test("either king strikes diagonally, keeps fighting after two blows and retreats when badly hurt", () => {
   let b = opening();
   deployKing(b, "gold");
