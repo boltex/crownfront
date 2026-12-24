@@ -25,6 +25,7 @@ const lore: Record<Role | "pillar", string> = {
   priest: "The chapel keeps two registers, one for baptisms and one for burials. In the oldest volumes, a few names appear twice.",
   elf: "A silver leaf pinned behind the ear marks a promise made before the oldest tree in the valley.",
   wolf: "The shepherds of the north road still leave a bowl of milk outside on the longest night.",
+  beast: "The keeper swears he brought back only one striped cub. On foggy mornings, two sets of tracks circle his tent.",
   samurai: "Beneath the lacquer of each helm lies a poem. The smith alone has read them all.",
   barbarian: "Every axe in the north bears two names. One belongs to the smith. The other belongs to the tree.",
   berserker: "The old smith swears he forged a single axe that winter. Both bear his mark.",

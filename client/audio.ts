@@ -6,14 +6,14 @@ export function cueFor(event: Event) {
   if (event.kind === "heal" && event.actor.role === "shaman") return "lifegift";
   if ((event.kind === "move" || event.kind === "hold") && event.actor.role === "flagbearer") return "banner";
   if (event.kind === "move" && (event.actor.role === "knight" || event.actor.role === "guard")) return "armor";
-  if (event.kind === "move" && event.actor.role === "wolf") return "paws";
+  if (event.kind === "move" && (event.actor.role === "wolf" || event.actor.role === "beast")) return "paws";
   if (event.kind === "move" && event.actor.role === "fairy") return "flutter";
   if (event.kind === "move" && event.actor.role === "ghost") return "drift";
   if (event.kind === "hit" && event.lethal && shatters(event.target)) return "shatter";
   if (event.kind === "hit") {
     if (event.actor.role === "archer" || event.actor.role === "elf" || event.actor.role === "amazon") return "bow";
     if (event.actor.role === "pikemen") return "thrust";
-    if (event.actor.role === "zombie" || event.actor.role === "wolf" || event.actor.role === "ghoul") return "bite";
+    if (["zombie", "wolf", "beast", "ghoul"].includes(event.actor.role)) return "bite";
     return "blade";
   }
   return event.kind;

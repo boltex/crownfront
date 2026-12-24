@@ -5,7 +5,7 @@ export const FOLLOWER_COST = 1;
 export const RECRUITS = ["knight", "mercenary", "archer", "elf", "wolf", "samurai",
   "healer", "sorcerer", "zombie", "necromancer", "guard", "pikemen", "ghoul",
   "shaman", "squire", "flagbearer", "barbarian", "wizard", "fairy", "witch", "ghost", "amazon", "leprechaun",
-  "monk", "automaton", "ogre", "priest"] as const;
+  "monk", "automaton", "ogre", "priest", "beast"] as const;
 export const ROLES = ["king", ...RECRUITS, "skeleton", "berserker"] as const;
 export type Role = typeof ROLES[number];
 export type Follower = typeof RECRUITS[number];
@@ -56,7 +56,7 @@ export const friendlyHalf = (cell: Cell, side: Side, size: FieldSize) =>
   side === "gold" ? cell.x < size.width / 2 : cell.x >= size.width / 2;
 
 export const shatters = (piece: Piece) => piece.role === "skeleton" || piece.role === "automaton";
-const leavesBody = (piece: Piece) => !shatters(piece) && piece.role !== "ghost";
+export const leavesBody = (piece: Piece) => !shatters(piece) && piece.role !== "ghost";
 
 // Pillars are terrain. They keep their place in the world even outside the viewport.
 export function pillarsAfter(pillars: Cell[], event: Event): Cell[] {

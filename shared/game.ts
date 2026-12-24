@@ -44,6 +44,7 @@ const base: Record<Role, Pools> = {
   archer: [100, 80, 80, 100],
   elf: [110, 90, 90, 120],
   wolf: [40, 60, 60, 60],
+  beast: [100, 100, 100, 100],
   samurai: [100, 100, 70, 60],
   barbarian: [120, 160, 80, 80],
   berserker: [140, 180, 180, 140],
@@ -76,6 +77,7 @@ const damage: Partial<Record<Role, Pools>> = {
   archer: [10, 2, 1, 1],
   elf: [12, 2, 1, 1],
   wolf: [10, 6, 1, 1],
+  beast: [22, 6, 0, 0],
   samurai: [25, 1, 1, 1],
   barbarian: [18, 14, 1, 1],
   berserker: [24, 18, 1, 1],
@@ -152,8 +154,8 @@ export function buy(b: Battle, side: Side, role: unknown): Unit | undefined {
   const slot = nextSlot(b, side);
   const recruits = Array.from({ length: recruitCount(recruit) }, (_, i) =>
     createUnit(side, recruit, slot + i, b.round));
-  // The wolves' trainer keeps their fee.
-  if (recruit !== "wolf") recruits[0]!.coin = true;
+  // Animal trainers keep the fee, so their charges never receive a coin.
+  if (recruit !== "wolf" && recruit !== "beast") recruits[0]!.coin = true;
   b.coins[side] -= FOLLOWER_COST;
   b.reserve.push(...recruits);
   return recruits[0];

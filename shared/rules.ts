@@ -1,4 +1,4 @@
-import { at, home, inside, king, other, steps } from "./board.js";
+import { at, home, inside, king, leavesBody, other, steps } from "./board.js";
 import type { Cadaver, Cell, LightningArc, Order, Piece, Role, Side } from "./board.js";
 import type { FieldSize } from "./settings.js";
 import type { Pools } from "./protocol.js";
@@ -146,6 +146,11 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
     } };
   },
 
+  beast(actor, field) {
+    if (actor.hp.some(hp => hp < 70)) return fastRetreat(actor, field);
+    return pounce(actor, field, 2);
+  },
+
   samurai(actor, field) {
     const enemy = nearestEnemy(actor, field.units);
     if (!enemy) return { kind: "hold" };
@@ -248,11 +253,7 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
 
   fairy(actor, field) {
     const enemy = nearest(actor, field.units.filter(u => u.side !== actor.side && u.role !== "king" && acceptsSpell(u)));
-    if (!enemy || lowHealth(actor)) {
-      const first = retreat(actor, field);
-      // Recheck the path after landing. The second step can take her off the field.
-      return first.kind === "move" ? { ...first, nextStep: retreat } : first;
-    }
+    if (!enemy || lowHealth(actor)) return fastRetreat(actor, field);
     if (steps(actor, enemy) === 1) return { kind: "sleep", target: enemy };
     return walk(actor, enemy, field);
   },
@@ -309,9 +310,16 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
     if (lowHealth(actor, priestRetreatHP)) return retreat(actor, field);
     const body = nearestBody(actor, field, c => c.identity?.side === actor.side &&
       !cannotRevive.has(c.identity.role));
-    if (!body?.identity) return { kind: "hold" };
-    if (steps(actor, body) === 1) return { kind: "revive", body, role: body.identity.role, costFraction: 0.2 };
-    return walk(actor, body, field);
+    if (body?.identity) {
+      if (steps(actor, body) === 1) return { kind: "revive", body, role: body.identity.role, costFraction: 0.2 };
+      return walk(actor, body, field);
+    }
+
+    // Stay beside the closest ally whose race can leave a revivable body.
+    const ally = nearest(actor, field.units.filter(u =>
+      u.side === actor.side && leavesBody(u) && !cannotRevive.has(u.role)));
+    if (!ally || steps(actor, ally) === 1) return { kind: "hold" };
+    return walk(actor, ally, field);
   },
 
   leprechaun(actor, field) {
@@ -336,6 +344,26 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
 export const FED_GHOUL_HP = 108; // 120% of the starting 90 in each channel.
 const immuneToConversion = new Set<Role>(["king", "skeleton", "zombie", "ghoul", "ghost", "automaton"]);
 const cannotRevive = new Set<Role>(["king", "priest", "zombie", "skeleton"]);
+
+/** Take up to two steps home. The second can carry the piece into reserve. */
+function fastRetreat(actor: Actor, field: Field): Decision {
+  const first = retreat(actor, field);
+  return first.kind === "move" ? { ...first, nextStep: retreat } : first;
+}
+
+/**
+ * Recheck the nearest enemy after each step, including the last one.
+ * Contact ends the chase with a single strike, even if a step remains.
+ */
+function pounce(actor: Actor, field: Field, stepsLeft: number): Decision {
+  const enemy = nearest(actor, field.units.filter(u => u.side !== actor.side));
+  if (!enemy) return { kind: "hold" };
+  if (steps(actor, enemy) === 1) return contactStrike(actor, enemy);
+  if (!stepsLeft) return { kind: "hold" };
+  const step = walk(actor, enemy, field);
+  if (step.kind !== "move") return step;
+  return { ...step, nextStep: (beast, current) => pounce(beast, current, stepsLeft - 1) };
+}
 
 /**
  * Choose both forms from the Witch's current square across the whole field.
@@ -427,7 +455,7 @@ const lowHealth = (actor: Actor, threshold: Readonly<Pools> = courage) =>
   actor.hp.some((hp, i) => hp < threshold[i]!);
 
 // Squires can arm these roles. Other support pieces can also follow the king or a Wizard.
-const fighters = new Set<Role>(["knight", "mercenary", "archer", "elf", "wolf", "samurai",
+const fighters = new Set<Role>(["knight", "mercenary", "archer", "elf", "wolf", "beast", "samurai",
   "zombie", "skeleton", "ghoul", "guard", "pikemen", "barbarian", "berserker", "amazon", "monk", "automaton", "ogre"]);
 
 export const canFight = (unit: Piece) => unit.role === "king" || unit.role === "wizard" || fighters.has(unit.role);

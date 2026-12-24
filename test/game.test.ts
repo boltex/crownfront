@@ -450,6 +450,26 @@ test("a Priest approaches the nearest eligible, uncovered friendly cadaver", () 
   assert.deepEqual(rules.priest(priest, b), { kind: "hold" });
 });
 
+test("an idle Priest follows the closest revivable ally, including support roles, and stops beside it", () => {
+  const priest = unit("gold", "priest", 3, 3);
+  const b = position(unit("gold", "king", 2, 3), unit("red", "king", 9, 6), priest,
+    unit("gold", "ghost", 2, 2, 2), unit("gold", "automaton", 3, 2, 3),
+    unit("gold", "skeleton", 4, 2, 4), unit("gold", "zombie", 2, 4, 5),
+    unit("gold", "priest", 3, 4, 6), unit("red", "knight", 4, 4));
+  assert.deepEqual(rules.priest(priest, b), { kind: "hold" });
+  b.units.push(unit("gold", "knight", 0, 3, 7), unit("gold", "healer", 5, 3, 8));
+  assert.deepEqual(rules.priest(priest, b), { kind: "move", to: { x: 4, y: 3 } });
+  priest.x = 4;
+  assert.deepEqual(rules.priest(priest, b), { kind: "hold" });
+});
+
+test("a wounded Priest retreats instead of following an ally", () => {
+  const priest = unit("gold", "priest", 3, 3);
+  const b = flank(priest, unit("gold", "beast", 5, 3, 2));
+  priest.hp[0] = 34;
+  assert.deepEqual(rules.priest(priest, b), { kind: "move", to: { x: 2, y: 3 } });
+});
+
 test("a Priest revives a newly killed ally as its own race with ten HP in every pool", () => {
   const red = unit("red", "king", 5, 3);
   const b = position(unit("gold", "king", 0, 0), red);
@@ -706,6 +726,66 @@ test("wolves run up to two steps, stop at contact and bite only when starting in
     assert.equal(n.units.find(u => u.id === wolf.id)!.x, 2 + Math.min(2, distance - 1));
     assert.deepEqual(n.units.find(u => u.id === enemy.id)!.hp, distance === 1 ? [160,124,99,59] : enemy.hp);
   }
+});
+
+test("a Beast strikes once at contact, including after either of its two steps", () => {
+  for (const distance of [1, 2, 3, 4]) {
+    const beast = unit("gold", "beast", 2, 3);
+    beast.hp.fill(70);
+    const enemy = unit("red", "knight", 2 + distance, 3);
+    const b = flank(beast, enemy);
+    const n = resolve(b, hold(b));
+    const actions = n.events.filter(e => e.kind !== "shift" && e.actor.id === beast.id);
+    const expected = Array(Math.min(distance - 1, 2)).fill("move");
+    if (distance <= 3) expected.push("hit");
+    assert.deepEqual(actions.map(e => e.kind), expected);
+    assert.deepEqual(n.units.find(u => u.id === enemy.id)!.hp, distance <= 3 ? [148, 124, 100, 60] : enemy.hp);
+    assert.deepEqual(n.events.reduce(afterEvent, b.units.map(visible)), n.units.map(visible));
+  }
+});
+
+test("a Beast checks for closer prey after sidestepping a pillar", () => {
+  const beast = unit("gold", "beast", 2, 3);
+  const closer = unit("red", "knight", 3, 5, 2);
+  const b = flank(beast, unit("red", "knight", 4, 3), closer);
+  b.pillars = [{ x: 3, y: 3 }];
+  const n = resolve(b, hold(b));
+  assert.deepEqual(n.events.flatMap(e => e.kind === "hit" && e.actor.id === beast.id
+    ? [[square(e.actor), e.target.id]] : []), [["D5", closer.id]]);
+});
+
+test("a Beast below 70 in any pool flees two steps even with prey beside it", () => {
+  for (const channel of [0, 1, 2, 3]) {
+    const beast = unit("gold", "beast", 3, 3);
+    beast.hp[channel] = 69;
+    const b = position(unit("gold", "king", 0, 0), unit("red", "king", 4, 3), beast);
+    const n = resolve(b, hold(b));
+    assert.deepEqual(n.events.map(e => e.kind), ["hold", "hold", "move", "move"]);
+    assert.equal(square(n.units.find(u => u.id === beast.id)!), "B4");
+    const gone = resolve(n, hold(n));
+    assert.deepEqual(gone.events.map(e => e.kind), ["hold", "hold", "move", "withdraw"]);
+    assert.equal(gone.reserve[0]?.id, beast.id);
+  }
+});
+
+test("one coin hires one Beast and stays with its keeper through death and revival", () => {
+  const red = unit("red", "king", 5, 3);
+  const b = position(unit("gold", "king", 0, 0), red);
+  const beast = buy(b, "gold", "beast")!;
+  assert.equal(b.coins.gold, 9);
+  assert.equal(b.reserve.length, 1);
+  assert.deepEqual(beast.hp, [100, 100, 100, 100]);
+  assert.equal(beast.coin, undefined);
+  assert.ok(place(b, "gold", beast.id, { x: 4, y: 3 }));
+  beast.hp[0] = 17;
+  const died = resolve(b, { ...hold(b), red: beast });
+  assert.deepEqual(died.fallen, [{ x: 4, y: 3, identity: { side: "gold", role: "beast" } }]);
+  died.units.push(unit("gold", "priest", 3, 2));
+  const revived = resolve(died, hold(died));
+  const restored = revived.units.find(u => u.role === "beast")!;
+  assert.deepEqual(restored.hp, [10, 10, 10, 10]);
+  assert.equal(restored.coin, undefined);
+  assert.equal(revived.fallen.length, 0);
 });
 
 test("a wolf checks the new square before its second step and sorcery grants another whole action", () => {
