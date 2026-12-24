@@ -161,6 +161,9 @@
   <symbol id="withdraw" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M21 12H4m7-7-7 7 7 7"/></symbol>
   <symbol id="sound" viewBox="0 0 24 24"><path fill="currentColor" d="M2 9h4l6-5v16l-6-5H2Z"/><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M15 8q4 4 0 8m3-11q7 7 0 14"/></symbol>
   <symbol id="muted" viewBox="0 0 24 24"><path fill="currentColor" d="M2 9h4l6-5v16l-6-5H2Z"/><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="m16 9 6 6m0-6-6 6"/></symbol>
+  <symbol id="leprechaun" viewBox="0 0 48 48">
+    <path fill="currentColor" fill-rule="evenodd" d="M12 6H36L33 27H43Q46 27 46 32Q24 41 2 32Q2 27 5 27H15ZM11 20V26H37V20ZM19 19H29V27H19ZM22 21V25H26V21Z"/>
+  </symbol>
   <symbol id="coin" viewBox="0 0 24 24">
     <circle cx="12" cy="13" r="10.5" fill="#935719"/>
     <circle cx="12" cy="11" r="10" fill="#ffc85c" stroke="#ffe79b"/>

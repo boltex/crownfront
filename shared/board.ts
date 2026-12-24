@@ -4,13 +4,14 @@ import type { FieldSize, WarSettings } from "./settings.js";
 export const FOLLOWER_COST = 1;
 export const RECRUITS = ["knight", "mercenary", "archer", "elf", "wolf", "samurai",
   "healer", "sorcerer", "zombie", "necromancer", "guard", "pikemen", "ghoul",
-  "shaman", "squire", "flagbearer", "barbarian", "wizard", "fairy", "witch", "ghost", "amazon"] as const;
+  "shaman", "squire", "flagbearer", "barbarian", "wizard", "fairy", "witch", "ghost", "amazon", "leprechaun"] as const;
 export const ROLES = ["king", ...RECRUITS, "skeleton", "berserker"] as const;
 export type Role = typeof ROLES[number];
 export type Follower = typeof RECRUITS[number];
 export const recruitCount = (role: Follower) => role === "wolf" ? 2 : 1;
 export type Side = "gold" | "red";
 export type Cell = { x: number; y: number };
+export type Cadaver = Cell & { coin?: true };
 export type Order = Cell | "withdraw";
 export type Piece = Cell & { id: string; side: Side; role: Role; asleep?: true };
 export type LightningArc = { from: Cell; target: Piece };
@@ -27,6 +28,8 @@ export type Action =
   | { kind: "move"; actor: Piece; to: Cell }
   | { kind: "hit" | "heal" | "cast" | "equip"; actor: Piece; target: Piece; lethal?: boolean };
 export type Event = Action
+  | { kind: "loot"; actor: Piece; body: Cell }
+  | { kind: "steal"; actor: Piece; king: Piece }
   | { kind: "raise"; actor: Piece; target: Piece }
   | { kind: "devour"; actor: Piece; target: Cell }
   | { kind: "convert"; actor: Piece; target: Piece; zombie: Piece }
@@ -61,21 +64,29 @@ export function pillarsAfter(pillars: Cell[], event: Event): Cell[] {
 // Each entry is one body, even off screen. Skeletons and Ghosts leave any
 // bodies that were already underneath them untouched.
 export function fallenAfter(fallen: Cell[], event: Event): Cell[] {
+  return cadaversAfter(fallen, event);
+}
+
+export function cadaversAfter(fallen: Cadaver[], event: Event, hasCoin: (piece: Piece) => boolean = () => false): Cadaver[] {
+  const cadaver = (piece: Piece): Cadaver => ({ x: piece.x, y: piece.y, ...(hasCoin(piece) && { coin: true }) });
   if (event.kind === "sweep" || event.kind === "lightning") {
     const bodies = event.hits.filter(h => h.lethal && leavesBody(h.target));
-    return [...fallen, ...bodies.map(({ target }) => ({ x: target.x, y: target.y }))];
+    return [...fallen, ...bodies.map(({ target }) => cadaver(target))];
   }
   if (event.kind === "hit" && event.lethal && leavesBody(event.target)) {
-    const { x, y } = event.target;
-    return [...fallen, { x, y }];
+    return [...fallen, cadaver(event.target)];
+  }
+  if (event.kind === "loot") {
+    const index = fallen.findIndex(body => body.coin && same(body, event.body));
+    return fallen.map((body, i) => i === index ? { x: body.x, y: body.y } : body);
   }
   if (event.kind === "raise" || event.kind === "devour") {
     const index = fallen.findIndex(body => same(body, event.target));
     return fallen.filter((_, i) => i !== index);
   }
   if (event.kind === "shift") {
-    const bodies = event.lost.filter(leavesBody);
-    return [...fallen, ...bodies].map(({ x, y }) => ({ x: x - event.gain, y }));
+    const bodies = event.lost.filter(leavesBody).map(cadaver);
+    return [...fallen, ...bodies].map(body => ({ ...body, x: body.x - event.gain }));
   }
   return fallen;
 }

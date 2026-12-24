@@ -94,7 +94,8 @@ export class Practice {
       remaining: this.deadline === null ? null : this.deadline - now,
       awaitingPlayback: this.awaitingPlayback, queued: this.queued,
       battle: { ...state, coins: deploying ? { gold: coins.gold } : { ...coins },
-        fallen: fallen.filter(c => inside(c, state.settings)), pillars: pillars.filter(c => inside(c, state.settings)), events: deploying ? [] : events,
+        fallen: fallen.filter(c => inside(c, state.settings)).map(({ x, y }) => ({ x, y })),
+        pillars: pillars.filter(c => inside(c, state.settings)), events: deploying ? [] : events,
         units: field.map(visible), reserve: tray.map(visible) },
     };
   }

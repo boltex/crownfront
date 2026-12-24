@@ -1,8 +1,8 @@
-import { at, atSea, deploymentSpace, fallenAfter, FOLLOWER_COST, friendlyHalf, home, inside, king, legal,
-  other, pillarsAfter, recruitCount, RECRUITS } from "./board.js";
+import { at, atSea, cadaversAfter, deploymentSpace, FOLLOWER_COST, friendlyHalf, home, inside, king, legal,
+  other, pillarsAfter, recruitCount, RECRUITS, same } from "./board.js";
 import { DEFAULT_SETTINGS, fieldCells, openingPillars } from "./settings.js";
 import type { WarSettings } from "./settings.js";
-import type { Cell, Deployment, Event, Order, Piece, Result, Role, Side } from "./board.js";
+import type { Cadaver, Cell, Deployment, Event, Order, Piece, Result, Role, Side } from "./board.js";
 import type { Pools } from "./protocol.js";
 import { FED_GHOUL_HP, followOrder, promotion, rules } from "./rules.js";
 import type { Decision, RoleState } from "./rules.js";
@@ -14,6 +14,7 @@ export type Unit = Piece & {
   slot: number;
   source: Deployment;
   roleState?: RoleState;
+  coin?: true;
   possession?: { ghost: Unit; remaining: number };
   armour?: [number, number];
   hp: Pools;
@@ -25,7 +26,7 @@ export type Battle = {
   units: Unit[];
   reserve: Unit[];
   coins: Record<Side, number>;
-  fallen: Cell[];
+  fallen: Cadaver[];
   pillars: Cell[];
   first: Side;
   turn: number;
@@ -59,6 +60,7 @@ const base: Record<Role, Pools> = {
   guard: [210, 210, 70, 60],
   pikemen: [80, 90, 80, 90],
   amazon: [110, 60, 80, 100],
+  leprechaun: [140, 100, 130, 50],
   shaman: [200, 200, 200, 200],
   squire: [70, 60, 70, 50],
   flagbearer: [90, 90, 90, 90],
@@ -143,6 +145,8 @@ export function buy(b: Battle, side: Side, role: unknown): Unit | undefined {
   const slot = nextSlot(b, side);
   const recruits = Array.from({ length: recruitCount(recruit) }, (_, i) =>
     createUnit(side, recruit, slot + i, b.round));
+  // The wolves' trainer keeps their fee.
+  if (recruit !== "wolf") recruits[0]!.coin = true;
   b.coins[side] -= FOLLOWER_COST;
   b.reserve.push(...recruits);
   return recruits[0];
@@ -222,9 +226,9 @@ export function advance({ units, settings }: Battle, winner: Side): number {
 
 // Deaths and raises must be visible to the very next activation, including
 // an extra action granted by a sorcerer in this same turn.
-function record(b: Battle, event: Event) {
+function record(b: Battle, event: Event, casualties: readonly Unit[] = []) {
   b.events.push(event);
-  b.fallen = fallenAfter(b.fallen, event);
+  b.fallen = cadaversAfter(b.fallen, event, p => casualties.some(u => u.id === p.id && u.coin));
   b.pillars = pillarsAfter(b.pillars, event);
 }
 
@@ -285,7 +289,7 @@ function withdraw(b: Battle, actor: Unit) {
   const gain = front - b.front;
   b.front = front;
   const banked: Piece[] = [];
-  const lost: Piece[] = [];
+  const lost: Unit[] = [];
   b.units = b.units.filter(u => {
     if (inside({ x: u.x - gain, y: u.y }, b.settings)) {
       u.x -= gain;
@@ -295,11 +299,11 @@ function withdraw(b: Battle, actor: Unit) {
       banked.push(piece(u));
       b.reserve.push(u);
     } else {
-      lost.push(piece(u));
+    lost.push(u);
     }
     return false;
   });
-  const shift = { kind: "shift", gain, banked, lost } as const;
+  const shift = { kind: "shift", gain, banked, lost: lost.map(piece) } as const;
   // A dense army can advance past its own king and leave its entire new
   // deployment zone occupied. Send one rear follower along with the king.
   const pillars = pillarsAfter(b.pillars, shift);
@@ -314,7 +318,7 @@ function withdraw(b: Battle, actor: Unit) {
       b.reserve.push(escort);
     }
   }
-  record(b, shift);
+  record(b, shift, lost);
   for (const survivor of b.units) checkPromotion(b, survivor);
 }
 
@@ -370,10 +374,11 @@ export function resolve(start: Battle, orders: Record<Side, Order>): Battle {
 
 // Raised and converted units occupy their square immediately. A fresh identity
 // prevents a new unit from inheriting its victim's pending turn.
-function spawn(battle: Battle, side: Side, role: "skeleton" | "zombie", cell: Cell): Piece {
+function spawn(battle: Battle, side: Side, role: "skeleton" | "zombie", cell: Cell, coin?: true): Piece {
   const unit = createUnit(side, role, nextSlot(battle, side), battle.round);
   unit.id += "-" + battle.turn + "-" + battle.events.length;
   unit.source = role === "skeleton" ? "raised" : "converted";
+  if (coin) unit.coin = coin;
   unit.x = cell.x;
   unit.y = cell.y;
   battle.units.push(unit);
@@ -398,6 +403,10 @@ function strike(battle: Battle, actor: Unit, victim: Piece) {
     battle.units = battle.units.filter(u => u !== target);
     if (target.role === "king") battle.result = { winner: actor.side, reason: "regicide", final: true };
   }
+  return { target, lethal };
+}
+
+function publicHit({ target, lethal }: ReturnType<typeof strike>) {
   return { target: piece(target), lethal };
 }
 
@@ -458,10 +467,26 @@ function applyDecision(battle: Battle, unit: Unit, decision: Decision, queue: Un
       return;
     }
 
+    case "loot": {
+      const { x, y } = decision.body;
+      if (!battle.fallen.some(body => body.coin && same(body, decision.body))) return;
+      battle.coins[unit.side]++;
+      record(battle, { kind, actor, body: { x, y } });
+      return;
+    }
+
+    case "steal": {
+      if (battle.coins[decision.king.side] <= 0) return;
+      battle.coins[decision.king.side]--;
+      battle.coins[unit.side]++;
+      record(battle, { kind, actor, king: piece(decision.king) });
+      return;
+    }
+
     case "sweep": {
       // Resolve every target, even if one is a king, as a single atomic strike.
       const hits = decision.targets.map(target => strike(battle, unit, target));
-      record(battle, { kind, actor, hits });
+      record(battle, { kind, actor, hits: hits.map(publicHit) }, hits.map(hit => hit.target));
       return;
     }
 
@@ -469,17 +494,18 @@ function applyDecision(battle: Battle, unit: Unit, decision: Decision, queue: Un
       // The entire chain was chosen before damage. A fallen link still conducts.
       const hits = decision.arcs.map(({ from: { x, y }, target }) =>
         ({ from: { x, y }, ...strike(battle, unit, target) }));
-      record(battle, { kind, actor, hits });
+      record(battle, { kind, actor, hits: hits.map(({ from, ...hit }) => ({ from, ...publicHit(hit) })) },
+        hits.map(hit => hit.target));
       return;
     }
 
     case "hit": {
       const hit = strike(battle, unit, decision.target);
       if (hit.lethal && decision.convertOnKill) {
-        const zombie = spawn(battle, unit.side, "zombie", hit.target);
-        record(battle, { kind: "convert", actor, target: hit.target, zombie });
+        const zombie = spawn(battle, unit.side, "zombie", hit.target, hit.target.coin);
+        record(battle, { kind: "convert", actor, target: piece(hit.target), zombie });
       } else {
-        record(battle, { kind, actor, ...hit });
+        record(battle, { kind, actor, ...publicHit(hit) }, [hit.target]);
       }
       return;
     }

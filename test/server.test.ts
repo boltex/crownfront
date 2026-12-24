@@ -146,6 +146,26 @@ test("possession, ejection and rewind preserve both pieces without publishing th
   }
 });
 
+test("a recruited Leprechaun can steal the last coin and rewind the transfer", () => {
+  const draws = [0, recruitDraw("healer")];
+  const g = new Practice(false, 0, () => draws.shift() ?? 0, {
+    ...DEFAULT_SETTINGS, obstacles: 0, startingCoins: { gold: 1, red: 2 },
+  });
+  const recruit = act(g, { type: "buy", role: "leprechaun" }).battle.reserve.at(-1)!;
+  act(g, { type: "place", id: recruit.id, to: { x: 4, y: 3 } });
+  act(g, { type: "deploy" });
+  const order = { type: "order", order: { x: 0, y: 3 } };
+  for (let i = 0; i < 3; i++) act(g, order);
+  const before = act(g, order).battle;
+  const stolen = act(g, order).battle;
+  assert.deepEqual(before.coins, { gold: 0, red: 1 });
+  assert.deepEqual(stolen.coins, { gold: 1, red: 0 });
+  assert.ok(stolen.events.some(e => e.kind === "steal" && e.actor.id === recruit.id));
+  assert.doesNotMatch(JSON.stringify(stolen), /"coin":/);
+  assert.deepEqual(act(g, { type: "rewind" }).battle, before);
+  assert.deepEqual(act(g, order).battle, stolen);
+});
+
 test("a purchased Amazon uses the Python health pools and throws a replayable two-square javelin", () => {
   const g = new Practice(true, 0, () => 0); // Red Knight on F1.
   const bought = act(g, { type: "buy", role: "amazon" }).battle;

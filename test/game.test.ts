@@ -324,13 +324,79 @@ test("public events replay the final board exactly and never disclose hidden val
       const gold = i % 3 === 0 && k.x === 0 ? "withdraw" : choices[(i + step) % choices.length]!;
       const n = resolve(b, { gold, red: aiOrder(b, "red") });
       assert.deepEqual(n.events.reduce(afterEvent, b.units.map(visible)), n.units.map(visible));
-      assert.deepEqual(n.events.reduce(fallenAfter, b.fallen), n.fallen);
+      const publicCells = ({ x, y }: { x: number; y: number }) => ({ x, y });
+      assert.deepEqual(n.events.reduce(fallenAfter, b.fallen.map(publicCells)), n.fallen.map(publicCells));
       assert.doesNotMatch(JSON.stringify(n.events), /"(hp|max|power|damage|hitsTaken|armour|cost|regenerate|roleState|nextState|strength)":/);
       assert.equal(new Set(n.units.map(square)).size, n.units.length);
       assert.ok(n.units.every(u => inside(u, b.settings) && u.hp.every((v, j) => v > 0 && v <= u.max[j]!)));
       b = n;
     }
   }
+});
+
+test("a purchased unit drops one coin and only one Leprechaun can loot it", () => {
+  const gold = unit("gold", "king", 1, 3);
+  const first = unit("gold", "leprechaun", 2, 2);
+  const second = unit("gold", "leprechaun", 2, 4, 2);
+  const b = position(gold, unit("red", "king", 9, 6), first, second);
+  const knight = buy(b, "red", "knight")!;
+  assert.ok(place(b, "red", knight.id, { x: 5, y: 3 }));
+  knight.x = 2;
+  knight.hp[0] = 17;
+  const cell = { x: 2, y: 3 };
+  b.fallen = [cell]; // An older body here has already been looted.
+  const n = resolve(b, { ...hold(b), gold: cell });
+  assert.deepEqual(n.events.flatMap(e => e.kind === "loot" ? [[e.actor.id, e.body]] : []), [[first.id, cell]]);
+  assert.deepEqual(n.fallen, [cell, cell]);
+  assert.equal(n.coins.gold, b.coins.gold + 1);
+  assert.equal(resolve(n, hold(n)).coins.gold, n.coins.gold);
+  assert.deepEqual(b.fallen, [cell]);
+});
+
+test("a Leprechaun chooses the closest coin source, retreats at low HP and holds with no target", () => {
+  const thief = unit("gold", "leprechaun", 4, 3);
+  assert.deepEqual(thief.hp, [140, 100, 130, 50]);
+  const red = unit("red", "king", 7, 3);
+  const b = position(unit("gold", "king", 0, 0), red, thief);
+  b.fallen = [{ x: 4, y: 3 }, { x: 4, y: 5, coin: true }];
+  assert.deepEqual(rules.leprechaun(thief, b), { kind: "move", to: { x: 4, y: 4 } });
+  b.fallen[1]!.y = 0;
+  red.x = 6;
+  assert.deepEqual(rules.leprechaun(thief, b), { kind: "move", to: { x: 5, y: 3 } });
+  red.x = 5;
+  assert.equal(rules.leprechaun(thief, b).kind, "steal");
+  thief.hp[0] = 54;
+  assert.deepEqual(rules.leprechaun(thief, b), { kind: "move", to: { x: 3, y: 3 } });
+  thief.hp[0] = 55;
+  b.coins.red = 0;
+  b.fallen = [{ x: 4, y: 3 }, { x: 10, y: 3, coin: true }];
+  assert.deepEqual(rules.leprechaun(thief, b), { kind: "hold" });
+});
+
+test("adjacent Leprechauns transfer one coin per activation until the bank is empty", () => {
+  const b = flank(unit("gold", "leprechaun", 8, 6), unit("gold", "leprechaun", 8, 5, 2));
+  b.coins = { gold: 0, red: 3 };
+  const first = resolve(b, hold(b));
+  assert.deepEqual(first.coins, { gold: 2, red: 1 });
+  const second = resolve(first, hold(first));
+  assert.deepEqual(second.coins, { gold: 3, red: 0 });
+  assert.deepEqual(second.events.map(e => e.kind), ["hold", "hold", "steal", "hold"]);
+  assert.deepEqual(first.coins, { gold: 2, red: 1 });
+  assert.deepEqual(king(second.units, "red")!.hp, [80, 80, 80, 80]);
+});
+
+test("wolves carry no coins and purchased followers keep theirs when cadavers shift", () => {
+  const b = flank();
+  buy(b, "red", "wolf");
+  buy(b, "red", "knight");
+  assert.deepEqual(b.reserve.map(u => u.coin), [undefined, undefined, true]);
+  for (const [i, recruit] of [...b.reserve].entries()) {
+    assert.ok(place(b, "red", recruit.id, { x: 5, y: 2 + i }));
+    recruit.x = 0;
+  }
+  const n = resolve(b, { ...hold(b), red: "withdraw" });
+  assert.deepEqual(n.fallen, [{ x: -1, y: 2 }, { x: -1, y: 3 }, { x: -1, y: 4, coin: true }]);
+  assert.deepEqual(nextBattle(n).fallen, n.fallen);
 });
 
 test("fallen pieces stack anonymously and do not block a step or deployment", () => {
@@ -575,6 +641,7 @@ test("a wolf checks the new square before its second step and sorcery grants ano
 test("a conversion replaces only the victim, without a body or an inherited activation", () => {
   const victim = unit("red", "knight", 4, 3);
   victim.hp[3] = 6;
+  victim.coin = true;
   const b = flank(unit("gold", "zombie", 3, 3), victim);
   b.fallen = [{ x: 4, y: 3 }];
   const n = resolve(b, hold(b));
@@ -583,11 +650,12 @@ test("a conversion replaces only the victim, without a body or an inherited acti
   assert.deepEqual([convert.side, convert.role, square(convert)], ["gold", "zombie", "E4"]);
   assert.deepEqual(convert.hp, [100, 100, 100, 100]);
   assert.deepEqual(convert.hp, convert.max);
+  assert.equal(convert.coin, true);
   assert.ok(actorIds(resolve(n, hold(n))).includes(convert.id));
   assert.deepEqual(n.fallen, b.fallen);
   assert.deepEqual(n.events.reduce(fallenAfter, b.fallen), n.fallen);
   assert.deepEqual(n.events.reduce(afterEvent, b.units.map(visible)), n.units.map(visible));
-  assert.doesNotMatch(JSON.stringify(n.events), /"(hp|max|slot|damage)":/);
+  assert.doesNotMatch(JSON.stringify(n.events), /"(hp|max|slot|damage|coin)":/);
 });
 
 test("zombies cannot convert other zombies, skeletons, ghouls or kings", () => {

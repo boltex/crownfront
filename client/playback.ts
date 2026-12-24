@@ -68,6 +68,8 @@ export function describe(event: Event) {
     case "wake": return name + " missed an action and woke up.";
     case "raise": return name + " raised a skeleton at " + square(event.target) + ".";
     case "devour": return name + " devoured a body at " + square(event.target) + ".";
+    case "loot": return name + " banked a coin found at " + square(event.body) + ".";
+    case "steal": return name + " stole a coin from the " + title(event.king.side) + " king.";
     case "convert": return name + " turned the " + event.target.role + " at " + square(event.target) + " into a zombie.";
     case "transform": return name + " became a " + title(event.role) + ".";
     case "sweep":
@@ -320,6 +322,19 @@ export async function animateEvent(event: Event, signal: AbortSignal, duration: 
         animate(token(hit.target), [{ filter: "brightness(1)" }, { filter: "brightness(2)" },
           { filter: "brightness(1)", opacity: hit.lethal ? 0 : 1 }], duration * .7, duration * .3);
       }
+    } else if (event.kind === "loot" || event.kind === "steal") {
+      const from = event.kind === "loot" ? event.body : event.king;
+      const { x, y } = event.actor;
+      const coinX = (from.x - x) * 100;
+      const coinY = (from.y - y) * 100;
+      paths.innerHTML = `<g transform="translate(${x * 100 + 50} ${y * 100 + 50})">
+        <use href="/icons.svg#coin" x="-20" y="-20" width="40" height="40" color="#ffe094"/>
+      </g>`;
+      if (!reduced) animate(paths.querySelector("use")!, [
+        { transform: `translate(${coinX}px, ${coinY}px)` },
+        { transform: "translateY(-36px)", offset: .65, opacity: 1 },
+        { transform: "translateY(-62px)", opacity: 0 },
+      ]);
     } else if (event.kind === "devour") {
       // Close a pair of jaws over the bones, then draw the glow into the ghoul.
       const x = event.target.x * 100 + 50;

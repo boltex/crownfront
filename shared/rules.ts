@@ -1,5 +1,5 @@
-import { at, home, inside, other, steps } from "./board.js";
-import type { Cell, LightningArc, Order, Piece, Role } from "./board.js";
+import { at, home, inside, king, other, steps } from "./board.js";
+import type { Cadaver, Cell, LightningArc, Order, Piece, Role, Side } from "./board.js";
 import type { FieldSize } from "./settings.js";
 import type { Pools } from "./protocol.js";
 import { distanceSquared, nearest, retreat, walk, walkToEdge } from "./tactics.js";
@@ -24,7 +24,8 @@ type Actor = Readonly<Piece & {
 type Field = {
   readonly settings: FieldSize;
   readonly units: readonly Actor[];
-  readonly fallen: readonly Readonly<Cell>[];
+  readonly coins: Readonly<Record<Side, number>>;
+  readonly fallen: readonly Readonly<Cadaver>[];
   readonly pillars: readonly Readonly<Cell>[];
 };
 type Strike = { kind: "hit"; target: Piece; convertOnKill?: boolean };
@@ -39,6 +40,8 @@ export type Decision = (Movement
   | { kind: "charge" | "cooldown"; to: Cell }
   | { kind: "polymorph"; ally: Piece; enemy: Piece }
   | { kind: "raise" | "devour"; body: Cell }
+  | { kind: "loot"; body: Cell }
+  | { kind: "steal"; king: Piece }
   | { kind: "sweep"; targets: Piece[] }
   | { kind: "lightning"; arcs: LightningArc[] }
 ) & {
@@ -276,6 +279,20 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
     }
     const escort = nearestEscort(actor, field.units);
     return escort ? walk(actor, escort, field) : retreat(actor, field);
+  },
+
+  leprechaun(actor, field) {
+    if (lowHealth(actor)) return retreat(actor, field);
+
+    const rival = other(actor.side);
+    const monarch = field.coins[rival] > 0 ? king(field.units, rival) : undefined;
+    const body = field.fallen.filter(c => c.coin && inside(c, field.settings))
+      .sort((a, b) => distanceSquared(actor, a) - distanceSquared(actor, b))[0];
+    if (body && (!monarch || distanceSquared(actor, body) <= distanceSquared(actor, monarch))) {
+      return steps(actor, body) <= 1 ? { kind: "loot", body } : walk(actor, body, field);
+    }
+    if (monarch) return steps(actor, monarch) === 1 ? { kind: "steal", king: monarch } : walk(actor, monarch, field);
+    return { kind: "hold" };
   },
 
   skeleton(actor, field) {
