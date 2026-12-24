@@ -1,6 +1,8 @@
 import { shatters, type Event } from "../shared/board.js";
 
 export function cueFor(event: Event) {
+  if (event.kind === "kingFall") return "shatter";
+  if (event.kind === "blast") return "lightning";
   if (event.kind === "loot" || event.kind === "steal") return "equip";
   if (event.kind === "revive") return "heal";
   if (event.kind === "heal" && event.actor.role === "shaman") return "lifegift";

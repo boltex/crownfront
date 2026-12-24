@@ -106,7 +106,7 @@ test("on each channel a king survives at one HP and dies immediately at zero", (
     const n = resolve(b, orders);
     assert.equal(king(n.units, "red"), undefined);
     assert.deepEqual(n.result, { winner: "gold", reason: "regicide", final: true });
-    assert.equal(n.events.length, 1);
+    assert.deepEqual(n.events.map(e => e.kind), ["hit", "kingFall"]);
     assert.equal(n.front, 0);
   }
 });
@@ -173,6 +173,47 @@ test("healing earlier can avert regicide, healing later cannot revive the king",
   king(b.units, "gold")!.hp[0] = 15;
   assert.equal(resolve(b, hold(b)).result, undefined);
   assert.equal(resolve({ ...b, first: "red" }, hold(b)).result?.reason, "regicide");
+});
+
+test("a later Priest revives the fallen king and the next turn accepts its order", () => {
+  const red = unit("red", "king", 5, 3);
+  red.hp[0] = 17;
+  const b = position(unit("gold", "king", 4, 3), red, unit("red", "priest", 6, 4));
+  const n = resolve(b, { gold: red, red: b.units[0]! });
+  assert.deepEqual(n.events.map(e => e.kind), ["hit", "kingFall", "revive"]);
+  assert.equal(n.result, undefined);
+  assert.equal(n.fallen.length, 0);
+  const saved = king(n.units, "red")!;
+  assert.equal(saved.slot, 0);
+  assert.deepEqual(saved.hp, [10, 10, 10, 10]);
+  assert.deepEqual(saved.max, [80, 80, 80, 80]);
+  assert.deepEqual(n.units.find(u => u.role === "priest")!.hp, [56, 40, 96, 40]);
+  assert.deepEqual(n.events.reduce(afterEvent, b.units.map(visible)), n.units.map(visible));
+  assert.deepEqual(n.events.reduce(fallenAfter, [] as Cell[]), []);
+  assert.equal(actorIds(resolve(n, { ...hold(n), red: { x: 6, y: 3 } }))[0], saved.id);
+});
+
+test("a king revived and slain again in the same turn leaves just one body", () => {
+  const red = unit("red", "king", 5, 3);
+  red.hp[0] = 25;
+  const b = position(unit("gold", "king", 0, 0), red, unit("gold", "knight", 4, 3),
+    unit("red", "priest", 6, 4), unit("gold", "monk", 4, 4, 2));
+  const n = resolve(b, hold(b));
+  assert.deepEqual(n.events.map(e => e.kind), ["hold", "hold", "hit", "kingFall", "revive", "hit", "kingFall"]);
+  assert.deepEqual(n.fallen.map(square), ["F4"]);
+  assert.deepEqual(n.result, { winner: "gold", reason: "regicide", final: true });
+});
+
+test("a later retaliation can draw the war and a last Priest can still decide it", () => {
+  const b = flank(unit("gold", "knight", 8, 6), unit("red", "knight", 1, 0));
+  for (const u of b.units) if (u.role === "king") u.hp[0] = 25;
+  const draw = resolve(b, hold(b));
+  assert.deepEqual(draw.result, { winner: null, reason: "draw", final: true });
+  assert.deepEqual(draw.events.map(e => e.kind), ["hold", "hold", "hit", "kingFall", "hit", "kingFall"]);
+  b.units.push(unit("red", "priest", 8, 5, 2));
+  const saved = resolve(b, hold(b));
+  assert.deepEqual(saved.result, { winner: "red", reason: "regicide", final: true });
+  assert.deepEqual(saved.fallen.map(square), ["A1"]);
 });
 
 test("archer backs off at contact, shoots at range three and closes at four", () => {
@@ -457,7 +498,9 @@ test("an idle Priest follows the closest revivable ally, including support roles
     unit("gold", "skeleton", 4, 2, 4), unit("gold", "zombie", 2, 4, 5),
     unit("gold", "priest", 3, 4, 6), unit("red", "knight", 4, 4));
   assert.deepEqual(rules.priest(priest, b), { kind: "hold" });
-  b.units.push(unit("gold", "knight", 0, 3, 7), unit("gold", "healer", 5, 3, 8));
+  king(b.units, "gold")!.x = 0;
+  assert.deepEqual(rules.priest(priest, b), { kind: "move", to: { x: 2, y: 3 } });
+  b.units.push(unit("gold", "knight", 0, 4, 7), unit("gold", "healer", 5, 3, 8));
   assert.deepEqual(rules.priest(priest, b), { kind: "move", to: { x: 4, y: 3 } });
   priest.x = 4;
   assert.deepEqual(rules.priest(priest, b), { kind: "hold" });
@@ -826,7 +869,7 @@ test("zombies cannot convert other zombies, skeletons, ghouls, automatons or kin
     const b = position(unit("gold", "king", 0, 0), unit("gold", "zombie", 3, 3), victim);
     if (role !== "king") b.units.push(unit("red", "king", 9, 6));
     const n = resolve(b, hold(b));
-    assert.equal(n.events.at(-1)?.kind, "hit");
+    assert.equal(n.events.at(-1)?.kind, role === "king" ? "kingFall" : "hit");
     assert.equal(n.units.filter(u => u.role === "zombie").length, 1);
     assert.equal(n.fallen.length, role === "skeleton" || role === "automaton" ? 0 : 1);
     assert.equal(n.result?.reason, role === "king" ? "regicide" : undefined);
@@ -1173,7 +1216,7 @@ test("a Berserker retargets after a kill, then steps onto the last cleared squar
   assert.equal(square(one.units.find(u => u.id === fighter.id)!), "E4");
 });
 
-test("a Berserker walks into reach without hitting and stops on either lethal blow to a king", () => {
+test("a Berserker walks into reach and finishes its step after either lethal blow to a king", () => {
   const b = flank(unit("gold", "berserker", 7, 6));
   const next = resolve(b, hold(b));
   assert.deepEqual(next.events.map(e => e.kind), ["hold", "hold", "move"]);
@@ -1181,7 +1224,7 @@ test("a Berserker walks into reach without hitting and stops on either lethal bl
     king(next.units, "red")!.hp[0] = hits * 24;
     const n = resolve(next, hold(next));
     assert.equal(n.result?.reason, "regicide");
-    assert.deepEqual(n.events.map(e => e.kind), ["hold", "hold", ...Array(hits).fill("hit")]);
+    assert.deepEqual(n.events.map(e => e.kind), ["hold", "hold", ...Array(hits).fill("hit"), "kingFall", "move"]);
   }
 });
 
@@ -1468,6 +1511,85 @@ test("sleep follows survivors through a shift and clears on return from reserve"
   assert.equal(end.reserve.find(u => u.id === rear.id)?.asleep, true);
 });
 
+test("an Efreet closes to contact and fires through an Automaton without chaining or hitting a third square", () => {
+  const efreet = unit("gold", "efreet", 1, 3);
+  const first = unit("red", "automaton", 3, 3);
+  const second = unit("red", "knight", 4, 3, 2);
+  const beyond = unit("red", "guard", 5, 3, 3);
+  const beside = unit("red", "guard", 3, 4, 4);
+  const b = flank(efreet, first, second, beyond, beside);
+  assert.deepEqual(rules.efreet(efreet, b), { kind: "move", to: { x: 2, y: 3 } });
+  efreet.x = 2;
+  const n = resolve(b, hold(b));
+  const blast = n.events[2];
+  assert.ok(blast?.kind === "blast");
+  assert.deepEqual(blast.hits.map(h => square(h.target)), ["D4", "E4"]);
+  assert.deepEqual(blast.end, { x: 4, y: 3 });
+  const hp = (u: Unit) => n.units.find(v => v.id === u.id)!.hp;
+  assert.deepEqual(hp(first), [180, 90, 160, 35]);
+  assert.deepEqual(hp(second), [170, 130, 80, 50]);
+  assert.deepEqual(hp(beyond), beyond.hp);
+  assert.deepEqual(hp(beside), beside.hp);
+});
+
+test("a diagonal blast carries through a dying enemy into an ally and replays both casualties", () => {
+  const efreet = unit("gold", "efreet", 4, 3);
+  const enemy = unit("red", "knight", 3, 2);
+  const ally = unit("gold", "monk", 2, 1, 2);
+  enemy.hp[2] = 20;
+  ally.hp[3] = 10;
+  ally.coin = true;
+  const b = flank(efreet, enemy, ally);
+  const n = resolve(b, hold(b));
+  assert.deepEqual(n.events.map(e => e.kind), ["hold", "hold", "blast"]);
+  const blast = n.events[2]!;
+  assert.match(describe(blast), /D3 \(slain\), ally C2 \(slain\)/);
+  assert.deepEqual(n.fallen, [
+    { x: 3, y: 2, identity: { side: "red", role: "knight" } },
+    { x: 2, y: 1, identity: { side: "gold", role: "monk" }, coin: true },
+  ]);
+  assert.deepEqual(n.events.reduce(fallenAfter, [] as Cell[]), n.fallen.map(publicCell));
+  assert.deepEqual(n.events.reduce(afterEvent, b.units.map(visible)), n.units.map(visible));
+});
+
+test("an Efreet's blast crosses an empty second square and stops at the field edge", () => {
+  for (const y of [1, 2]) {
+    const b = flank(unit("gold", "efreet", 4, y), unit("red", "knight", 4, y - 1));
+    const blast = resolve(b, hold(b)).events[2];
+    assert.ok(blast?.kind === "blast");
+    assert.equal(blast.hits.length, 1);
+    assert.deepEqual(blast.end, { x: 4, y: 0 });
+  }
+});
+
+test("an Efreet retreats at the usual thresholds even with an enemy in reach", () => {
+  const efreet = unit("gold", "efreet", 3, 3);
+  const b = flank(efreet, unit("red", "knight", 4, 3));
+  for (const i of [0, 1, 2, 3] as const) {
+    efreet.hp = [55, 55, 35, 35];
+    assert.equal(rules.efreet(efreet, b).kind, "blast");
+    efreet.hp[i]--;
+    assert.deepEqual(rules.efreet(efreet, b), { kind: "move", to: { x: 2, y: 3 } });
+  }
+  efreet.x = 0;
+  assert.equal(rules.efreet(efreet, b).kind, "withdraw");
+});
+
+test("friendly fire can lose the war or bring down both kings for a draw", () => {
+  for (const both of [false, true]) {
+    const gold = unit("gold", "king", 5, 3);
+    const red = unit("red", "king", 4, 3);
+    gold.hp[2] = 20;
+    if (both) red.hp[3] = 10;
+    const b = position(gold, red, unit("gold", "efreet", 3, 3));
+    const n = resolve(b, hold(b));
+    assert.deepEqual(n.result, both ? { winner: null, reason: "draw", final: true }
+      : { winner: "red", reason: "regicide", final: true });
+    assert.deepEqual(n.events.flatMap(e => e.kind === "kingFall" ? [square(e.actor)] : []), n.fallen.map(square));
+    assert.deepEqual(n.fallen.map(square), both ? ["E4", "F4"] : ["F4"]);
+  }
+});
+
 test("a Wizard closes to two squares and a banner in reach can draw the whole spell", () => {
   const wizard = unit("gold", "wizard", 1, 3);
   const knight = unit("red", "knight", 4, 3);
@@ -1555,7 +1677,7 @@ test("a direct lightning strike can end the war without jumping from a king", ()
   b.first = "red";
   king(b.units, "gold")!.hp[3] = 20;
   const n = resolve(b, hold(b));
-  assert.deepEqual(n.events.map(e => e.kind), ["hold", "hold", "lightning"]);
+  assert.deepEqual(n.events.map(e => e.kind), ["hold", "hold", "lightning", "kingFall", "move"]);
   assert.deepEqual(n.result, { winner: "red", reason: "regicide", final: true });
   assert.deepEqual(n.fallen.map(square), ["A1"]);
   assert.equal(n.units.find(u => u.role === "guard")!.hp[3], 60);
@@ -1582,13 +1704,14 @@ test("a samurai sweeps all adjacent enemies in one event, then advances on the c
   assert.doesNotMatch(JSON.stringify(n.events), /"(hp|max|slot|damage)":/);
 });
 
-test("a sweep finishes every hit on regicide but stops before the samurai can move", () => {
+test("a Samurai completes its sweep and steps onto the fallen king's square", () => {
   const b = position(unit("gold", "king", 0, 0), unit("gold", "samurai", 3, 3),
     unit("red", "king", 4, 3), unit("red", "elf", 3, 2));
   for (const u of b.units) if (u.side === "red") u.hp[0] = 25;
   const n = resolve(b, hold(b));
   assert.equal(n.result?.reason, "regicide");
-  assert.deepEqual(n.events.map(e => e.kind), ["hold", "hold", "sweep"]);
+  assert.deepEqual(n.events.map(e => e.kind), ["hold", "hold", "sweep", "kingFall", "move"]);
+  assert.equal(square(n.units.find(u => u.role === "samurai")!), "E4");
   assert.equal(n.fallen.length, 2);
   assert.equal(n.units.filter(u => u.side === "red").length, 0);
 });
@@ -1676,7 +1799,7 @@ test("squires follow fighters, respect contact range and never order a king or a
   assert.equal(pikes.armour, undefined);
 });
 
-test("a squire's strike can convert a victim or end the war before the next actor", () => {
+test("a Squire's strike can convert a victim or fell a king before the fighter's normal action", () => {
   const victim = unit("red", "knight", 4, 3);
   victim.hp[0] = 16;
   const b = flank(unit("gold", "squire", 2, 3), unit("gold", "zombie", 3, 3, 2), victim);
@@ -1690,7 +1813,7 @@ test("a squire's strike can convert a victim or end the war before the next acto
   k.y = 3;
   k.hp[0] = 16;
   const end = resolve(b, hold(b));
-  assert.deepEqual(end.events.map(e => e.kind), ["hold", "hold", "equip", "hit"]);
+  assert.deepEqual(end.events.map(e => e.kind), ["hold", "hold", "equip", "hit", "kingFall", "hold"]);
   assert.deepEqual(end.result, { winner: "gold", reason: "regicide", final: true });
 });
 

@@ -236,6 +236,25 @@ test("a Fairy can put a Knight to sleep after it acts and rewind the visible eff
   }
 });
 
+test("a purchased Efreet fires from E1 through the Knight on F1 and rewinds cleanly", () => {
+  const g = new Practice(true, 0, () => 0);
+  const bought = act(g, { type: "buy", role: "efreet" }).battle;
+  const efreet = bought.reserve.at(-1)!;
+  assert.equal(bought.coins.gold, 9);
+  assert.deepEqual(efreet.debug?.hp, [120, 110, 200, 120]);
+  act(g, { type: "place", id: efreet.id, to: { x: 4, y: 0 } });
+  const before = act(g, { type: "deploy" }).battle;
+  const order = { type: "order", order: { x: 0, y: 3 } };
+  const after = act(g, order).battle;
+  const blast = after.events[2];
+  assert.ok(blast?.kind === "blast");
+  assert.equal(square(blast.end), "G1");
+  assert.deepEqual(blast.hits.map(h => square(h.target)), ["F1"]);
+  assert.doesNotMatch(JSON.stringify(blast), /"(hp|max|slot|armour|coin|debug|roleState)":/);
+  assert.deepEqual(act(g, { type: "rewind" }).battle, before);
+  assert.deepEqual(act(g, order).battle, after);
+});
+
 test("a purchased Wizard can hit both armies in one replayable cast without revealing health", () => {
   for (const debug of [false, true]) {
     const g = new Practice(debug, 0, () => 0); // Red Knight on F1.

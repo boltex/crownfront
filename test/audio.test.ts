@@ -69,6 +69,15 @@ test("arrow, blade and pike impacts track the spark in normal and slow playback"
   }
 });
 
+test("each falling crown gets twice the selected action duration, including in replay", () => {
+  const fall = { kind: "kingFall", actor } as const;
+  assert.equal(eventDuration(fall, false), 800);
+  for (const duration of [100, 400, 800]) {
+    assert.equal(eventDuration(fall, false, duration), duration * 2);
+    assert.equal(eventDuration(fall, true, duration), duration * 4);
+  }
+});
+
 test("paused playback steps exactly one action and resumes continuously", async () => {
   const gate = new PlaybackGate();
   const controller = new AbortController();

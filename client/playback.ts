@@ -50,6 +50,7 @@ export function describe(event: Event) {
   }
   const name = title(event.actor.side) + " " + event.actor.role + " " + square(event.actor);
   switch (event.kind) {
+    case "kingFall": return "The " + title(event.actor.side) + " king fell at " + square(event.actor) + ".";
     case "move": return name + " → " + square(event.to);
     case "touch": return name + (same(event.actor, event.to) ? "" : " → " + square(event.to)) +
       " touched the " + event.target.role + " at " + square(event.target) + ".";
@@ -73,11 +74,13 @@ export function describe(event: Event) {
     case "steal": return name + " stole a coin from the " + title(event.king.side) + " king.";
     case "convert": return name + " turned the " + event.target.role + " at " + square(event.target) + " into a zombie.";
     case "transform": return name + " became a " + title(event.role) + ".";
+    case "blast":
     case "sweep":
     case "lightning": {
       const targets = event.hits.map(({ target, lethal }) =>
         (target.side === event.actor.side ? "ally " : "") + square(target) +
         (!lethal ? "" : shatters(target) ? " (shattered)" : " (slain)")).join(", ");
+      if (event.kind === "blast") return name + " blasted " + targets + " with fire and lightning.";
       return event.kind === "sweep" ? name + " swept " + targets + "." : name + " struck " + targets + " with lightning.";
     }
     case "heal": return name + (event.actor.role === "shaman" ? " shared life with " : " healed ") + square(event.target) + ".";
@@ -134,7 +137,7 @@ export function afterEvent(units: VisibleUnit[], event: Event): VisibleUnit[] {
   if (event.kind === "convert") {
     return [...units.filter(u => u.id !== event.target.id), { ...event.zombie, source: "converted" }];
   }
-  if (event.kind === "sweep" || event.kind === "lightning") {
+  if ("hits" in event) {
     const killed = new Set(event.hits.filter(h => h.lethal).map(h => h.target.id));
     return units.filter(u => !killed.has(u.id));
   }
@@ -166,7 +169,8 @@ function bolt({ from, target }: LightningArc, index: number) {
 }
 
 export function eventDuration(event: Event, replay: boolean, actionMs = DEFAULT_SETTINGS.actionMs) {
-  return event.kind === "shift" ? SHIFT_MS : actionMs * (replay ? 2 : 1);
+  if (event.kind === "shift") return SHIFT_MS;
+  return actionMs * (replay ? 2 : 1) * (event.kind === "kingFall" ? 2 : 1);
 }
 
 export async function animateEvent(event: Event, signal: AbortSignal, duration: number) {
@@ -177,7 +181,49 @@ export async function animateEvent(event: Event, signal: AbortSignal, duration: 
     const animation = element.animate(frames, { duration: span, delay, easing: "ease-in-out", fill: "forwards" });
     animations.push(animation);
   }
-  if (event.kind === "shift") {
+  if (event.kind === "kingFall") {
+    // The attack has already removed the token. Centre the broken crown on
+    // the fatal square, even if another piece will occupy it next.
+    const { x, y, side } = event.actor;
+    const accent = side === "gold" ? "#ffc14f" : "#ff6254";
+    paths.innerHTML = `<rect width="100%" height="100%" fill="#130d1c" opacity=".48"/>
+      <g transform="translate(${x * 100 + 50} ${y * 100 + 50})">
+        <circle r="44" stroke="${accent}" stroke-width="4" fill="#211522"/>
+        <circle r="48" stroke="#ffe5a0" stroke-width="2" fill="none" stroke-dasharray="2 5"/>
+        <g class="rays" stroke="#fff1b8" stroke-width="3" stroke-linecap="round">
+          ${Array.from({ length: 12 }, (_, i) =>
+            `<path transform="rotate(${i * 30})" d="M0 -37V-${i % 2 ? 46 : 54}"/>`).join("")}
+        </g>
+        <g stroke="#442113" stroke-width="2" stroke-linejoin="round" fill="#ffce54">
+          <g class="half" transform="translate(-4 0)">
+            <path d="M-25 18L-33 -14 -14 -4 0 -25 -5 -4 1 1 -8 9 -5 18Z"/>
+            <circle cx="-33" cy="-15" r="4"/><circle cx="0" cy="-25" r="4"/>
+            <path d="M-26 10H-10" stroke="#fff7c5" stroke-width="4"/>
+          </g>
+          <g class="half" transform="translate(4 0)">
+            <path d="M-2 18L-5 10 5 1 -1 -5 3 -21 14 -4 33 -14 25 18Z"/>
+            <circle cx="33" cy="-15" r="4"/>
+            <path d="M0 10H26" stroke="#fff7c5" stroke-width="4"/>
+          </g>
+        </g>
+      </g>`;
+    animate(paths, [{ opacity: 0 }, { opacity: 1, offset: .12 }, { opacity: 1, offset: .8 }, { opacity: 0 }]);
+    if (!reduced) {
+      animate(paths.querySelector(".rays")!, [
+        { opacity: 0, transform: "scale(.5)" }, { opacity: 1, transform: "scale(1)", offset: .35 },
+        { opacity: 0, transform: "scale(2.2)" },
+      ]);
+      for (const [index, half] of [...paths.querySelectorAll(".half")].entries()) {
+        const dir = index === 0 ? -1 : 1;
+        animate(half, [
+          { transform: "scale(.6)" }, { transform: "scale(1.1)", offset: .24 },
+          { transform: "scale(1)", offset: .38 },
+          { transform: `translate(${dir * 7}px,-6px) rotate(${dir * 12}deg)`, offset: .57 },
+          { transform: `translate(${dir * 20}px,32px) rotate(${dir * 45}deg)`, opacity: 0 },
+        ]);
+      }
+    }
+  } else if (event.kind === "shift") {
     const layer = document.getElementById("pieces")!;
     for (const p of layer.children) {
       animate(p, reduced ? [{ opacity: 1 }, { opacity: .55 }] :
@@ -294,6 +340,37 @@ export async function animateEvent(event: Event, signal: AbortSignal, duration: 
         { opacity: 0, transform: "translateY(8px)" }, { opacity: 1, offset: .3 },
         { opacity: 0, transform: "translateY(-24px)" },
       ]);
+    } else if (event.kind === "blast") {
+      // Draw the full recorded path even when the second square was empty.
+      const dx = event.end.x - event.actor.x;
+      const dy = event.end.y - event.actor.y;
+      const angle = Math.atan2(dy, dx) * 180 / Math.PI;
+      const length = Math.hypot(dx, dy) * 100;
+      paths.innerHTML = `<g transform="translate(${event.actor.x * 100 + 50} ${event.actor.y * 100 + 50}) rotate(${angle})">
+        <g><g transform="translate(24 0) scale(${(length - 24) / 180} 1)">
+          <path d="M0 0Q36 -23 79 -12L57 -27Q105 -24 132 -12L123 -25Q179 -23 189 0Q170 31 110 24L131 12Q83 27 45 17L67 10Z"
+            fill="#fa5421" stroke="#952507" stroke-width="3"/>
+          <path d="M0 0L69 -6 58 -14 136 -4 120 -15Q163 -17 184 0Q168 18 95 13L108 7Z" fill="#ffca46"/>
+          <path d="M0 0L55 -5 46 5 113 -8 102 6 180 0" fill="none" stroke="#fffce2" stroke-width="5"/>
+        </g></g>
+        <path transform="translate(${length} 0)" d="M0 -33L5 -9 20 -17 10 -4 30 0 9 5 19 20 4 9 0 33 -5 10 -21 18 -10 0 -20 -17 -5 -9Z"
+          stroke="#126fb4" stroke-width="2" fill="#a7f6ff"/>
+      </g>`;
+      if (!reduced) {
+        animate(paths.querySelector("g g")!, [
+          { transform: "scaleX(0)" }, { transform: "scaleX(1)", offset: .65 },
+          { transform: "scale(1,.3)", opacity: 0 },
+        ]);
+        animate(paths.querySelector("g > path[transform]")!, [
+          { opacity: 0 }, { opacity: 0, offset: .5 }, { opacity: 1, offset: .7 }, { opacity: 0 },
+        ]);
+      }
+      for (const { target, lethal } of event.hits) {
+        const delay = same(target, event.end) ? .5 : .2;
+        animate(token(target), [{ filter: "brightness(1)" },
+          { filter: "brightness(1.6) drop-shadow(0 0 10px #ff782c)" },
+          { filter: "brightness(1)", opacity: lethal ? 0 : 1 }], duration * (1 - delay), duration * delay);
+      }
     } else if (event.kind === "lightning") {
       // The opening bolt and its branches share one action, however large the group.
       paths.innerHTML = `<g fill="none" stroke-linejoin="round">${event.hits.map(bolt).join("")}</g>`;

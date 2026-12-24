@@ -52,6 +52,7 @@ const base: Record<Role, Pools> = {
   healer: [80, 50, 90, 100],
   sorcerer: [50, 70, 130, 130],
   wizard: [60, 90, 170, 170],
+  efreet: [120, 110, 200, 120],
   fairy: [210, 90, 90, 210],
   witch: [80, 100, 130, 170],
   ghost: [90, 90, 80, 320],
@@ -91,6 +92,7 @@ const damage: Partial<Record<Role, Pools>> = {
   automaton: [12, 18, 0, 0],
   ogre: [8, 22, 0, 0],
   wizard: [0, 0, 0, 20],
+  efreet: [0, 0, 20, 10],
 };
 const healing: Pools = [16, 15, 10, 5];
 const channels = [0, 1, 2, 3] as const;
@@ -245,6 +247,12 @@ function record(b: Battle, event: Event, details?: { casualties?: readonly Unit[
     revivedBody: details?.revivedBody,
   });
   b.pillars = pillarsAfter(b.pillars, event);
+  // The attack already removed the king and left a body. Give each fallen
+  // crown its own playback beat without spending another activation.
+  const hits = "hits" in event ? event.hits : event.kind === "hit" ? [event] : [];
+  for (const { target, lethal } of hits) {
+    if (lethal && target.role === "king") b.events.push({ kind: "kingFall", actor: target });
+  }
 }
 
 // Change form in place so pending activations, initiative and worn armour survive.
@@ -382,6 +390,14 @@ export function resolve(start: Battle, orders: Record<Side, Order>): Battle {
     // A whole activation, including follow-ups, spends just one turn of control.
     if (!battle.result && unit.possession && --unit.possession.remaining === 0) eject(battle, unit);
   }
+  // Withdrawal and the sea still interrupt immediately. After combat, a
+  // Priest may have restored either king during the remaining activations.
+  if (!battle.result) {
+    const gold = king(battle.units, "gold");
+    const red = king(battle.units, "red");
+    if (!gold && !red) battle.result = { winner: null, reason: "draw", final: true };
+    else if (!gold || !red) battle.result = { winner: gold ? "gold" : "red", reason: "regicide", final: true };
+  }
   battle.first = other(start.first);
   battle.turn++;
   return battle;
@@ -390,7 +406,7 @@ export function resolve(start: Battle, orders: Record<Side, Order>): Battle {
 // A new or revived unit occupies its square immediately and enters the
 // regular initiative queue on the next turn.
 function spawn(battle: Battle, side: Side, role: Role, cell: Cell, source: "raised" | "converted" | "revived", coin?: true): Unit {
-  const unit = createUnit(side, role, nextSlot(battle, side), battle.round);
+  const unit = createUnit(side, role, role === "king" ? 0 : nextSlot(battle, side), battle.round);
   unit.id += "-" + battle.turn + "-" + battle.events.length;
   unit.source = source;
   if (coin) unit.coin = coin;
@@ -414,10 +430,7 @@ function strike(battle: Battle, actor: Unit, victim: Piece) {
     target.hp[i] -= damageTaken;
   }
   const lethal = target.hp.some(value => value <= 0);
-  if (lethal) {
-    battle.units = battle.units.filter(u => u !== target);
-    if (target.role === "king") battle.result = { winner: actor.side, reason: "regicide", final: true };
-  }
+  if (lethal) battle.units = battle.units.filter(u => u !== target);
   return { target, lethal };
 }
 
@@ -507,10 +520,14 @@ function applyDecision(battle: Battle, unit: Unit, decision: Decision, queue: Un
       return;
     }
 
+    case "blast":
     case "sweep": {
       // Resolve every target, even if one is a king, as a single atomic strike.
       const hits = decision.targets.map(target => strike(battle, unit, target));
-      record(battle, { kind, actor, hits: hits.map(publicHit) }, { casualties: hits.map(hit => hit.target) });
+      const impacts = { actor, hits: hits.map(publicHit) };
+      record(battle, decision.kind === "blast"
+        ? { kind: "blast", end: decision.end, ...impacts }
+        : { kind: "sweep", ...impacts }, { casualties: hits.map(hit => hit.target) });
       return;
     }
 

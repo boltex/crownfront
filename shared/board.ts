@@ -5,7 +5,7 @@ export const FOLLOWER_COST = 1;
 export const RECRUITS = ["knight", "mercenary", "archer", "elf", "wolf", "samurai",
   "healer", "sorcerer", "zombie", "necromancer", "guard", "pikemen", "ghoul",
   "shaman", "squire", "flagbearer", "barbarian", "wizard", "fairy", "witch", "ghost", "amazon", "leprechaun",
-  "monk", "automaton", "ogre", "priest", "beast"] as const;
+  "monk", "automaton", "ogre", "priest", "beast", "efreet"] as const;
 export const ROLES = ["king", ...RECRUITS, "skeleton", "berserker"] as const;
 export type Role = typeof ROLES[number];
 export type Follower = typeof RECRUITS[number];
@@ -17,7 +17,9 @@ export type Order = Cell | "withdraw";
 export type Piece = Cell & { id: string; side: Side; role: Role; asleep?: true };
 export type LightningArc = { from: Cell; target: Piece };
 export type Deployment = "survivor" | "reserve" | "recruit" | "raised" | "converted" | "revived";
-export type Result = { winner: Side; reason: "regicide" | "withdrawal" | "sea"; final: boolean };
+export type Result =
+  | { winner: Side; reason: "regicide" | "withdrawal" | "sea"; final: boolean }
+  | { winner: null; reason: "draw"; final: true };
 export type Action =
   | { kind: "hold" | "withdraw" | "wake"; actor: Piece }
   | { kind: "sleep"; actor: Piece; target: Piece }
@@ -30,6 +32,7 @@ export type Action =
   | { kind: "hit"; actor: Piece; target: Piece; lethal?: boolean; pushedTo?: Cell }
   | { kind: "heal" | "cast" | "equip"; actor: Piece; target: Piece; lethal?: boolean };
 export type Event = Action
+  | { kind: "kingFall"; actor: Piece }
   | { kind: "loot"; actor: Piece; body: Cell }
   | { kind: "steal"; actor: Piece; king: Piece }
   | { kind: "raise"; actor: Piece; target: Piece }
@@ -38,6 +41,7 @@ export type Event = Action
   | { kind: "convert"; actor: Piece; target: Piece; zombie: Piece }
   | { kind: "transform"; actor: Piece; role: "berserker" }
   | { kind: "sweep"; actor: Piece; hits: { target: Piece; lethal: boolean }[] }
+  | { kind: "blast"; actor: Piece; end: Cell; hits: { target: Piece; lethal: boolean }[] }
   | { kind: "lightning"; actor: Piece; hits: (LightningArc & { lethal: boolean })[] }
   | { kind: "shift"; gain: number; banked: Piece[]; lost: Piece[] };
 
@@ -77,7 +81,7 @@ type CadaverUpdate = {
 
 export function cadaversAfter(fallen: Cadaver[], event: Event, update?: CadaverUpdate): Cadaver[] {
   const cadaver = (piece: Piece): Cadaver => ({ x: piece.x, y: piece.y, ...update?.identify(piece) });
-  if (event.kind === "sweep" || event.kind === "lightning") {
+  if ("hits" in event) {
     const bodies = event.hits.filter(h => h.lethal && leavesBody(h.target));
     return [...fallen, ...bodies.map(({ target }) => cadaver(target))];
   }

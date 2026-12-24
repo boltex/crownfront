@@ -39,6 +39,7 @@ const lore: Record<Role | "pillar", string> = {
   flagbearer: "A strip of cloth from every village in the realm is sewn into the hem of the royal standard.",
   sorcerer: "At the college on the headland, the bells sometimes ring thirteen times at noon. Nobody agrees on which bell rang twice.",
   wizard: "The old tower has no roof. On stormy nights, the apprentices carry their desks upstairs.",
+  efreet: "At the brass market, a lamp with no wick costs a silver piece. A lamp that whispers your name costs a kingdom.",
   fairy: "At dusk, the moths bring her news of every candle still burning in the valley.",
   witch: "The village has two wells. She draws water from one and watches her reflection in the other.",
   ghost: "At roll call the captain still reads the names of the lost. On foggy mornings, some of them answer.",
@@ -439,11 +440,12 @@ function battlePanel() {
   const { result } = battle;
   const k = king(draft, "gold");
   if (result) {
-    const who = title(result.winner);
-    el("phase").textContent = who + " wins the " + (result.final ? "war" : "battle");
+    el("phase").textContent = result.reason === "draw" ? "The war ends in a draw"
+      : title(result.winner) + " wins the " + (result.final ? "war" : "battle");
     const loser = result.winner === "gold" ? "The Red king" : "Your king";
     el("hint").textContent = {
-      regicide: loser + " fell. The war is over.",
+      draw: "Both kings were dead at the end of the turn.",
+      regicide: loser + " was still fallen at the end of the turn.",
       sea: loser + " went into the sea. There was no land left to retreat to.",
       withdrawal: loser + " withdrew to the reserve." +
         (Math.abs(battle.front) === battle.settings.coast ? " The coast is here. The next retreat into the sea loses the war." : ""),

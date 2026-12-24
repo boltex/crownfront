@@ -45,6 +45,7 @@ export type Decision = (Movement
   | { kind: "loot"; body: Cell }
   | { kind: "steal"; king: Piece }
   | { kind: "sweep"; targets: Piece[] }
+  | { kind: "blast"; end: Cell; targets: Piece[] }
   | { kind: "lightning"; arcs: LightningArc[] }
 ) & {
   // Replace the actor's private state for its next activation, even within this turn.
@@ -238,6 +239,19 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
     return { kind: "lightning", arcs: lightningArcs(actor, enemy, field.units) };
   },
 
+  efreet(actor, field) {
+    if (lowHealth(actor)) return retreat(actor, field);
+    // This innate attack can start on an Automaton. Only the first target must be hostile.
+    const enemy = nearestEnemy(actor, field.units);
+    if (!enemy) return { kind: "hold" };
+    if (steps(actor, enemy) > 1) return walk(actor, enemy, field);
+
+    const behind = { x: 2 * enemy.x - actor.x, y: 2 * enemy.y - actor.y };
+    const end = inside(behind, field.settings) ? behind : { x: enemy.x, y: enemy.y };
+    const second = at(field.units, behind);
+    return { kind: "blast", end, targets: second ? [enemy, second] : [enemy] };
+  },
+
   witch(actor, field) {
     // Casting takes the whole activation, even when there is no eligible pair.
     const tick = actor.roleState?.witchCycle ?? 0;
@@ -343,7 +357,7 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
 
 export const FED_GHOUL_HP = 108; // 120% of the starting 90 in each channel.
 const immuneToConversion = new Set<Role>(["king", "skeleton", "zombie", "ghoul", "ghost", "automaton"]);
-const cannotRevive = new Set<Role>(["king", "priest", "zombie", "skeleton"]);
+const cannotRevive = new Set<Role>(["priest", "zombie", "skeleton"]);
 
 /** Take up to two steps home. The second can carry the piece into reserve. */
 function fastRetreat(actor: Actor, field: Field): Decision {
@@ -454,11 +468,12 @@ const courage: Pools = [55, 55, 35, 35];
 const lowHealth = (actor: Actor, threshold: Readonly<Pools> = courage) =>
   actor.hp.some((hp, i) => hp < threshold[i]!);
 
-// Squires can arm these roles. Other support pieces can also follow the king or a Wizard.
+// Squires can arm these roles. Other support pieces also follow kings, Wizards and Efreet.
 const fighters = new Set<Role>(["knight", "mercenary", "archer", "elf", "wolf", "beast", "samurai",
   "zombie", "skeleton", "ghoul", "guard", "pikemen", "barbarian", "berserker", "amazon", "monk", "automaton", "ogre"]);
 
-export const canFight = (unit: Piece) => unit.role === "king" || unit.role === "wizard" || fighters.has(unit.role);
+export const canFight = (unit: Piece) =>
+  unit.role === "king" || unit.role === "wizard" || unit.role === "efreet" || fighters.has(unit.role);
 
 /**
  * Give an idle Healer, Shaman or Necromancer a friendly combatant to
