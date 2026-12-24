@@ -85,7 +85,7 @@ test("simultaneous wars keep independent clocks, placement halves, income and co
   assert.ok(g.view("", 130000).awaitingPlayback);
   assert.equal(send(g, { type: "ready" }, 140000).remaining, 3000);
   assert.deepEqual(classic.view("", 0).battle.settings, DEFAULT_SETTINGS);
-  assert.equal(classic.view("", 0).placementRemaining, 30000);
+  assert.equal(classic.view("", 0).placementRemaining, 45000);
 });
 
 test("a zero coast makes either king's first withdrawal a surrender", () => {

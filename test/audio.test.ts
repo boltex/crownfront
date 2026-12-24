@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { cueFor, SAMPLE_RATE, synthesize } from "../client/audio.js";
-import { eventDuration } from "../client/playback.js";
+import { eventDuration, PlaybackGate } from "../client/playback.js";
 import type { Event, Piece } from "../shared/board.js";
 
 const actor: Piece = { id: "gold0", side: "gold", role: "king", x: 0, y: 3 };
@@ -67,4 +67,32 @@ test("arrow, blade and pike impacts track the spark in normal and slow playback"
       assert.ok(samples.slice(arrival, arrival + 500).some(v => Math.abs(v) > .1));
     }
   }
+});
+
+test("paused playback steps exactly one action and resumes continuously", async () => {
+  const gate = new PlaybackGate();
+  const controller = new AbortController();
+  assert.equal(await gate.wait(controller.signal), true);
+  gate.pause();
+  let advanced = false;
+  const first = gate.wait(controller.signal).then(result => { advanced = result; });
+  await Promise.resolve();
+  assert.equal(advanced, false);
+  gate.step();
+  await first;
+  assert.equal(advanced, true);
+  const second = gate.wait(controller.signal);
+  gate.resume();
+  assert.equal(await second, true);
+  assert.equal(await gate.wait(controller.signal), true);
+});
+
+test("skipping paused playback releases the pending action without advancing", async () => {
+  const gate = new PlaybackGate();
+  const controller = new AbortController();
+  gate.pause();
+  const pending = gate.wait(controller.signal);
+  controller.abort();
+  assert.equal(await pending, false);
+  assert.equal(await gate.wait(controller.signal), false);
 });

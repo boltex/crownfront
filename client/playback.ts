@@ -6,6 +6,40 @@ import type { VisibleUnit } from "../shared/protocol.js";
 
 export const title = (value: string) => value[0]!.toUpperCase() + value.slice(1);
 
+// Pause between complete actions so the board and its report always agree.
+export class PlaybackGate {
+  paused = false;
+  private waiting?: (proceed: boolean) => void;
+
+  pause() {
+    this.paused = true;
+  }
+
+  resume() {
+    this.paused = false;
+    this.waiting?.(true);
+  }
+
+  step() {
+    if (this.paused) this.waiting?.(true);
+  }
+
+  wait(signal: AbortSignal): Promise<boolean> {
+    if (signal.aborted) return Promise.resolve(false);
+    if (!this.paused) return Promise.resolve(true);
+    return new Promise(resolve => {
+      const finish = (proceed: boolean) => {
+        signal.removeEventListener("abort", abort);
+        this.waiting = undefined;
+        resolve(proceed);
+      };
+      const abort = () => finish(false);
+      this.waiting = finish;
+      signal.addEventListener("abort", abort, { once: true });
+    });
+  }
+}
+
 export function describe(event: Event) {
   if (event.kind === "shift") {
     const distance = Math.abs(event.gain);

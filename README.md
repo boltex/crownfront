@@ -26,7 +26,7 @@ Change the field to preview its size, starting pillars and distance between the 
 | Obstacles | 2 | 0–20 pillars. Pairs mirror each other, with an odd extra pillar on Gold's side. |
 | Starting coins | 10 each | 0–100 per side |
 | Coins per battle | 0 each | 0–10 added before each deployment after the first |
-| Deployment | 30 seconds | 15, 30, 45, 60 or 90 seconds, or unlimited |
+| Deployment | 45 seconds | 15, 30, 45, 60 or 90 seconds, or unlimited |
 | King commands | Unlimited | 2, 3, 5, 8, 10 or 15 seconds, or unlimited |
 | Action duration | 400 ms | 100–800 ms in 100 ms steps |
 
@@ -34,13 +34,15 @@ Both coin settings start linked. Click a chain to change Gold and Red independen
 
 ## Play your first battle with the defaults
 
-1. **Recruit.** You lead Gold on the left. Your army starts in reserve. Two neutral pillars stand on the field. Your king is free and waits in the reserve below the board. Spend up to **10 coins for the whole war**. Each purchase costs one coin. **Wolf ×2** gives you two wolves to place independently. You can buy any mix, including several of the same kind. Red pays from its own purse.
-2. **Deploy.** You have **30 seconds** before each battle. Choose a reserve icon or buy a follower, then click a free square in A–E to place the highlighted piece. Its icon follows your pointer over valid squares. Buying a pair selects the rightmost wolf first. After each placement, selection moves one icon left, wrapping to the right end of the reserve. You can choose another icon at any time. Click a piece you just placed to pick it up again for free. Survivors (◆) stay fixed. Pillars block placement and ordinary movement.
+1. **Recruit.** You lead Gold on the left. Your army starts in reserve. Two neutral pillars stand on the field. Your king is free and waits in the reserve below the board. Spend up to **10 coins for the whole war**. Each purchase costs one coin. Hover over or focus a recruit to see its name. **Wolf ×2** gives you two wolves to place independently. You can buy any mix, including several of the same kind. Red pays from its own purse.
+2. **Deploy.** You have **45 seconds** before each battle. Choose a reserve icon or buy a follower, then click a free square in A–E to place the highlighted piece. Its icon follows your pointer over valid squares. Buying a pair selects the rightmost wolf first. After each placement, selection moves one icon left, wrapping to the right end of the reserve. You can choose another icon at any time. Click a piece you just placed to pick it up again for free. Survivors (◆) stay fixed. Pillars block placement and ordinary movement.
 3. **Begin battle** ends private deployment early. Both sides see each other’s new placements only when battle begins, whether you press the button or time runs out. Fixed survivors stay visible throughout. Any missing king takes the nearest open rear square, starting the search at A4 for Gold. Unplaced followers stay in reserve.
 4. **Command.** Tap a marked square to step or an adjacent enemy to strike. Tap anywhere on your king’s square to **Hold**. On small boards a pause symbol marks that square. Arrow keys command the king directly.
 5. **Watch and listen.** Both kings commit their orders together. Each visible action takes 0.4 seconds and has a short sound cue. Use the speaker below the board to mute or restore effects. Gold opens the first turn. The lead alternates. The turn report shows what just happened. Discover the pieces through play. The **Field guide** contains stories from the kingdom.
-6. **Experiment.** In untimed play, **Replay turn** shows the same sequence at half speed. **Skip playback** goes straight to the outcome. **Rewind turn** takes you back one turn so you can try another choice, even after defeat. You can undo up to 100 turns within the current battle.
+6. **Experiment.** During playback, **Pause after action** stops at the next action boundary; **Next action** advances one action, and **Resume playback** continues. In untimed play, **Replay turn** shows the same sequence at half speed. **Skip playback** goes straight to the outcome, even while paused. **Rewind turn** takes you back one turn so you can try another choice, even after defeat. You can undo up to 100 turns within the current battle.
 7. **Try the clock.** In **New war**, choose a time under **King commands**. Each light along the top of the board represents one second. Your latest valid order stands when the lights go out. Without an order, your king holds. The next countdown starts when playback finishes or you skip it. Rewind switches that battle to untimed play. The next battle uses the original setting.
+
+After a battle, **Quick rematch** starts a fresh war with the same settings and a newly randomized opponent.
 
 **Practice opponent.** Red spends a random amount from one coin up to its remaining budget when it can recruit. It picks random followers and deploys them and returning reserves on open squares. Its king starts at the centre of its rear column (J4 by default) or the closest available square. It strikes an adjacent enemy, including diagonally, favouring your king. It tries to retreat when badly wounded or when your fighters close in with a clear numerical advantage. If the way home is blocked, it fights back. With no reason to retreat and no target, it holds.
 

@@ -235,8 +235,8 @@ function checkPromotion(battle: Battle, unit: Unit) {
   resetHealth(unit);
 }
 
-// A host that dies takes its Ghost with it. A living host returns to its
-// owner on expiry or withdrawal. Use board order to break equal distances.
+// A host that dies takes its Ghost with it. Ejection restores the host's
+// allegiance. Use board order to break equal distances.
 function eject(b: Battle, host: Unit) {
   const { ghost } = host.possession!;
   const actor = piece(host);
@@ -258,7 +258,15 @@ function withdraw(b: Battle, actor: Unit) {
   // Settle allegiances before the front is calculated or reserves are banked.
   if (actor.role === "king") {
     for (const host of b.units.filter(u => u.possession)) eject(b, host);
-  } else if (actor.possession) eject(b, actor);
+  } else if (actor.possession) {
+    // A host that reaches the exit joins the Ghost's roster permanently.
+    const { ghost } = actor.possession;
+    actor.slot = nextSlot(b, actor.side);
+    delete actor.possession;
+    ghost.x = actor.x;
+    ghost.y = actor.y;
+    b.reserve.push(ghost);
+  }
   record(b, { kind: "withdraw", actor: piece(actor) });
   b.units = b.units.filter(u => u !== actor);
   const winner = other(actor.side);

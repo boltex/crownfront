@@ -1,12 +1,14 @@
-import { at, atSea, deploymentSpace, fallenAfter, FOLLOWER_COST, inside, king, legal,
-  pillarsAfter, recruitCount, RECRUITS, ROLES, same, square } from "../shared/board.js";
+import {
+  at, atSea, deploymentSpace, fallenAfter, FOLLOWER_COST, inside, king, legal,
+  pillarsAfter, recruitCount, RECRUITS, ROLES, same, square
+} from "../shared/board.js";
 import type { Cell, Order, Role } from "../shared/board.js";
 import type { Command, View, VisibleUnit } from "../shared/protocol.js";
 import { fieldCells } from "../shared/settings.js";
 import type { WarSettings } from "../shared/settings.js";
 import { setupForm } from "./setup.js";
 import { KingKeys, placementAt, ReserveSelection } from "./commands.js";
-import { afterEvent, animateEvent, describe, eventDuration, title } from "./playback.js";
+import { afterEvent, animateEvent, describe, eventDuration, PlaybackGate, title } from "./playback.js";
 import { BattleSounds } from "./audio.js";
 
 const lore: Record<Role | "pillar", string> = {
@@ -90,7 +92,7 @@ function scenery() {
         const w = Math.round(h * (0.08 + 0.035 * t));
         const tip = Math.round(y - h + t * h * 0.19);
         const base = tip + Math.round(h * 0.55);
-        svg += `<path fill="${color}" d="M${x} ${tip}L${x-w} ${base}H${x+w}Z"/>`;
+        svg += `<path fill="${color}" d="M${x} ${tip}L${x - w} ${base}H${x + w}Z"/>`;
       }
     }
     svg += '<path fill="' + color + '" d="' + d + 'L1620 910Z"/>';
@@ -298,7 +300,7 @@ function drawBoard() {
     const openingKing = battle.round === 1 && u.role === "king";
     const badge = u.id === commander?.id ? '<span class="hold">Hold</span>'
       : deploying && !openingKing && u.source !== "recruit"
-      ? '<span class="badge">' + (u.source === "reserve" ? "R" : "◆") + "</span>" : "";
+        ? '<span class="badge">' + (u.source === "reserve" ? "R" : "◆") + "</span>" : "";
     piece.querySelector("span")?.remove();
     if (badge) piece.insertAdjacentHTML("beforeend", badge);
     if (!piece.isConnected) el("pieces").append(piece);
@@ -310,6 +312,7 @@ function actionButton(text: string, fn: () => void, primary = true) {
   b.innerHTML = text;
   b.onclick = fn;
   el("actions").append(b);
+  return b;
 }
 
 
@@ -347,21 +350,22 @@ function drawReserve() {
 }
 
 // Hover and keyboard focus can land on different recruits. Show only the latest one.
-let activeLore: HTMLSpanElement | undefined;
+let activeTip: HTMLSpanElement | undefined;
 for (const role of RECRUITS) {
   const tile = document.createElement("div");
   const tip = document.createElement("span");
-  tip.id = "lore-" + role;
+  tip.id = "recruit-" + role;
   tip.setAttribute("role", "tooltip");
-  tip.textContent = lore[role];
+  tip.textContent = title(role) + (recruitCount(role) > 1 ? " ×" + recruitCount(role) : "");
+  tip.hidden = true;
   const offer = document.createElement("button");
   const count = recruitCount(role);
   offer.setAttribute("aria-label", "Buy " + title(role) + (count > 1 ? " ×" + count : ""));
   offer.setAttribute("aria-describedby", tip.id);
   offer.innerHTML = icon(role);
   tile.onpointerenter = offer.onfocus = () => {
-    if (activeLore) activeLore.hidden = true;
-    activeLore = tip;
+    if (activeTip) activeTip.hidden = true;
+    activeTip = tip;
     tip.hidden = false;
   };
   offer.onclick = async event => {
@@ -374,7 +378,7 @@ for (const role of RECRUITS) {
 }
 
 document.addEventListener("keydown", event => {
-  if (event.key === "Escape" && activeLore) activeLore.hidden = true;
+  if (event.key === "Escape" && activeTip) activeTip.hidden = true;
 });
 
 function deployment() {
@@ -387,8 +391,8 @@ function deployment() {
   const full = deploymentSpace(view.battle, "gold") === 0;
   const instruction = full && !king(draft, "gold") ? "The last open square is reserved for your king."
     : full ? "Your half is full. Extra recruits stay in reserve."
-    : ready ? "Place your " + ready.role + " in A–" + lastFile + " or choose another reserve icon."
-    : coins.gold >= FOLLOWER_COST ? "Buy a follower or begin battle." : "Your reserve is empty.";
+      : ready ? "Place your piece in A–" + lastFile + " or choose another reserve icon."
+        : coins.gold >= FOLLOWER_COST ? "Buy a follower or begin battle." : "Your reserve is empty.";
   const fixed = draft.some(u => u.side === "gold" && u.source === "survivor");
   el("hint").textContent = instruction + " Tap a placed piece to pick it up." +
     (fixed ? " Survivors (◆) stay put." : "");
@@ -439,6 +443,7 @@ function battlePanel() {
     }[result.reason];
     if (result.final) actionButton("New war", showSetup);
     else actionButton("Deploy next battle", () => void send({ type: "next" }));
+    actionButton("Quick rematch", () => void send({ type: "new", settings: battle.settings }), false);
   } else if (k) {
     el("phase").textContent = "Command your king";
     const lead = title(battle.first) + " acts first. ";
@@ -490,6 +495,8 @@ function render() {
 async function playback(start: View["battle"], events: View["battle"]["events"], replay: boolean) {
   keys.clear();
   const controller = new AbortController();
+  const gate = new PlaybackGate();
+  let atBoundary = false;
   playing = true;
   document.body.classList.add("playing");
   draft = start.units;
@@ -498,6 +505,24 @@ async function playback(start: View["battle"], events: View["battle"]["events"],
   button("undo").disabled = button("replay").disabled = button("reset").disabled = true;
   el("debug").hidden = true;
   el("actions").replaceChildren();
+  const pause = actionButton("Pause after action", () => {
+    if (gate.paused) gate.resume();
+    else gate.pause();
+    updateControls();
+  }, false);
+  const step = actionButton("Next action", () => {
+    if (!gate.paused || !atBoundary || controller.signal.aborted) return;
+    atBoundary = false;
+    gate.step();
+    updateControls();
+  }, false);
+  function updateControls() {
+    pause.textContent = gate.paused ? "Resume playback" : "Pause after action";
+    pause.setAttribute("aria-pressed", String(gate.paused));
+    // Keep keyboard focus on Next action while its animation plays.
+    step.setAttribute("aria-disabled", String(!gate.paused || !atBoundary));
+  }
+  updateControls();
   actionButton("Skip playback", () => {
     controller.abort();
     sounds.stop();
@@ -508,7 +533,11 @@ async function playback(start: View["battle"], events: View["battle"]["events"],
   drawBoard();
   try {
     for (const event of events) {
-      if (controller.signal.aborted) break;
+      atBoundary = true;
+      updateControls();
+      if (!await gate.wait(controller.signal)) break;
+      atBoundary = false;
+      updateControls();
       lines.push(describe(event));
       el("hint").textContent = lines.at(-1)!;
       report("Action " + lines.length + " of " + events.length, lines);
@@ -552,7 +581,7 @@ async function send(command: Command | { type: "new"; settings: WarSettings } | 
   const previous = view;
   if (deadline === null) keys.clear();
   busy = true;
-  const alert = el(creating ? "setup-error" : "alert");
+  const alert = el(creating && !el("setup").hidden ? "setup-error" : "alert");
   alert.textContent = "";
   if (creating) button("start").disabled = true;
   try {
@@ -578,7 +607,7 @@ async function send(command: Command | { type: "new"; settings: WarSettings } | 
     const sameDeployment = previous?.deploying && previous.id === view.id && view.deploying;
     selection.update(view.deploying ? view.battle.reserve : [], sameDeployment ? previous.battle.reserve : undefined);
     if (previous?.id === view.id && previous.battle.round === view.battle.round &&
-        previous.battle.turn + 1 === view.battle.turn) {
+      previous.battle.turn + 1 === view.battle.turn) {
       replayStart = previous.battle;
       await playback(replayStart, view.battle.events, false);
     } else if (creating || (typeof command === "object" && ["rewind", "next", "deploy"].includes(command.type))) {

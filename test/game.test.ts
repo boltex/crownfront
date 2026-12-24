@@ -1465,15 +1465,42 @@ test("ejection searches beyond blocked neighbours and falls back to reserve on a
   assert.deepEqual(full.events.reduce(afterEvent, b.units.map(visible)), full.units.map(visible));
 });
 
-test("withdrawal releases living hosts to their owners before banking or moving the front", () => {
+test("a retreating host joins the Ghost's reserve permanently with a new initiative slot", () => {
+  for (const side of ["gold", "red"] as const) {
+    const edge = side === "gold" ? 0 : WIDTH - 1;
+    const host = unit(other(side), "mercenary", edge, 1);
+    const ghost = unit(side, "ghost", 1, 1, 2);
+    const ally = unit(side, "healer", edge, 3);
+    host.side = side;
+    host.possession = { ghost, remaining: 1 };
+    host.hp[0] = 20;
+    ghost.hp[0] = 72;
+    const b = flank(host, ally);
+    const n = resolve(b, hold(b));
+    assert.deepEqual(n.events.flatMap(e => e.kind === "withdraw" ? [e.actor.id] : []), [host.id]);
+    assert.ok(!n.events.some(e => e.kind === "eject"));
+    assert.deepEqual(n.reserve.map(u => [u.id, u.side, u.slot, u.hp[0]]),
+      [[ghost.id, side, 2, 72], [host.id, side, 3, 20]]);
+    assert.ok(n.reserve.every(u => !u.possession));
+    assert.deepEqual(n.coins, b.coins);
+    assert.deepEqual(n.events.reduce(afterEvent, b.units.map(visible)), n.units.map(visible));
+
+    const end = resolve(n, { ...hold(n), [other(side)]: "withdraw" });
+    const next = nextBattle(end);
+    assert.ok(!place(next, other(side), host.id, { x: WIDTH - 1 - edge, y: 1 }));
+    assert.ok(place(next, side, host.id, { x: edge, y: 1 }));
+    assert.ok(place(next, side, ghost.id, { x: edge, y: 2 }));
+    const recruits = initiative(next).filter(u => u.id === host.id || u.id === ghost.id);
+    assert.deepEqual(recruits.map(u => [u.id, u.side, u.hp[0]]),
+      [[ghost.id, side, 90], [host.id, side, 120]]);
+  }
+});
+
+test("a king's withdrawal releases living hosts before moving the front", () => {
   const host = unit("gold", "mercenary", 0, 1);
   host.possession = { ghost: unit("gold", "ghost", 1, 1, 2), remaining: 2 };
   host.hp[0] = 20;
   const b = flank(host);
-  const n = resolve(b, hold(b));
-  assert.deepEqual(n.events.map(e => e.kind), ["hold", "hold", "eject", "withdraw"]);
-  assert.equal(n.reserve[0]?.side, "red");
-  assert.deepEqual(n.events.reduce(afterEvent, b.units.map(visible)), n.units.map(visible));
   const end = resolve(b, { ...hold(b), red: "withdraw" });
   assert.deepEqual(end.events.map(e => e.kind), ["hold", "eject", "withdraw", "shift"]);
   assert.deepEqual(end.events.reduce(afterEvent, b.units.map(visible)), end.units.map(visible));
