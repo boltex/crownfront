@@ -746,6 +746,58 @@ test("the guard rule chooses its own rest state without changing the field", () 
   assert.equal(guard.roleState?.guardResting, true);
 });
 
+test("an Ogre shoves a surviving king diagonally and replay uses the new square", () => {
+  const red = unit("red", "king", 5, 4);
+  const b = position(unit("gold", "king", 0, 0), red);
+  const ogre = buy(b, "gold", "ogre")!;
+  assert.deepEqual(ogre.hp, [130, 240, 160, 160]);
+  assert.ok(place(b, "gold", ogre.id, { x: 4, y: 3 }));
+
+  const n = resolve(b, hold(b));
+  const hit = n.events.at(-1);
+  assert.ok(hit?.kind === "hit");
+  assert.deepEqual(hit.pushedTo, { x: 6, y: 5 });
+  assert.match(describe(hit), /shoved it to G6/);
+  assert.equal(square(king(n.units, "red")!), "G6");
+  assert.deepEqual(king(n.units, "red")!.hp, [72, 58, 80, 80]);
+  assert.ok(!legal(n, "red", { x: 4, y: 3 }));
+  assert.deepEqual(n.events.reduce(afterEvent, b.units.map(visible)), n.units.map(visible));
+});
+
+test("Ogre hits deal damage through a blocked shove and lethal hits leave the body at impact", () => {
+  for (const obstruction of ["edge", "pillar", "piece", "lethal"] as const) {
+    const red = unit("red", "king", obstruction === "edge" ? 9 : 5, 3);
+    const ogre = unit("gold", "ogre", red.x - 1, red.y);
+    const b = position(unit("gold", "king", 0, 0), red, ogre);
+    const back = { x: red.x + 1, y: red.y };
+    if (obstruction === "pillar") b.pillars.push(back);
+    if (obstruction === "piece") b.units.push(unit("gold", "healer", back.x, back.y, 2));
+    if (obstruction === "lethal") red.hp[1] = 22;
+    const n = resolve(b, hold(b));
+    const hit = n.events[2];
+    assert.ok(hit?.kind === "hit");
+    assert.equal(hit.pushedTo, undefined);
+    if (obstruction === "lethal") {
+      assert.deepEqual(n.fallen, [{ x: red.x, y: red.y }]);
+      assert.equal(n.result?.reason, "regicide");
+    } else {
+      assert.equal(square(king(n.units, "red")!), square(red));
+      assert.deepEqual(king(n.units, "red")!.hp, [72, 58, 80, 80]);
+    }
+    assert.deepEqual(n.events.reduce(afterEvent, b.units.map(visible)), n.units.map(visible));
+  }
+});
+
+test("a Squire's prompted Ogre strike can shove before the Ogre takes its own step", () => {
+  const red = unit("red", "king", 5, 3);
+  const ogre = unit("gold", "ogre", 4, 3, 2);
+  const b = position(unit("gold", "king", 0, 0), red, unit("gold", "squire", 3, 3), ogre);
+  const n = resolve(b, hold(b));
+  assert.deepEqual(n.events.map(e => e.kind), ["hold", "hold", "equip", "hit", "move"]);
+  assert.equal(square(king(n.units, "red")!), "G4");
+  assert.equal(square(n.units.find(u => u.id === ogre.id)!), "F4");
+});
+
 test("a purchased Automaton rests between moves but can strike immediately", () => {
   const b = flank();
   const automaton = buy(b, "gold", "automaton")!;

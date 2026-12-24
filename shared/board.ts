@@ -5,7 +5,7 @@ export const FOLLOWER_COST = 1;
 export const RECRUITS = ["knight", "mercenary", "archer", "elf", "wolf", "samurai",
   "healer", "sorcerer", "zombie", "necromancer", "guard", "pikemen", "ghoul",
   "shaman", "squire", "flagbearer", "barbarian", "wizard", "fairy", "witch", "ghost", "amazon", "leprechaun",
-  "monk", "automaton"] as const;
+  "monk", "automaton", "ogre"] as const;
 export const ROLES = ["king", ...RECRUITS, "skeleton", "berserker"] as const;
 export type Role = typeof ROLES[number];
 export type Follower = typeof RECRUITS[number];
@@ -27,7 +27,8 @@ export type Action =
   | { kind: "charge" | "cooldown"; actor: Piece; to: Cell }
   | { kind: "polymorph"; actor: Piece; ally: Piece; enemy: Piece }
   | { kind: "move"; actor: Piece; to: Cell }
-  | { kind: "hit" | "heal" | "cast" | "equip"; actor: Piece; target: Piece; lethal?: boolean };
+  | { kind: "hit"; actor: Piece; target: Piece; lethal?: boolean; pushedTo?: Cell }
+  | { kind: "heal" | "cast" | "equip"; actor: Piece; target: Piece; lethal?: boolean };
 export type Event = Action
   | { kind: "loot"; actor: Piece; body: Cell }
   | { kind: "steal"; actor: Piece; king: Piece }

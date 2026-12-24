@@ -82,6 +82,10 @@ export function describe(event: Event) {
     case "heal": return name + (event.actor.role === "shaman" ? " shared life with " : " healed ") + square(event.target) + ".";
     case "equip": return name + " armed the " + event.target.role + " at " + square(event.target) + ".";
     case "hit": {
+      if (event.pushedTo) {
+        return name + " struck the " + event.target.role + " at " + square(event.target) +
+          " and shoved it to " + square(event.pushedTo) + ".";
+      }
       if (event.actor.role === "amazon") {
         return name + " threw a javelin at the " + event.target.role + " at " + square(event.target) +
           (event.lethal ? (shatters(event.target) ? " and shattered it." : " and slew it.") : ".");
@@ -132,7 +136,11 @@ export function afterEvent(units: VisibleUnit[], event: Event): VisibleUnit[] {
     const killed = new Set(event.hits.filter(h => h.lethal).map(h => h.target.id));
     return units.filter(u => !killed.has(u.id));
   }
-  if (event.kind === "hit" && event.lethal) return units.filter(u => u.id !== event.target.id);
+  if (event.kind === "hit") {
+    if (event.lethal) return units.filter(u => u.id !== event.target.id);
+    const to = event.pushedTo;
+    if (to) return units.map(u => u.id === event.target.id ? { ...u, ...to } : u);
+  }
   return units;
 }
 
@@ -452,6 +460,11 @@ export async function animateEvent(event: Event, signal: AbortSignal, duration: 
           { transform: "translateX(26px)" }]);
       } else if (!reduced) {
         animate(spark, [{ transform: "translateX(30px)" }, { transform: "translateX(" + (length-20) + "px)" }], duration * .6);
+      }
+      if (!reduced && event.kind === "hit" && event.pushedTo) {
+        const { x, y } = event.pushedTo;
+        animate(target, [{ transform: "none" },
+          { transform: translate(x - event.target.x, y - event.target.y) }], duration * .4, duration * .6);
       }
       if (!reduced && event.lethal && shatters(event.target)) {
         // Scatter fragments from the impact point within the existing hit beat.

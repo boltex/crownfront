@@ -63,6 +63,7 @@ const base: Record<Role, Pools> = {
   leprechaun: [140, 100, 130, 50],
   monk: [130, 180, 130, 90],
   automaton: [180, 90, 180, 45],
+  ogre: [130, 240, 160, 160],
   shaman: [200, 200, 200, 200],
   squire: [70, 60, 70, 50],
   flagbearer: [90, 90, 90, 90],
@@ -85,6 +86,7 @@ const damage: Partial<Record<Role, Pools>> = {
   amazon: [16, 4, 1, 1],
   monk: [3, 30, 0, 0],
   automaton: [12, 18, 0, 0],
+  ogre: [8, 22, 0, 0],
   wizard: [0, 0, 0, 20],
 };
 const healing: Pools = [16, 15, 10, 5];
@@ -509,7 +511,16 @@ function applyDecision(battle: Battle, unit: Unit, decision: Decision, queue: Un
         const zombie = spawn(battle, unit.side, "zombie", hit.target, hit.target.coin);
         record(battle, { kind: "convert", actor, target: piece(hit.target), zombie });
       } else {
-        record(battle, { kind, actor, ...publicHit(hit) }, [hit.target]);
+        const { target, lethal } = hit;
+        const back = { x: 2 * target.x - unit.x, y: 2 * target.y - unit.y };
+        const pushedTo = decision.shoveOnHit && !lethal && inside(back, battle.settings) &&
+          !at(battle.units, back) && !at(battle.pillars, back) ? back : undefined;
+        record(battle, { kind, actor, ...publicHit(hit), ...(pushedTo && { pushedTo }) }, [target]);
+        if (pushedTo) {
+          target.x = pushedTo.x;
+          target.y = pushedTo.y;
+          checkPromotion(battle, target);
+        }
       }
       return;
     }

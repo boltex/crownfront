@@ -21,6 +21,7 @@ const lore: Record<Role | "pillar", string> = {
   leprechaun: "The cobbler leaves one shoe on the windowsill every harvest. By morning it always has a silver buckle.",
   monk: "The monastery bell has been cracked for a hundred years. The brothers still rise before it rings.",
   automaton: "Someone carved a set of initials inside its brass casing. The machine has its own theory about whose they are.",
+  ogre: "The bridge keeper leaves a loaf on the parapet each morning. The Ogre takes it and leaves the bridge standing.",
   elf: "A silver leaf pinned behind the ear marks a promise made before the oldest tree in the valley.",
   wolf: "The shepherds of the north road still leave a bowl of milk outside on the longest night.",
   samurai: "Beneath the lacquer of each helm lies a poem. The smith alone has read them all.",

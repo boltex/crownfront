@@ -29,7 +29,7 @@ type Field = {
   readonly fallen: readonly Readonly<Cadaver>[];
   readonly pillars: readonly Readonly<Cell>[];
 };
-type Strike = { kind: "hit"; target: Piece; convertOnKill?: boolean };
+type Strike = { kind: "hit"; target: Piece; convertOnKill?: boolean; shoveOnHit?: boolean };
 export type Decision = (Movement
   | Strike
   | { kind: "heal"; target: Piece; strength: number; cost?: number }
@@ -102,6 +102,10 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
       return { kind: "hold", nextState: { automatonResting: false } };
     }
     return { ...action, nextState: { automatonResting: action.kind === "move" } };
+  },
+
+  ogre(actor, field) {
+    return melee(actor, field);
   },
 
   pikemen(actor, field) {
@@ -362,11 +366,11 @@ export function promotion(actor: Piece, settings: FieldSize) {
 
 /**
  * Build one hit after the caller checks reach. A Squire uses the fighter as
- * the attacker so a Zombie can still convert an eligible victim on a kill.
+ * the attacker, preserving a Zombie's conversion or an Ogre's shove.
  */
 function contactStrike(actor: Actor, target: Actor): Strike {
   const convertOnKill = actor.role === "zombie" && !immuneToConversion.has(target.role);
-  return { kind: "hit", target, convertOnKill };
+  return { kind: "hit", target, convertOnKill, ...(actor.role === "ogre" && { shoveOnHit: true }) };
 }
 
 /**
@@ -411,7 +415,7 @@ const lowHealth = (actor: Actor) => actor.hp.some((hp, i) => hp < courage[i]!);
 
 // Squires can arm these roles. Other support pieces can also follow the king or a Wizard.
 const fighters = new Set<Role>(["knight", "mercenary", "archer", "elf", "wolf", "samurai",
-  "zombie", "skeleton", "ghoul", "guard", "pikemen", "barbarian", "berserker", "amazon", "monk", "automaton"]);
+  "zombie", "skeleton", "ghoul", "guard", "pikemen", "barbarian", "berserker", "amazon", "monk", "automaton", "ogre"]);
 
 export const canFight = (unit: Piece) => unit.role === "king" || unit.role === "wizard" || fighters.has(unit.role);
 
