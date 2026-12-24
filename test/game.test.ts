@@ -658,8 +658,8 @@ test("a conversion replaces only the victim, without a body or an inherited acti
   assert.doesNotMatch(JSON.stringify(n.events), /"(hp|max|slot|damage|coin)":/);
 });
 
-test("zombies cannot convert other zombies, skeletons, ghouls or kings", () => {
-  for (const role of ["zombie", "skeleton", "ghoul", "king"] as const) {
+test("zombies cannot convert other zombies, skeletons, ghouls, automatons or kings", () => {
+  for (const role of ["zombie", "skeleton", "ghoul", "automaton", "king"] as const) {
     const victim = unit("red", role, 4, 3);
     victim.hp[0] = 16;
     const b = position(unit("gold", "king", 0, 0), unit("gold", "zombie", 3, 3), victim);
@@ -667,7 +667,7 @@ test("zombies cannot convert other zombies, skeletons, ghouls or kings", () => {
     const n = resolve(b, hold(b));
     assert.equal(n.events.at(-1)?.kind, "hit");
     assert.equal(n.units.filter(u => u.role === "zombie").length, 1);
-    assert.equal(n.fallen.length, role === "skeleton" ? 0 : 1);
+    assert.equal(n.fallen.length, role === "skeleton" || role === "automaton" ? 0 : 1);
     assert.equal(n.result?.reason, role === "king" ? "regicide" : undefined);
   }
 });
@@ -744,6 +744,63 @@ test("the guard rule chooses its own rest state without changing the field", () 
   assert.equal(strike.kind, "hit");
   assert.deepEqual(strike.nextState, { guardResting: false });
   assert.equal(guard.roleState?.guardResting, true);
+});
+
+test("a purchased Automaton rests between moves but can strike immediately", () => {
+  const b = flank();
+  const automaton = buy(b, "gold", "automaton")!;
+  assert.deepEqual(automaton.hp, [180, 90, 180, 45]);
+  assert.ok(place(b, "gold", automaton.id, { x: 4, y: 3 }));
+  const moved = resolve(b, hold(b));
+  assert.equal(square(moved.units[2]!), "F5");
+  const rested = resolve(moved, hold(moved));
+  assert.equal(square(rested.units[2]!), "F5");
+  assert.equal(square(resolve(rested, hold(rested)).units[2]!), "G6");
+
+  const knight = unit("red", "knight", 6, 4);
+  moved.first = "gold";
+  moved.units.push(knight);
+  const fought = resolve(moved, hold(moved));
+  assert.deepEqual(fought.units.find(u => u.id === knight.id)!.hp, [158, 112, 100, 60]);
+});
+
+test("targeted spells skip Automatons on either side", () => {
+  const friendly = unit("gold", "automaton", 4, 2, 2);
+  const enemy = unit("red", "automaton", 4, 4);
+  friendly.hp[0] = 95;
+  const caster = unit("gold", "wizard", 4, 3);
+  const b = flank(caster, friendly, enemy);
+  for (const role of ["wizard", "fairy", "ghost", "sorcerer", "healer", "shaman"] as const) {
+    caster.role = role;
+    assert.ok(["move", "hold"].includes(rules[role](caster, b).kind));
+  }
+  caster.role = "witch";
+  caster.roleState = { witchCycle: 2 };
+  b.units.push(unit("red", "knight", 5, 4, 2));
+  assert.equal(rules.witch(caster, b).kind, "hold"); // No eligible ally.
+  b.units.pop();
+  b.units.push(unit("gold", "knight", 5, 4, 3));
+  assert.equal(rules.witch(caster, b).kind, "hold"); // No eligible enemy follower.
+});
+
+test("lightning passes through an Automaton at normal damage and wrecks leave no cadaver or coin", () => {
+  const wizard = unit("gold", "wizard", 2, 3);
+  const knight = unit("red", "knight", 4, 3);
+  const automaton = unit("red", "automaton", 5, 3, 2);
+  const guard = unit("red", "guard", 6, 3, 3);
+  const b = flank(wizard, knight, automaton, guard);
+  b.fallen = [{ x: 5, y: 3 }];
+  const first = resolve(b, hold(b));
+  assert.equal(first.units.find(u => u.id === automaton.id)!.hp[3], 25);
+  assert.equal(first.units.find(u => u.id === guard.id)!.hp[3], 40);
+
+  automaton.hp[3] = 20;
+  automaton.coin = true;
+  const wreck = resolve(b, hold(b));
+  assert.ok(!wreck.units.some(u => u.id === automaton.id));
+  assert.deepEqual(wreck.fallen, b.fallen);
+  assert.equal(wreck.units.find(u => u.id === guard.id)!.hp[3], 40);
+  assert.deepEqual(wreck.events.reduce(fallenAfter, b.fallen), b.fallen);
 });
 
 test("a guard waits between steps, can strike immediately and retreats at mercenary thresholds", () => {

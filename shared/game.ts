@@ -62,6 +62,7 @@ const base: Record<Role, Pools> = {
   amazon: [110, 60, 80, 100],
   leprechaun: [140, 100, 130, 50],
   monk: [130, 180, 130, 90],
+  automaton: [180, 90, 180, 45],
   shaman: [200, 200, 200, 200],
   squire: [70, 60, 70, 50],
   flagbearer: [90, 90, 90, 90],
@@ -83,6 +84,7 @@ const damage: Partial<Record<Role, Pools>> = {
   pikemen: [18, 4, 1, 1],
   amazon: [16, 4, 1, 1],
   monk: [3, 30, 0, 0],
+  automaton: [12, 18, 0, 0],
   wizard: [0, 0, 0, 20],
 };
 const healing: Pools = [16, 15, 10, 5];

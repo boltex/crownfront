@@ -45,6 +45,9 @@
   <symbol id="wolf" viewBox="0 0 48 48">
     <path fill="currentColor" fill-rule="evenodd" d="M3 2l14 9 7-2 7 2 14-9-4 17 4 12-8-3 2 8-8-3-7 13-7-13-8 3 2-8-8 3 4-12ZM9 10l5 4-4 3Zm30 0-5 4 4 3ZM11 20l10 4-1 4-6-3Zm26 0-10 4 1 4 6-3ZM19 33h10l-5 6Z"/>
   </symbol>
+  <symbol id="automaton" viewBox="0 0 48 48">
+    <path fill="currentColor" fill-rule="evenodd" d="M21 3H27V10H36L40 15V20H45V32H40V36L34 42H14L8 36V32H3V20H8V15L12 10H21ZM13 20V27H21V20ZM27 20V27H35V20ZM16 32V35H32V32Z"/>
+  </symbol>
   <symbol id="monk" viewBox="0 0 48 48">
     <path fill="currentColor" fill-rule="evenodd" d="M7 13Q7 8 11 8H15V6Q15 2 20 2H34Q40 2 40 8V24Q40 28 35 33H16L8 26Q5 23 5 19V16Q5 14 7 13ZM20 6V16H23V6ZM28 6V16H31V6ZM35 7V16H37V7ZM11 16V19L19 24 21 21 14 16Z"/>
     <path fill="currentColor" d="M15 36H35V40H15ZM15 43H35V46H15Z"/>

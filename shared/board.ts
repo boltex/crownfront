@@ -5,7 +5,7 @@ export const FOLLOWER_COST = 1;
 export const RECRUITS = ["knight", "mercenary", "archer", "elf", "wolf", "samurai",
   "healer", "sorcerer", "zombie", "necromancer", "guard", "pikemen", "ghoul",
   "shaman", "squire", "flagbearer", "barbarian", "wizard", "fairy", "witch", "ghost", "amazon", "leprechaun",
-  "monk"] as const;
+  "monk", "automaton"] as const;
 export const ROLES = ["king", ...RECRUITS, "skeleton", "berserker"] as const;
 export type Role = typeof ROLES[number];
 export type Follower = typeof RECRUITS[number];
@@ -53,7 +53,7 @@ export const steps = (a: Cell, b: Cell) => Math.max(Math.abs(a.x - b.x), Math.ab
 export const friendlyHalf = (cell: Cell, side: Side, size: FieldSize) =>
   side === "gold" ? cell.x < size.width / 2 : cell.x >= size.width / 2;
 
-export const shatters = (piece: Piece) => piece.role === "skeleton";
+export const shatters = (piece: Piece) => piece.role === "skeleton" || piece.role === "automaton";
 const leavesBody = (piece: Piece) => !shatters(piece) && piece.role !== "ghost";
 
 // Pillars are terrain. They keep their place in the world even outside the viewport.
@@ -62,8 +62,8 @@ export function pillarsAfter(pillars: Cell[], event: Event): Cell[] {
   return pillars.map(({ x, y }) => ({ x: x - event.gain, y }));
 }
 
-// Each entry is one body, even off screen. Skeletons and Ghosts leave any
-// bodies that were already underneath them untouched.
+// Each entry is one body, even off screen. Pieces that leave no cadaver
+// leave any bodies already underneath them untouched.
 export function fallenAfter(fallen: Cell[], event: Event): Cell[] {
   return cadaversAfter(fallen, event);
 }

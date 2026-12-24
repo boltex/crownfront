@@ -9,6 +9,7 @@ import type { Movement } from "./tactics.js";
 // own private state. Only the resolver changes the battle and records events.
 export type RoleState = Readonly<{
   guardResting?: boolean;
+  automatonResting?: boolean;
   shamanRetreating?: boolean;
   witchCycle?: number;
   ghostContact?: string;
@@ -63,7 +64,9 @@ export function followOrder(actor: Piece, order: Order, units: readonly Piece[])
 
 const WIZARD_RANGE = 2; // Only the opening bolt checks range.
 const WITCH_CYCLE = ["charge", "charge", "polymorph", "cooldown", "cooldown"] as const;
-const conductiveRoles: readonly Role[] = ["knight", "mercenary", "guard", "samurai", "pikemen"];
+const conductiveRoles: readonly Role[] = ["knight", "mercenary", "guard", "samurai", "pikemen", "automaton"];
+
+const acceptsSpell = (unit: Piece) => unit.role !== "automaton";
 
 // Every autonomous role needs an explicit rule, including summons that cannot be bought.
 type Rule = (actor: Actor, field: Field) => Decision;
@@ -91,6 +94,14 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
     const mustRest = actor.roleState?.guardResting && intent.kind === "move";
     const action: Decision = mustRest ? { kind: "hold" } : intent;
     return { ...action, nextState: { guardResting: action.kind === "move" } };
+  },
+
+  automaton(actor, field) {
+    const action = melee(actor, field);
+    if (action.kind === "move" && actor.roleState?.automatonResting) {
+      return { kind: "hold", nextState: { automatonResting: false } };
+    }
+    return { ...action, nextState: { automatonResting: action.kind === "move" } };
   },
 
   pikemen(actor, field) {
@@ -203,14 +214,14 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
 
   sorcerer(actor, field) {
     const target = nearest(actor, field.units.filter(u =>
-      u.side === actor.side && u.role !== "sorcerer" && u.role !== "king"));
+      u.side === actor.side && u.role !== "sorcerer" && u.role !== "king" && acceptsSpell(u)));
     if (!target) return retreat(actor, field);
     if (steps(actor, target) <= 2) return { kind: "cast", target };
     return walk(actor, target, field);
   },
 
   wizard(actor, field) {
-    const enemy = nearestEnemy(actor, field.units, WIZARD_RANGE);
+    const enemy = nearestEnemy(actor, field.units.filter(acceptsSpell), WIZARD_RANGE);
     if (!enemy) return { kind: "hold" };
     if (steps(actor, enemy) > WIZARD_RANGE) return walk(actor, enemy, field);
     return { kind: "lightning", arcs: lightningArcs(actor, enemy, field.units) };
@@ -230,7 +241,7 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
   },
 
   fairy(actor, field) {
-    const enemy = nearest(actor, field.units.filter(u => u.side !== actor.side && u.role !== "king"));
+    const enemy = nearest(actor, field.units.filter(u => u.side !== actor.side && u.role !== "king" && acceptsSpell(u)));
     if (!enemy || lowHealth(actor)) {
       const first = retreat(actor, field);
       // Recheck the path after landing. The second step can take her off the field.
@@ -244,7 +255,7 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
     // Drift through stone in either direction. Other pieces still block a step.
     const terrain = { ...field, pillars: [] };
     const hosts = field.units.filter(u =>
-      u.side !== actor.side && u.role !== "king" && u.role !== "ghost" && !u.possession);
+      u.side !== actor.side && u.role !== "king" && u.role !== "ghost" && !u.possession && acceptsSpell(u));
     if (lowHealth(actor) || !hosts.length) return { ...retreat(actor, terrain), nextState: {} };
 
     const contact = actor.roleState?.ghostContact;
@@ -308,7 +319,7 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
 };
 
 export const FED_GHOUL_HP = 108; // 120% of the starting 90 in each channel.
-const immuneToConversion = new Set<Role>(["king", "skeleton", "zombie", "ghoul", "ghost"]);
+const immuneToConversion = new Set<Role>(["king", "skeleton", "zombie", "ghoul", "ghost", "automaton"]);
 
 /**
  * Choose both forms from the Witch's current square across the whole field.
@@ -316,8 +327,8 @@ const immuneToConversion = new Set<Role>(["king", "skeleton", "zombie", "ghoul",
  */
 function polymorph(actor: Actor, field: Field): Decision {
   const ally = nearest(actor, field.units.filter(u =>
-    u.side === actor.side && u.role !== "king" && u.role !== "witch"));
-  const enemy = field.units.filter(u => u.side !== actor.side && u.role !== "king")
+    u.side === actor.side && u.role !== "king" && u.role !== "witch" && acceptsSpell(u)));
+  const enemy = field.units.filter(u => u.side !== actor.side && u.role !== "king" && acceptsSpell(u))
     .sort((a, b) => distanceSquared(actor, b) - distanceSquared(actor, a) || a.slot - b.slot)[0];
   return ally && enemy ? { kind: "polymorph", ally, enemy } : { kind: "hold" };
 }
@@ -400,7 +411,7 @@ const lowHealth = (actor: Actor) => actor.hp.some((hp, i) => hp < courage[i]!);
 
 // Squires can arm these roles. Other support pieces can also follow the king or a Wizard.
 const fighters = new Set<Role>(["knight", "mercenary", "archer", "elf", "wolf", "samurai",
-  "zombie", "skeleton", "ghoul", "guard", "pikemen", "barbarian", "berserker", "amazon", "monk"]);
+  "zombie", "skeleton", "ghoul", "guard", "pikemen", "barbarian", "berserker", "amazon", "monk", "automaton"]);
 
 export const canFight = (unit: Piece) => unit.role === "king" || unit.role === "wizard" || fighters.has(unit.role);
 
@@ -419,7 +430,7 @@ function nearestEscort(actor: Actor, units: readonly Actor[]) {
  */
 function tendWounds(actor: Actor, field: Field, strength: number, cost = 0): Decision {
   const patient = nearest(actor, field.units.filter(u =>
-    u.side === actor.side && u.role !== actor.role && wounded(u)));
+    u.side === actor.side && u.role !== actor.role && acceptsSpell(u) && wounded(u)));
   const target = patient ?? nearestEscort(actor, field.units);
   if (!target) return retreat(actor, field);
   if (steps(actor, target) > 1) return walk(actor, target, field);

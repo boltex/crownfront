@@ -62,7 +62,7 @@ The death of a king ends the war immediately. A king left alone can still fight.
 
 The victor gains ground based on its furthest surviving piece, with a minimum of one square. Watch the field slide. Pieces cut off beyond the edge go to the winner’s reserve or die if they belong to the defeated side. Survivors marked **◆** keep their ground and their wounds. Returning reserves marked **R** recover and can be placed again for free. Unspent coins carry over. If a shift fills the winning half and sends its king to reserve, a rear follower joins the reserve to leave room for the king.
 
-Faded crossbones mark a square with a body on it. Skeletons and Ghosts leave no body when destroyed. A number counts multiple bodies on the same square. You can walk across or deploy onto that square. The bones stay on the ground beneath passing pieces and move with the land as the front shifts.
+Faded crossbones mark a square with a body on it. Skeletons, Ghosts, and Automatons leave no body when destroyed. A number counts multiple bodies on the same square. You can walk across or deploy onto that square. The bones stay on the ground beneath passing pieces and move with the land as the front shifts.
 
 By default the coast is 8 squares from the original front in either direction. You can still fight back when you reach it. The withdrawal arrow turns red at the coast. Retreating into the sea loses the war.
 
