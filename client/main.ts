@@ -19,6 +19,7 @@ const lore: Record<Role | "pillar", string> = {
   pikemen: "They cut their first pikes from the orchard fence. The trees still blossom on the anniversary of the siege.",
   amazon: "At the first thaw, the huntresses hang ribbons from the trees to mark the paths they walked in winter.",
   leprechaun: "The cobbler leaves one shoe on the windowsill every harvest. By morning it always has a silver buckle.",
+  monk: "The monastery bell has been cracked for a hundred years. The brothers still rise before it rings.",
   elf: "A silver leaf pinned behind the ear marks a promise made before the oldest tree in the valley.",
   wolf: "The shepherds of the north road still leave a bowl of milk outside on the longest night.",
   samurai: "Beneath the lacquer of each helm lies a poem. The smith alone has read them all.",

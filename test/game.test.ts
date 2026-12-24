@@ -915,6 +915,26 @@ test("a Berserker walks into reach without hitting and stops on either lethal bl
   }
 });
 
+test("the Monk closes on the closest enemy, strikes at contact and retreats when wounded", () => {
+  const b = flank(unit("red", "knight", 6, 3), unit("red", "flagbearer", 4, 6, 2));
+  const monk = buy(b, "gold", "monk")!;
+  assert.deepEqual(monk.hp, [130, 180, 130, 90]);
+  assert.ok(place(b, "gold", monk.id, { x: 4, y: 3 }));
+  const knight = b.units.find(u => u.role === "knight")!;
+  assert.deepEqual(rules.monk(monk, b), { kind: "move", to: { x: 5, y: 3 } });
+  knight.x = 5;
+  knight.y = 4;
+  const next = resolve(b, hold(b));
+  assert.deepEqual(next.units.find(u => u.id === knight.id)!.hp, [167, 100, 100, 60]);
+  assert.equal(square(next.units.find(u => u.id === monk.id)!), "E4");
+
+  monk.hp[2] = 34;
+  assert.deepEqual(rules.monk(monk, b), { kind: "move", to: { x: 3, y: 3 } });
+  monk.x = 0;
+  const fled = resolve(b, hold(b));
+  assert.ok(fled.reserve.some(u => u.id === monk.id));
+});
+
 test("the Amazon hunts the worst wound within two squares and approaches the closest enemy otherwise", () => {
   const amazon = unit("gold", "amazon", 4, 3);
   const banner = unit("red", "flagbearer", 5, 3);

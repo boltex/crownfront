@@ -78,6 +78,13 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
     return melee(actor, field);
   },
 
+  monk(actor, field) {
+    if (lowHealth(actor)) return retreat(actor, field);
+    const enemy = nearest(actor, field.units.filter(u => u.side !== actor.side));
+    if (!enemy) return { kind: "hold" };
+    return steps(actor, enemy) === 1 ? { kind: "hit", target: enemy } : walk(actor, enemy, field);
+  },
+
   guard(actor, field) {
     // Heavy armour delays a second step, never a strike or a rear-edge exit.
     const intent = lowHealth(actor) ? retreat(actor, field) : melee(actor, field);
@@ -393,7 +400,7 @@ const lowHealth = (actor: Actor) => actor.hp.some((hp, i) => hp < courage[i]!);
 
 // Squires can arm these roles. Other support pieces can also follow the king or a Wizard.
 const fighters = new Set<Role>(["knight", "mercenary", "archer", "elf", "wolf", "samurai",
-  "zombie", "skeleton", "ghoul", "guard", "pikemen", "barbarian", "berserker", "amazon"]);
+  "zombie", "skeleton", "ghoul", "guard", "pikemen", "barbarian", "berserker", "amazon", "monk"]);
 
 export const canFight = (unit: Piece) => unit.role === "king" || unit.role === "wizard" || fighters.has(unit.role);
 
