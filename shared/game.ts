@@ -64,6 +64,7 @@ const base: Record<Role, Pools> = {
   monk: [130, 180, 130, 90],
   automaton: [180, 90, 180, 45],
   ogre: [130, 240, 160, 160],
+  priest: [70, 50, 120, 50],
   shaman: [200, 200, 200, 200],
   squire: [70, 60, 70, 50],
   flagbearer: [90, 90, 90, 90],
@@ -232,9 +233,15 @@ export function advance({ units, settings }: Battle, winner: Side): number {
 
 // Deaths and raises must be visible to the very next activation, including
 // an extra action granted by a sorcerer in this same turn.
-function record(b: Battle, event: Event, casualties: readonly Unit[] = []) {
+function record(b: Battle, event: Event, details?: { casualties?: readonly Unit[]; revivedBody?: Cadaver }) {
   b.events.push(event);
-  b.fallen = cadaversAfter(b.fallen, event, p => casualties.some(u => u.id === p.id && u.coin));
+  b.fallen = cadaversAfter(b.fallen, event, {
+    identify(p) {
+      const unit = details?.casualties?.find(u => u.id === p.id);
+      return { identity: { side: unit ? owner(unit) : p.side, role: p.role }, ...(unit?.coin && { coin: true }) };
+    },
+    revivedBody: details?.revivedBody,
+  });
   b.pillars = pillarsAfter(b.pillars, event);
 }
 
@@ -324,7 +331,7 @@ function withdraw(b: Battle, actor: Unit) {
       b.reserve.push(escort);
     }
   }
-  record(b, shift, lost);
+  record(b, shift, { casualties: lost });
   for (const survivor of b.units) checkPromotion(b, survivor);
 }
 
@@ -378,17 +385,17 @@ export function resolve(start: Battle, orders: Record<Side, Order>): Battle {
   return battle;
 }
 
-// Raised and converted units occupy their square immediately. A fresh identity
-// prevents a new unit from inheriting its victim's pending turn.
-function spawn(battle: Battle, side: Side, role: "skeleton" | "zombie", cell: Cell, coin?: true): Piece {
+// A new or revived unit occupies its square immediately and enters the
+// regular initiative queue on the next turn.
+function spawn(battle: Battle, side: Side, role: Role, cell: Cell, source: "raised" | "converted" | "revived", coin?: true): Unit {
   const unit = createUnit(side, role, nextSlot(battle, side), battle.round);
   unit.id += "-" + battle.turn + "-" + battle.events.length;
-  unit.source = role === "skeleton" ? "raised" : "converted";
+  unit.source = source;
   if (coin) unit.coin = coin;
   unit.x = cell.x;
   unit.y = cell.y;
   battle.units.push(unit);
-  return piece(unit);
+  return unit;
 }
 
 function strike(battle: Battle, actor: Unit, victim: Piece) {
@@ -459,8 +466,17 @@ function applyDecision(battle: Battle, unit: Unit, decision: Decision, queue: Un
     }
 
     case "raise": {
-      const target = spawn(battle, unit.side, "skeleton", decision.body);
-      record(battle, { kind, actor, target });
+      const target = spawn(battle, unit.side, "skeleton", decision.body, "raised");
+      record(battle, { kind, actor, target: piece(target) });
+      return;
+    }
+
+    case "revive": {
+      const { body, role, costFraction } = decision;
+      const target = spawn(battle, unit.side, role, body, "revived", body.coin);
+      target.hp.fill(10);
+      for (const i of channels) unit.hp[i] = Math.floor(unit.hp[i] * (1 - costFraction));
+      record(battle, { kind, actor, target: piece(target) }, { revivedBody: body });
       return;
     }
 
@@ -492,7 +508,7 @@ function applyDecision(battle: Battle, unit: Unit, decision: Decision, queue: Un
     case "sweep": {
       // Resolve every target, even if one is a king, as a single atomic strike.
       const hits = decision.targets.map(target => strike(battle, unit, target));
-      record(battle, { kind, actor, hits: hits.map(publicHit) }, hits.map(hit => hit.target));
+      record(battle, { kind, actor, hits: hits.map(publicHit) }, { casualties: hits.map(hit => hit.target) });
       return;
     }
 
@@ -501,21 +517,21 @@ function applyDecision(battle: Battle, unit: Unit, decision: Decision, queue: Un
       const hits = decision.arcs.map(({ from: { x, y }, target }) =>
         ({ from: { x, y }, ...strike(battle, unit, target) }));
       record(battle, { kind, actor, hits: hits.map(({ from, ...hit }) => ({ from, ...publicHit(hit) })) },
-        hits.map(hit => hit.target));
+        { casualties: hits.map(hit => hit.target) });
       return;
     }
 
     case "hit": {
       const hit = strike(battle, unit, decision.target);
       if (hit.lethal && decision.convertOnKill) {
-        const zombie = spawn(battle, unit.side, "zombie", hit.target, hit.target.coin);
-        record(battle, { kind: "convert", actor, target: piece(hit.target), zombie });
+        const zombie = spawn(battle, unit.side, "zombie", hit.target, "converted", hit.target.coin);
+        record(battle, { kind: "convert", actor, target: piece(hit.target), zombie: piece(zombie) });
       } else {
         const { target, lethal } = hit;
         const back = { x: 2 * target.x - unit.x, y: 2 * target.y - unit.y };
         const pushedTo = decision.shoveOnHit && !lethal && inside(back, battle.settings) &&
           !at(battle.units, back) && !at(battle.pillars, back) ? back : undefined;
-        record(battle, { kind, actor, ...publicHit(hit), ...(pushedTo && { pushedTo }) }, [target]);
+        record(battle, { kind, actor, ...publicHit(hit), ...(pushedTo && { pushedTo }) }, { casualties: [target] });
         if (pushedTo) {
           target.x = pushedTo.x;
           target.y = pushedTo.y;

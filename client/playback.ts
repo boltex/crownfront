@@ -67,6 +67,7 @@ export function describe(event: Event) {
     case "sleep": return name + " put the " + event.target.role + " at " + square(event.target) + " to sleep.";
     case "wake": return name + " missed an action and woke up.";
     case "raise": return name + " raised a skeleton at " + square(event.target) + ".";
+    case "revive": return name + " revived the " + event.target.role + " at " + square(event.target) + ".";
     case "devour": return name + " devoured a body at " + square(event.target) + ".";
     case "loot": return name + " banked a coin found at " + square(event.body) + ".";
     case "steal": return name + " stole a coin from the " + title(event.king.side) + " king.";
@@ -129,6 +130,7 @@ export function afterEvent(units: VisibleUnit[], event: Event): VisibleUnit[] {
   });
   if (event.kind === "transform") return units.map(u => u.id === event.actor.id ? { ...u, role: event.role } : u);
   if (event.kind === "raise") return [...units, { ...event.target, source: "raised" }];
+  if (event.kind === "revive") return [...units, { ...event.target, source: "revived" }];
   if (event.kind === "convert") {
     return [...units.filter(u => u.id !== event.target.id), { ...event.zombie, source: "converted" }];
   }
@@ -382,10 +384,11 @@ export async function animateEvent(event: Event, signal: AbortSignal, duration: 
           { opacity: 1, transform: "scale(1)" },
         ]);
       }
-    } else if (event.kind === "raise" || event.kind === "convert") {
+    } else if (event.kind === "raise" || event.kind === "convert" || event.kind === "revive") {
       // The new token doesn't exist until this action finishes.
       const converting = event.kind === "convert";
-      const glow = converting ? "#d1fb73" : "#aeffdf";
+      const glow = event.kind === "revive" ? "#fff2a6" : converting ? "#d1fb73" : "#aeffdf";
+      const glyph = event.kind === "revive" ? event.target.role : converting ? "zombie" : "raise";
       if (converting) animate(token(event.target), [{ opacity: 1 }, { opacity: 0 }], duration * .5);
       const x = event.target.x * 100 + 50;
       const y = event.target.y * 100 + 50;
@@ -394,7 +397,7 @@ export async function animateEvent(event: Event, signal: AbortSignal, duration: 
         <path d="${arc}" fill="none" stroke="${glow}" stroke-width="5" pathLength="1" stroke-dasharray="1"/>
         <g transform="translate(${x} ${y})">
           <circle r="40" fill="#0a3834" stroke="${glow}" stroke-width="4"/>
-          <use href="/icons.svg#${converting ? "zombie" : "raise"}" x="-32" y="-32" width="64" height="64" color="${glow}"/>
+          <use href="/icons.svg#${glyph}" x="-32" y="-32" width="64" height="64" color="${glow}"/>
         </g>`;
       if (!reduced) {
         animate(paths.querySelector("path:nth-child(2)")!, [{ strokeDashoffset: "1" }, { strokeDashoffset: "0" }], duration * .6);

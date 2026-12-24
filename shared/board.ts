@@ -5,18 +5,18 @@ export const FOLLOWER_COST = 1;
 export const RECRUITS = ["knight", "mercenary", "archer", "elf", "wolf", "samurai",
   "healer", "sorcerer", "zombie", "necromancer", "guard", "pikemen", "ghoul",
   "shaman", "squire", "flagbearer", "barbarian", "wizard", "fairy", "witch", "ghost", "amazon", "leprechaun",
-  "monk", "automaton", "ogre"] as const;
+  "monk", "automaton", "ogre", "priest"] as const;
 export const ROLES = ["king", ...RECRUITS, "skeleton", "berserker"] as const;
 export type Role = typeof ROLES[number];
 export type Follower = typeof RECRUITS[number];
 export const recruitCount = (role: Follower) => role === "wolf" ? 2 : 1;
 export type Side = "gold" | "red";
 export type Cell = { x: number; y: number };
-export type Cadaver = Cell & { coin?: true };
+export type Cadaver = Cell & { coin?: true; identity?: { side: Side; role: Role } };
 export type Order = Cell | "withdraw";
 export type Piece = Cell & { id: string; side: Side; role: Role; asleep?: true };
 export type LightningArc = { from: Cell; target: Piece };
-export type Deployment = "survivor" | "reserve" | "recruit" | "raised" | "converted";
+export type Deployment = "survivor" | "reserve" | "recruit" | "raised" | "converted" | "revived";
 export type Result = { winner: Side; reason: "regicide" | "withdrawal" | "sea"; final: boolean };
 export type Action =
   | { kind: "hold" | "withdraw" | "wake"; actor: Piece }
@@ -33,6 +33,7 @@ export type Event = Action
   | { kind: "loot"; actor: Piece; body: Cell }
   | { kind: "steal"; actor: Piece; king: Piece }
   | { kind: "raise"; actor: Piece; target: Piece }
+  | { kind: "revive"; actor: Piece; target: Piece }
   | { kind: "devour"; actor: Piece; target: Cell }
   | { kind: "convert"; actor: Piece; target: Piece; zombie: Piece }
   | { kind: "transform"; actor: Piece; role: "berserker" }
@@ -69,8 +70,13 @@ export function fallenAfter(fallen: Cell[], event: Event): Cell[] {
   return cadaversAfter(fallen, event);
 }
 
-export function cadaversAfter(fallen: Cadaver[], event: Event, hasCoin: (piece: Piece) => boolean = () => false): Cadaver[] {
-  const cadaver = (piece: Piece): Cadaver => ({ x: piece.x, y: piece.y, ...(hasCoin(piece) && { coin: true }) });
+type CadaverUpdate = {
+  identify: (piece: Piece) => Pick<Cadaver, "identity" | "coin">;
+  revivedBody?: Cadaver;
+};
+
+export function cadaversAfter(fallen: Cadaver[], event: Event, update?: CadaverUpdate): Cadaver[] {
+  const cadaver = (piece: Piece): Cadaver => ({ x: piece.x, y: piece.y, ...update?.identify(piece) });
   if (event.kind === "sweep" || event.kind === "lightning") {
     const bodies = event.hits.filter(h => h.lethal && leavesBody(h.target));
     return [...fallen, ...bodies.map(({ target }) => cadaver(target))];
@@ -80,10 +86,18 @@ export function cadaversAfter(fallen: Cadaver[], event: Event, hasCoin: (piece: 
   }
   if (event.kind === "loot") {
     const index = fallen.findIndex(body => body.coin && same(body, event.body));
-    return fallen.map((body, i) => i === index ? { x: body.x, y: body.y } : body);
+    return fallen.map((body, i) => {
+      if (i !== index) return body;
+      const { coin, ...looted } = body;
+      return looted;
+    });
   }
-  if (event.kind === "raise" || event.kind === "devour") {
-    const index = fallen.findIndex(body => same(body, event.target));
+  if (event.kind === "raise" || event.kind === "devour" || event.kind === "revive") {
+    // Resurrection can pick a different body from a mixed stack. Public
+    // playback sees only the square and the number of bodies on it.
+    const index = update?.revivedBody
+      ? fallen.indexOf(update.revivedBody)
+      : fallen.findIndex(body => same(body, event.target));
     return fallen.filter((_, i) => i !== index);
   }
   if (event.kind === "shift") {

@@ -41,6 +41,7 @@ export type Decision = (Movement
   | { kind: "charge" | "cooldown"; to: Cell }
   | { kind: "polymorph"; ally: Piece; enemy: Piece }
   | { kind: "raise" | "devour"; body: Cell }
+  | { kind: "revive"; body: Cadaver; role: Role; costFraction: number }
   | { kind: "loot"; body: Cell }
   | { kind: "steal"; king: Piece }
   | { kind: "sweep"; targets: Piece[] }
@@ -64,6 +65,7 @@ export function followOrder(actor: Piece, order: Order, units: readonly Piece[])
 
 const WIZARD_RANGE = 2; // Only the opening bolt checks range.
 const WITCH_CYCLE = ["charge", "charge", "polymorph", "cooldown", "cooldown"] as const;
+const priestRetreatHP: Pools = [35, 25, 60, 25]; // Half the Priest's starting pools.
 const conductiveRoles: readonly Role[] = ["knight", "mercenary", "guard", "samurai", "pikemen", "automaton"];
 
 const acceptsSpell = (unit: Piece) => unit.role !== "automaton";
@@ -303,6 +305,15 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
     return escort ? walk(actor, escort, field) : retreat(actor, field);
   },
 
+  priest(actor, field) {
+    if (lowHealth(actor, priestRetreatHP)) return retreat(actor, field);
+    const body = nearestBody(actor, field, c => c.identity?.side === actor.side &&
+      !cannotRevive.has(c.identity.role));
+    if (!body?.identity) return { kind: "hold" };
+    if (steps(actor, body) === 1) return { kind: "revive", body, role: body.identity.role, costFraction: 0.2 };
+    return walk(actor, body, field);
+  },
+
   leprechaun(actor, field) {
     if (lowHealth(actor)) return retreat(actor, field);
 
@@ -324,6 +335,7 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
 
 export const FED_GHOUL_HP = 108; // 120% of the starting 90 in each channel.
 const immuneToConversion = new Set<Role>(["king", "skeleton", "zombie", "ghoul", "ghost", "automaton"]);
+const cannotRevive = new Set<Role>(["king", "priest", "zombie", "skeleton"]);
 
 /**
  * Choose both forms from the Witch's current square across the whole field.
@@ -378,9 +390,9 @@ function contactStrike(actor: Actor, target: Actor): Strike {
  * A Ghoul can also eat a body under its own feet. A Necromancer needs a free
  * square for the Skeleton. Each role checks its own range after choosing.
  */
-function nearestBody(actor: Actor, field: Field) {
+function nearestBody(actor: Actor, field: Field, eligible: (body: Cadaver) => boolean = () => true) {
   return field.fallen.filter(c => {
-    if (!inside(c, field.settings) || at(field.pillars, c)) return false;
+    if (!eligible(c) || !inside(c, field.settings) || at(field.pillars, c)) return false;
     const occupant = at(field.units, c);
     return !occupant || (actor.role === "ghoul" && occupant.id === actor.id);
   }).sort((a, b) => distanceSquared(actor, a) - distanceSquared(actor, b))[0];
@@ -411,7 +423,8 @@ const courage: Pools = [55, 55, 35, 35];
  * Check each channel against its fixed retreat threshold (L, C, F, E).
  * One low channel is enough, even if healing fatigue has lowered its maximum.
  */
-const lowHealth = (actor: Actor) => actor.hp.some((hp, i) => hp < courage[i]!);
+const lowHealth = (actor: Actor, threshold: Readonly<Pools> = courage) =>
+  actor.hp.some((hp, i) => hp < threshold[i]!);
 
 // Squires can arm these roles. Other support pieces can also follow the king or a Wizard.
 const fighters = new Set<Role>(["knight", "mercenary", "archer", "elf", "wolf", "samurai",
