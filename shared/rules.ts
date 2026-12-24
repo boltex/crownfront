@@ -202,8 +202,9 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
     const nextState = { witchCycle: (tick + 1) % WITCH_CYCLE.length };
     if (kind === "polymorph") return { ...polymorph(actor, field), nextState };
 
-    const threat = nearest(actor, field.units.filter(u => u.side !== actor.side));
-    const step = threat && walk(actor, threat, field, "away");
+    const threat = nearest(actor, field.units.filter(u => u.side !== actor.side && steps(actor, u) <= 2));
+    const step = lowHealth(actor) ? retreat(actor, field) : threat && walk(actor, threat, field, "away");
+    if (step?.kind === "withdraw") return { ...step, nextState };
     return { kind, to: step?.kind === "move" ? step.to : actor, nextState };
   },
 

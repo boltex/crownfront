@@ -847,7 +847,7 @@ test("a Berserker walks into reach without hitting and stops on either lethal bl
   }
 });
 
-test("a Witch backs away while charging and cooling, standing still to cast on 3, 8, 13 and 18", () => {
+test("a Witch charges in place at a safe distance and casts on activations 3, 8, 13 and 18", () => {
   const witch = unit("gold", "witch", 4, 3);
   assert.deepEqual(witch.hp, [80, 100, 130, 170]);
   let b = flank(witch, unit("gold", "healer", 1, 1, 2), unit("red", "necromancer", 8, 5));
@@ -863,12 +863,45 @@ test("a Witch backs away while charging and cooling, standing still to cast on 3
     } else {
       assert.ok(action.kind === "charge" || action.kind === "cooldown");
       assert.equal(action.kind, (tick - 1) % 5 < 2 ? "charge" : "cooldown");
-      if (tick === 1) assert.deepEqual(action.to, { x: 3, y: 2 });
+      if (tick === 1) assert.deepEqual(action.to, { x: 4, y: 3 });
     }
     assert.deepEqual(n.events.reduce(afterEvent, b.units.map(visible)), n.units.map(visible));
     b = n;
   }
   assert.deepEqual(casts, [3, 8, 13, 18]);
+});
+
+test("a Witch backs away from enemies up to two squares away while charging or cooling", () => {
+  const witch = unit("gold", "witch", 4, 3);
+  const enemy = unit("red", "knight", 7, 3);
+  const b = flank(witch, enemy);
+  for (const [cycle, kind] of [[0, "charge"], [3, "cooldown"]] as const) {
+    witch.roleState = { witchCycle: cycle };
+    for (const [x, y, expected] of [[7, 3, "E4"], [6, 5, "D3"], [5, 3, "D4"]] as const) {
+      Object.assign(enemy, { x, y });
+      const action = rules.witch(witch, b);
+      assert.ok(action.kind === kind);
+      assert.equal(square(action.to), expected);
+    }
+  }
+});
+
+test("a low-health Witch retreats toward home and can leave the field", () => {
+  const witch = unit("gold", "witch", 2, 3);
+  const b = flank(witch);
+  witch.hp = [55, 55, 35, 35];
+  for (const channel of [0, 1, 2, 3] as const) {
+    witch.hp[channel]--;
+    const action = rules.witch(witch, b);
+    assert.ok(action.kind === "charge");
+    assert.deepEqual(action.to, { x: 1, y: 3 });
+    witch.hp[channel]++;
+  }
+  witch.x = 0;
+  witch.hp[0]--;
+  assert.equal(rules.witch(witch, b).kind, "withdraw");
+  const n = resolve(b, hold(b));
+  assert.equal(n.reserve[0]?.id, witch.id);
 });
 
 test("polymorph chooses from the current square and swaps only roles before pending actions", () => {
