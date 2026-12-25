@@ -71,8 +71,14 @@
     <path fill="currentColor" fill-rule="evenodd" d="M21 3H27V10H36L40 15V20H45V32H40V36L34 42H14L8 36V32H3V20H8V15L12 10H21ZM13 20V27H21V20ZM27 20V27H35V20ZM16 32V35H32V32Z"/>
   </symbol>
   <symbol id="monk" viewBox="0 0 48 48">
-    <path fill="currentColor" fill-rule="evenodd" d="M7 13Q7 8 11 8H15V6Q15 2 20 2H34Q40 2 40 8V24Q40 28 35 33H16L8 26Q5 23 5 19V16Q5 14 7 13ZM20 6V16H23V6ZM28 6V16H31V6ZM35 7V16H37V7ZM11 16V19L19 24 21 21 14 16Z"/>
-    <path fill="currentColor" d="M15 36H35V40H15ZM15 43H35V46H15Z"/>
+    <g fill="currentColor">
+      <path fill-rule="evenodd" d="M8 14C10-2 38-2 40 14C47 10 47 23 40 22C38 33 10 33 8 22C1 23 1 10 8 14ZM13 16Q17 19 21 16C21 21 13 21 13 16ZM27 16Q31 19 35 16C35 21 27 21 27 16ZM20 24Q24 21 28 24Q24 25 20 24Z"/>
+      <path d="M6 28Q8 37 20 40L14 46H1Q1 32 6 28ZM42 28Q47 32 47 46H19Q23 42 32 40Q41 37 42 28Z"/>
+      <circle cx="14" cy="32.6" r="2.7"/>
+      <circle cx="20.5" cy="35.3" r="2.7"/>
+      <circle cx="27.5" cy="35.3" r="2.7"/>
+      <circle cx="34" cy="32.6" r="2.7"/>
+    </g>
   </symbol>
   <symbol id="samurai" viewBox="0 0 48 48">
     <path fill="currentColor" d="M3 3Q14 19 24 11Q34 19 45 3Q43 17 28 20H20Q5 17 3 3ZM24 1l5 6-5 3-5-3ZM10 19Q24 26 38 19l4 8Q24 23 6 27ZM7 29l6-1 3 11-13 3Zm34 0-6-1-3 11 13 3Z"/>
