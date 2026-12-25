@@ -284,14 +284,14 @@ function drawBoard() {
       active ? "selected" : choice ? u ? "attack" : "choice" : "",
       !playing && queued && queued !== "withdraw" && same(queued, cell) ? "queued" : ""].join(" ");
     const info = (pillar ? " · Pillar" : "") + (u ? " · " + u.side + " " + u.role + (deploying ? " · " + u.source : "") : "");
-    const warning = at(boulders, cell) ? " · Incoming boulder"
-      : boulders.some(c => steps(c, cell) === 1) ? " · Near incoming boulder" : "";
-    const label = location + info + warning + (u?.asleep ? " · Asleep" : "") + (u?.possessed ? " · Possessed" : "") +
+    const label = location + info + (u?.asleep ? " · Asleep" : "") + (u?.possessed ? " · Possessed" : "") +
       (count ? " · " + count + " fallen" : "") +
       (placement?.to === null ? " · Return to reserve" : "") +
       (choice ? active ? " · Hold" : u ? " · Strike" : " · Step" : "");
     button.title = placement?.to ? "" : label;
-    button.setAttribute("aria-label", label);
+    const shadow = at(boulders, cell) ? " · Centre of a shadow"
+      : boulders.some(c => steps(c, cell) === 1) ? " · In shadow" : "";
+    button.setAttribute("aria-label", label + shadow);
   }
   for (const piece of el("pieces").querySelectorAll(".piece")) {
     if (!draft.some(u => "piece-" + u.id === piece.id)) piece.remove();
@@ -320,26 +320,20 @@ function drawBoard() {
   }
 }
 
-// Keep warnings on the terrain layer, so a shift carries them with the land.
+// Keep shadows on the terrain layer, so a shift carries them with the land.
 // A centre one file off the board can still threaten the outermost column.
 function drawShadows(layer: HTMLElement, width: number, height: number) {
   for (const marker of layer.querySelectorAll(".landing")) marker.remove();
-  const markers = new Map<string, { center: Cell; count: number }>();
+  const drawn = new Set<string>();
   for (const center of boulders) {
     if (center.x < -1 || center.x > width) continue;
     const key = center.x + "," + center.y;
-    markers.set(key, { center, count: (markers.get(key)?.count ?? 0) + 1 });
-  }
-  for (const { center, count } of markers.values()) {
+    if (drawn.has(key)) continue;
+    drawn.add(key);
     const marker = document.createElement("div");
     marker.className = "landing";
-    marker.style.left = center.x * 100 / width + "%";
-    marker.style.top = center.y * 100 / height + "%";
-    const corners = "M5 27V5H27 M73 5H95V27 M95 73V95H73 M27 95H5V73";
-    marker.innerHTML = `<svg viewBox="0 0 100 100" fill="none">
-      <path d="${corners}" stroke="#4a150f" stroke-width="9"/>
-      <path d="${corners}" stroke="#ff8d40" stroke-width="5"/>
-      </svg><b>${count > 1 ? count : ""}</b>`;
+    marker.style.left = (center.x - 1) * 100 / width + "%";
+    marker.style.top = (center.y - 1) * 100 / height + "%";
     layer.append(marker);
   }
 }

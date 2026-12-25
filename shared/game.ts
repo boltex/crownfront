@@ -473,6 +473,9 @@ function applyDecision(battle: Battle, unit: Unit, decision: Decision, queue: Un
   const { kind, regenerate } = decision;
   if (regenerate) heal(unit, () => regenerate);
   switch (kind) {
+    case "skip":
+      // An inactive piece has no playback event or time cost.
+      return;
     case "launch":
       record(battle, { kind, actor, center: decision.center });
       return;

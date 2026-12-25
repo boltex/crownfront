@@ -32,6 +32,7 @@ type Field = {
 };
 type Strike = { kind: "hit"; target: Piece; convertOnKill?: boolean; shoveOnHit?: boolean };
 export type Decision = (Movement
+  | { kind: "skip" }
   | Strike
   | { kind: "heal"; target: Piece; strength: number; cost?: number }
   | { kind: "equip"; target: Piece; armour: number; strike?: Strike }
@@ -72,7 +73,8 @@ const WITCH_CYCLE = ["charge", "charge", "polymorph", "cooldown", "cooldown"] as
 const priestRetreatHP: Pools = [35, 25, 60, 25]; // Half the Priest's starting pools.
 const conductiveRoles: readonly Role[] = ["knight", "mercenary", "guard", "samurai", "pikemen", "automaton"];
 
-const acceptsSpell = (unit: Piece) => unit.role !== "automaton";
+// Healing, sleep and possession require a body or mind.
+const isMachine = (unit: Piece) => unit.role === "automaton" || unit.role === "catapult";
 
 // Every autonomous role needs an explicit rule, including summons that cannot be bought.
 type Rule = (actor: Actor, field: Field) => Decision;
@@ -229,20 +231,24 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
 
   sorcerer(actor, field) {
     const target = nearest(actor, field.units.filter(u =>
-      u.side === actor.side && u.role !== "sorcerer" && u.role !== "king" && acceptsSpell(u)));
+      u.side === actor.side && u.role !== "sorcerer" && u.role !== "king" && u.role !== "catapult"));
     if (!target) return retreat(actor, field);
     if (steps(actor, target) <= 2) return { kind: "cast", target };
     return walk(actor, target, field);
   },
 
   wizard(actor, field) {
-    const enemy = nearestEnemy(actor, field.units.filter(acceptsSpell), WIZARD_RANGE);
+    const enemy = nearestEnemy(actor, field.units, WIZARD_RANGE);
     if (!enemy) return { kind: "hold" };
     if (steps(actor, enemy) > WIZARD_RANGE) return walk(actor, enemy, field);
     return { kind: "lightning", arcs: lightningArcs(actor, enemy, field.units) };
   },
 
   catapult(actor, field) {
+    // Check at the moment of activation. Losing the crew pauses the winch
+    // without erasing reload progress or affecting a shot already in flight.
+    const crew = field.units.some(u => u.side === actor.side && u.role !== "catapult" && steps(actor, u) === 1);
+    if (!crew) return { kind: "skip" };
     const reload = actor.roleState?.reload ?? 0;
     if (reload > 0) return { kind: "reload", nextState: { reload: reload - 1 } };
     const center = aimCatapult(actor, field);
@@ -277,7 +283,7 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
   },
 
   fairy(actor, field) {
-    const enemy = nearest(actor, field.units.filter(u => u.side !== actor.side && u.role !== "king" && acceptsSpell(u)));
+    const enemy = nearest(actor, field.units.filter(u => u.side !== actor.side && u.role !== "king" && !isMachine(u)));
     if (!enemy || lowHealth(actor)) return fastRetreat(actor, field);
     if (steps(actor, enemy) === 1) return { kind: "sleep", target: enemy };
     return walk(actor, enemy, field);
@@ -287,7 +293,7 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
     // Drift through stone in either direction. Other pieces still block a step.
     const terrain = { ...field, pillars: [] };
     const hosts = field.units.filter(u =>
-      u.side !== actor.side && u.role !== "king" && u.role !== "ghost" && !u.possession && acceptsSpell(u));
+      u.side !== actor.side && u.role !== "king" && u.role !== "ghost" && !u.possession && !isMachine(u));
     if (lowHealth(actor) || !hosts.length) return { ...retreat(actor, terrain), nextState: {} };
 
     const contact = actor.roleState?.ghostContact;
@@ -424,18 +430,19 @@ function pounce(actor: Actor, field: Field, stepsLeft: number): Decision {
 
 /**
  * Choose both forms from the Witch's current square across the whole field.
+ * Polymorph changes matter, so Automatons are eligible on either side.
  * An enemy Witch is fair game. A missing partner still spends the attempt.
  */
 function polymorph(actor: Actor, field: Field): Decision {
-  const ally = nearest(actor, field.units.filter(u =>
-    u.side === actor.side && u.role !== "king" && u.role !== "witch" && acceptsSpell(u)));
-  const enemy = field.units.filter(u => u.side !== actor.side && u.role !== "king" && acceptsSpell(u))
+  const candidates = field.units.filter(u => u.role !== "king" && u.role !== "catapult");
+  const ally = nearest(actor, candidates.filter(u => u.side === actor.side && u.role !== "witch"));
+  const enemy = candidates.filter(u => u.side !== actor.side)
     .sort((a, b) => distanceSquared(actor, b) - distanceSquared(actor, a) || a.slot - b.slot)[0];
   return ally && enemy ? { kind: "polymorph", ally, enemy } : { kind: "hold" };
 }
 
 /**
- * The first bolt always lands. From a conductor, flood all eight neighbours
+ * From a conductor, trace all eight neighbours before resolving the cast
  * regardless of side. Each arc also queues its target for the next wave.
  * Remove it on discovery so forks can meet without striking anyone twice.
  */
@@ -533,8 +540,8 @@ function nearestEscort(actor: Actor, units: readonly Actor[]) {
  */
 function tendWounds(actor: Actor, field: Field, strength: number, cost = 0): Decision {
   const patient = nearest(actor, field.units.filter(u =>
-    u.side === actor.side && u.role !== actor.role && acceptsSpell(u) && wounded(u)));
-  const target = patient ?? nearestEscort(actor, field.units);
+    u.side === actor.side && u.role !== actor.role && !isMachine(u) && wounded(u)));
+  const target = patient ?? nearestEscort(actor, field.units.filter(u => !isMachine(u)));
   if (!target) return retreat(actor, field);
   if (steps(actor, target) > 1) return walk(actor, target, field);
   if (!patient) return { kind: "hold" };

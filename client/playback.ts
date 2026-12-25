@@ -198,7 +198,6 @@ export async function animateEvent(event: Event, signal: AbortSignal, duration: 
     // square and the occupants recorded after both king orders.
     paths.innerHTML = `<g transform="translate(${event.center.x * 100 + 50} ${event.center.y * 100 + 50})">
       <g class="shock">
-        <rect x="-146" y="-146" width="292" height="292" rx="15" stroke="#ffc376" stroke-width="6" fill="#b1492438"/>
         <circle r="125" fill="none" stroke="#fff2c6" stroke-width="10" stroke-dasharray="42 9 16 3"/>
         ${Array.from({ length: 12 }, (_, i) => `<path transform="rotate(${i * 30})" fill="#59422f" stroke="#ffe3ad"
           stroke-width="2" d="M-7 -80L0 -${i % 2 ? 112 : 138} 8 -96 3 -85Z"/>`).join("")}
@@ -299,10 +298,7 @@ export async function animateEvent(event: Event, signal: AbortSignal, duration: 
       const dx = (event.center.x - event.actor.x) * 100;
       const dy = (event.center.y - event.actor.y) * 100;
       paths.innerHTML = `<g transform="translate(${event.actor.x * 100 + 50} ${event.actor.y * 100 + 50})">
-        <path d="M0 0Q${dx / 2} ${dy / 2 - 150} ${dx} ${dy}" fill="none" stroke="#fff2c6"
-          stroke-width="5" stroke-dasharray="7 9"/>
         <g class="stone">${boulder}</g>
-        <circle cx="${dx}" cy="${dy}" r="44" fill="none" stroke="#eb6729" stroke-width="6"/>
       </g>`;
       if (!reduced) {
         // Show the ascent only. The stone stays aloft through the next orders.

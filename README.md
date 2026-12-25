@@ -66,7 +66,7 @@ The victor gains ground based on its furthest surviving piece, with a minimum of
 
 Faded crossbones mark a square with a body on it. Skeletons, Ghosts, Automatons and Catapults leave no body when destroyed. A number counts multiple bodies on the same square. You can walk across or deploy onto that square. The bones stay on the ground beneath passing pieces and move with the land as the front shifts.
 
-**Incoming boulders.** Orange corners mark the impact square. The dashed outline encloses all nine squares at risk. Each boulder lands after both kings act on the next turn. If a king withdraws first, the warning moves with the land and stays visible during deployment. You can still place pieces there.
+**Incoming boulders.** Watch the ground after a Catapult fires. If a king withdraws before the boulder lands, its shadow moves with the terrain and stays visible during deployment. You can still place pieces there.
 
 By default the coast is 8 squares from the original front in either direction. You can still fight back when you reach it. The withdrawal arrow turns red at the coast. Retreating into the sea loses the war.
 

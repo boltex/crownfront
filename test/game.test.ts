@@ -1021,23 +1021,46 @@ test("a purchased Automaton rests between moves but can strike immediately", () 
   assert.deepEqual(fought.units.find(u => u.id === knight.id)!.hp, [158, 112, 100, 60]);
 });
 
-test("targeted spells skip Automatons on either side", () => {
-  const friendly = unit("gold", "automaton", 4, 2, 2);
-  const enemy = unit("red", "automaton", 4, 4);
-  friendly.hp[0] = 95;
-  const caster = unit("gold", "wizard", 4, 3);
-  const b = flank(caster, friendly, enemy);
-  for (const role of ["wizard", "fairy", "ghost", "sorcerer", "healer", "shaman"] as const) {
-    caster.role = role;
-    assert.ok(["move", "hold"].includes(rules[role](caster, b).kind));
+test("Healers and Shamans pass over a damaged Automaton for a wounded Knight", () => {
+  for (const role of ["healer", "shaman"] as const) {
+    const caster = unit("gold", role, 3, 3);
+    const machine = unit("gold", "automaton", 4, 3, 2);
+    const knight = unit("gold", "knight", 4, 4, 3);
+    machine.hp[0] = 95;
+    knight.hp[0] = 100;
+    const heal = rules[role](caster, flank(caster, machine, knight));
+    assert.ok(heal.kind === "heal" && heal.target.id === knight.id);
+
+    const alone = flank(caster, machine);
+    const n = resolve(alone, hold(alone));
+    assert.equal(n.events[2]?.kind, "move"); // Escort the king instead.
+    assert.deepEqual(n.units.find(u => u.id === caster.id)!.hp, caster.hp);
+    assert.deepEqual(n.units.find(u => u.id === machine.id)!.hp, machine.hp);
   }
-  caster.role = "witch";
-  caster.roleState = { witchCycle: 2 };
-  b.units.push(unit("red", "knight", 5, 4, 2));
-  assert.equal(rules.witch(caster, b).kind, "hold"); // No eligible ally.
-  b.units.pop();
-  b.units.push(unit("gold", "knight", 5, 4, 3));
-  assert.equal(rules.witch(caster, b).kind, "hold"); // No eligible enemy follower.
+});
+
+test("Squires and Sorcerers can each give an Automaton a second strike", () => {
+  for (const role of ["squire", "sorcerer"] as const) {
+    const machine = unit("gold", "automaton", 3, 3, 2);
+    const b = flank(unit("gold", role, 2, 3), machine, unit("red", "knight", 4, 3));
+    const n = resolve(b, hold(b));
+    const action = n.events[2];
+    assert.ok(action?.kind === (role === "squire" ? "equip" : "cast"));
+    assert.equal(action.target.id, machine.id);
+    assert.deepEqual(actorIds(n).slice(3), [machine.id, "red1", machine.id]);
+    assert.deepEqual(n.events.slice(3).map(e => e.kind), ["hit", "hit", "hit"]);
+    assert.deepEqual(n.units.find(u => u.id === machine.id)!.armour, role === "squire" ? [0, 10] : undefined);
+  }
+});
+
+test("a Wizard can start a lightning chain on an Automaton", () => {
+  const machine = unit("red", "automaton", 4, 3);
+  const guard = unit("red", "guard", 5, 3, 2);
+  const b = flank(unit("gold", "wizard", 2, 3), machine, guard);
+  const n = resolve(b, hold(b));
+  assert.equal(n.events[2]?.kind, "lightning");
+  assert.equal(n.units.find(u => u.id === machine.id)!.hp[3], machine.hp[3] - 20);
+  assert.equal(n.units.find(u => u.id === guard.id)!.hp[3], guard.hp[3] - 20);
 });
 
 test("lightning passes through an Automaton at normal damage and wrecks leave no cadaver or coin", () => {
@@ -1515,6 +1538,7 @@ test("sleep follows survivors through a shift and clears on return from reserve"
 test("a Catapult can aim between enemies and prefers a direct hit on equal coverage", () => {
   const engine = unit("gold", "catapult", 1, 3);
   const b = flank(engine, unit("red", "knight", 5, 2), unit("red", "knight", 7, 4, 2));
+  king(b.units, "gold")!.y = 3;
   const shot = rules.catapult(engine, b);
   assert.ok(shot.kind === "launch");
   assert.deepEqual(shot.center, { x: 6, y: 3 });
@@ -1526,7 +1550,7 @@ test("a Catapult can aim between enemies and prefers a direct hit on equal cover
 });
 
 test("a shot outlives a wrecked Catapult and follows neither king nor launcher", () => {
-  const b = position(unit("gold", "king", 0, 0), unit("red", "king", 9, 6), unit("red", "knight", 5, 3));
+  const b = position(unit("gold", "king", 3, 3), unit("red", "king", 9, 6), unit("red", "knight", 5, 3));
   const engine = buy(b, "gold", "catapult")!;
   assert.deepEqual(engine.hp, [40, 80, 40, 80]);
   assert.equal(engine.coin, undefined);
@@ -1612,16 +1636,101 @@ test("an off-field landing still splashes the edge and consumes the shot", () =>
   assert.deepEqual(n.boulders, []);
 });
 
-test("two reload activations are required, including Sorcerer bonuses but excluding sleep", () => {
-  const b = flank(unit("gold", "sorcerer", 1, 3), unit("gold", "catapult", 2, 3, 2));
-  const first = resolve(b, hold(b));
-  assert.deepEqual(first.events.slice(2).map(e => e.kind), ["cast", "launch", "reload"]);
-  first.units.find(u => u.role === "catapult")!.asleep = true;
+test("neighbouring Catapults and enemies cannot operate an unattended Catapult", () => {
+  const b = flank(unit("gold", "catapult", 2, 2), unit("gold", "catapult", 2, 3, 2));
+  king(b.units, "red")!.x = 3;
+  king(b.units, "red")!.y = 2;
+  const n = resolve(b, hold(b));
+  assert.deepEqual(n.events.map(e => e.kind), ["hold", "hold"]);
+  assert.deepEqual(n.boulders, []);
+});
+
+test("a king can crew diagonally, step away mid-reload and return to finish cranking", () => {
+  const b = flank(unit("gold", "catapult", 2, 2));
+  const crew = { x: 1, y: 1 };
+  const first = resolve(b, { gold: crew, red: hold(b).red });
+  assert.deepEqual(first.events.map(e => e.kind), ["move", "hold", "launch"]);
   const second = resolve(first, { ...hold(first), red: { x: 8, y: 6 } });
-  assert.deepEqual(second.events.slice(2).map(e => e.kind), ["impact", "cast", "wake", "reload"]);
-  const third = resolve(second, hold(second));
-  assert.deepEqual(third.events.slice(2).map(e => e.kind), ["cast", "launch", "reload"]);
-  assert.equal(square(third.units.find(u => u.role === "catapult")!), "C4");
+  assert.deepEqual(second.events.map(e => e.kind), ["move", "hold", "impact", "reload"]);
+  const paused = resolve(second, { ...hold(second), gold: { x: 0, y: 0 } });
+  assert.deepEqual(paused.events.map(e => e.kind), ["move", "hold"]);
+  assert.equal(paused.units.find(u => u.role === "catapult")!.roleState?.reload, 1);
+  const resumed = resolve(paused, { ...hold(paused), gold: crew });
+  assert.equal(resumed.events.at(-1)?.kind, "reload");
+  assert.equal(resolve(resumed, hold(resumed)).events.at(-1)?.kind, "launch");
+});
+
+test("a Catapult rechecks its crew after earlier actions and an airborne boulder still lands", () => {
+  const b = flank(unit("gold", "catapult", 2, 3), unit("gold", "knight", 3, 3, 2));
+  const first = resolve(b, hold(b));
+  assert.deepEqual(first.events.slice(2).map(e => e.kind), ["launch", "move"]);
+  const second = resolve(first, { ...hold(first), red: { x: 8, y: 6 } });
+  assert.deepEqual(second.events.slice(2).map(e => e.kind), ["impact", "move"]);
+  assert.equal(second.units.find(u => u.role === "catapult")!.roleState?.reload, 2);
+});
+
+test("support pieces skip Catapults for the next valid ally, including when choosing whom to follow", () => {
+  const engine = unit("gold", "catapult", 3, 2, 2);
+  const knight = unit("gold", "knight", 4, 4, 3);
+  engine.hp[0]--;
+  knight.hp[0]--;
+  for (const role of ["healer", "shaman", "sorcerer", "squire"] as const) {
+    const actor = unit("gold", role, 3, 3);
+    const b = flank(actor, engine, knight);
+    const action = rules[role](actor, b);
+    assert.ok(action.kind === "cast" || action.kind === "heal" || action.kind === "equip");
+    assert.equal(action.target.id, knight.id);
+    assert.equal(rules[role](actor, flank(actor, engine)).kind, "move");
+  }
+  const machine = unit("gold", "automaton", 4, 4, 3);
+  const squire = unit("gold", "squire", 3, 3);
+  const equip = rules.squire(squire, flank(squire, engine, machine));
+  assert.ok(equip.kind === "equip" && equip.target.id === machine.id);
+});
+
+test("Fairies and Ghosts skip both kinds of machine before selecting targets", () => {
+  for (const role of ["automaton", "catapult"] as const) {
+    const machine = unit("red", role, 3, 2);
+    const knight = unit("red", "knight", 4, 4, 2);
+    for (const caster of ["fairy", "ghost"] as const) {
+      const actor = unit("gold", caster, 3, 3);
+      const action = rules[caster](actor, flank(actor, machine, knight));
+      assert.ok(action.kind === "sleep" || action.kind === "touch");
+      assert.equal(action.target.id, knight.id);
+      assert.equal(rules[caster](actor, flank(actor, machine)).kind, "move");
+    }
+  }
+});
+
+test("a Witch can exchange an allied or enemy Automaton with a Knight, skipping Catapults", () => {
+  for (const side of ["gold", "red"] as const) {
+    const witch = unit("gold", "witch", 3, 3);
+    witch.roleState = { witchCycle: 2 };
+    const ally = unit("gold", side === "gold" ? "automaton" : "knight", 1, 3, 2);
+    const enemy = unit("red", side === "red" ? "automaton" : "knight", 7, 3, 2);
+    const near = unit("gold", "catapult", 3, 4, 3);
+    const far = unit("red", "catapult", 9, 3, 3);
+    const b = flank(witch, ally, enemy, near, far);
+    const n = resolve(b, hold(b));
+    assert.equal(n.events[2]?.kind, "polymorph");
+    for (const [piece, partner] of [[ally, enemy], [enemy, ally]] as const) {
+      const changed = n.units.find(u => u.id === piece.id)!;
+      assert.equal(changed.role, partner.role);
+      assert.deepEqual(changed.hp, piece.hp);
+      assert.deepEqual(changed.max, piece.max);
+    }
+    assert.equal(rules.witch(witch, flank(witch, far, ally)).kind, "hold");
+    assert.equal(rules.witch(witch, flank(witch, enemy, near)).kind, "hold");
+  }
+});
+
+test("Wizard lightning and Efreet fire still damage Catapults directly", () => {
+  for (const role of ["wizard", "efreet"] as const) {
+    const b = flank(unit("gold", role, 3, 3), unit("red", "catapult", 4, 3));
+    const n = resolve(b, hold(b));
+    const engine = n.units.find(u => u.role === "catapult")!;
+    assert.deepEqual(engine.hp, role === "wizard" ? [40,80,40,60] : [40,80,20,70]);
+  }
 });
 
 test("an Efreet closes to contact and fires through an Automaton without chaining or hitting a third square", () => {

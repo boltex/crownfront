@@ -240,7 +240,7 @@ test("Catapult warnings survive private deployment and replay and disappear on r
   const g = new Practice(false, 0, () => 0);
   const bought = act(g, { type: "buy", role: "catapult" }).battle;
   assert.equal(bought.coins.gold, 9);
-  act(g, { type: "place", id: bought.reserve.at(-1)!.id, to: { x: 4, y: 0 } });
+  act(g, { type: "place", id: bought.reserve.at(-1)!.id, to: { x: 1, y: 3 } });
   const before = act(g, { type: "deploy" }).battle;
   const order = { type: "order", order: { x: 0, y: 3 } };
   const fired = act(g, order).battle;
