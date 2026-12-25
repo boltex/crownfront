@@ -1,6 +1,10 @@
-# Crownfront
+<p align="center">
+  <img src="assets/branding/crownfront-logo.png"
+       alt="Crownfront"
+       width="600">
+</p>
 
-A small browser strategy game in which you deploy an autonomous army and command just its king. Crownfront is a working title.
+A strategy game in which you deploy your army and command its king to conquer and protect your kingdom.
 
 ## Run locally
 
@@ -19,16 +23,16 @@ If you still have the earlier build open, reload once after restarting. Each loa
 
 Change the field to preview its size, starting pillars and distance between the seas. The crowns mark the automatic starting squares. You can still place your king anywhere in your half during deployment.
 
-| Setting | Default | Choices |
-|---|---|---|
-| Field size | 10 × 7 | Even widths from 6 to 24, heights from 5 to 16 |
-| Coast distance per side | 8 | 0–64 columns. At zero, the first royal withdrawal ends the war. |
-| Obstacles | 2 | 0–20 pillars. Pairs mirror each other, with an odd extra pillar on Gold's side. |
-| Starting coins | 10 each | 0–100 per side |
-| Coins per battle | 0 each | 0–10 added before each deployment after the first |
-| Deployment | 45 seconds | 15, 30, 45, 60 or 90 seconds, or unlimited |
-| King commands | Unlimited | 2, 3, 5, 8, 10 or 15 seconds, or unlimited |
-| Action duration | 400 ms | 100–800 ms in 100 ms steps |
+| Setting                 | Default    | Choices                                                                         |
+| ----------------------- | ---------- | ------------------------------------------------------------------------------- |
+| Field size              | 10 × 7     | Even widths from 6 to 24, heights from 5 to 16                                  |
+| Coast distance per side | 8          | 0–64 columns. At zero, the first royal withdrawal ends the war.                 |
+| Obstacles               | 2          | 0–20 pillars. Pairs mirror each other, with an odd extra pillar on Gold's side. |
+| Starting coins          | 10 each    | 0–100 per side                                                                  |
+| Coins per battle        | 0 each     | 0–10 added before each deployment after the first                               |
+| Deployment              | 45 seconds | 15, 30, 45, 60 or 90 seconds, or unlimited                                      |
+| King commands           | Unlimited  | 2, 3, 5, 8, 10 or 15 seconds, or unlimited                                      |
+| Action duration         | 400 ms     | 100–800 ms in 100 ms steps                                                      |
 
 Both coin settings start linked. Click a chain to change Gold and Red independently. Linking again copies Gold’s amount to Red. Settings apply for the whole war. **New war** returns to setup with the last choices. **Restore defaults** resets all eight settings.
 
@@ -51,10 +55,10 @@ During deployment, use arrows to navigate and Enter to select a square. In battl
 - **Untimed turns** accept an order 0.2 seconds after the first arrow press. Tap two perpendicular arrows within that window for a diagonal. No Enter needed.
 - **Timed turns** queue an order immediately. Hold one arrow and press another for a diagonal. You can change your order until time runs out.
 
-| 7 ↖ | 8 ↑ | 9 ↗ |
-|:---:|:---:|:---:|
+|   7 ↖   |    8 ↑     |   9 ↗   |
+| :-----: | :--------: | :-----: |
 | **4 ←** | **5 Hold** | **6 →** |
-| **1 ↙** | **2 ↓** | **3 ↘** |
+| **1 ↙** |  **2 ↓**   | **3 ↘** |
 
 ## The war between the seas
 
@@ -76,22 +80,22 @@ By default the coast is 8 squares from the original front in either direction. Y
 
 The player view omits health, damage values and advance previews of army behaviour. [Developer mode](http://127.0.0.1:4317/?debug=1) starts a separate local session showing current and maximum health and any remaining armour by square. L, C, F and E are laceration, contusion, fire and electricity.
 
-| Path or command | Purpose |
-|---|---|
-| `shared/settings.ts` | Rules selected at war creation, validation and opening terrain |
-| `client/setup.ts` | Pre-game controls and field preview |
-| `shared/board.ts` | Public pieces, coordinates, events and legal king orders |
-| `shared/rules.ts` | One decision function per autonomous role and a separate function for king orders |
-| `shared/tactics.ts` | Shared target selection, movement and retreat |
-| `shared/game.ts` | Server-side resolver, roster, health and moving field |
-| `server/ai.ts` | Computer player deployment and king orders for either side |
-| `shared/protocol.ts` | Protocol types, action timing and public snapshots |
-| `server/` | Local HTTP host, deployment validation, timer, history and developer sessions |
-| `client/` | Controls, artwork, action playback and Field Guide |
-| `test/` | Engine, replay, deployment, clock and HTTP checks |
-| `npm.cmd test` | Compile and run the Node tests |
+| Path or command        | Purpose                                                                                              |
+| ---------------------- | ---------------------------------------------------------------------------------------------------- |
+| `shared/settings.ts`   | Rules selected at war creation, validation and opening terrain                                       |
+| `client/setup.ts`      | Pre-game controls and field preview                                                                  |
+| `shared/board.ts`      | Public pieces, coordinates, events and legal king orders                                             |
+| `shared/rules.ts`      | One decision function per autonomous role and a separate function for king orders                    |
+| `shared/tactics.ts`    | Shared target selection, movement and retreat                                                        |
+| `shared/game.ts`       | Server-side resolver, roster, health and moving field                                                |
+| `server/ai.ts`         | Computer player deployment and king orders for either side                                           |
+| `shared/protocol.ts`   | Protocol types, action timing and public snapshots                                                   |
+| `server/`              | Local HTTP host, deployment validation, timer, history and developer sessions                        |
+| `client/`              | Controls, artwork, action playback and Field Guide                                                   |
+| `test/`                | Engine, replay, deployment, clock and HTTP checks                                                    |
+| `npm.cmd test`         | Compile and run the Node tests                                                                       |
 | `npm.cmd run simulate` | Sample 1,000 repeatable formations with a stationary Gold king. Stop observing each after 100 turns. |
-| `npm.cmd run build` | Compile TypeScript into ignored `dist/`. Restart for server changes and reload for client changes. |
+| `npm.cmd run build`    | Compile TypeScript into ignored `dist/`. Restart for server changes and reload for client changes.   |
 
 To follow a turn, start at `resolve()` in `shared/game.ts`. Each rule reads the current field and returns an action. A rule can also return `nextState` to replace the piece’s private `roleState` before its next activation, including a Sorcerer’s extra action. See `rules.guard` for an example. `applyDecision()` updates the board and records the public events for playback.
 

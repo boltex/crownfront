@@ -3,8 +3,10 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "A browser strategy game about a vulnerable king and an autonomous army.",
-  "engines": { "node": ">=24" },
+  "description": "A strategy game about a vulnerable king, his kingdom, and its army.",
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "start": "npm run build && node dist/server/main.js",
