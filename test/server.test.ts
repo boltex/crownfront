@@ -123,26 +123,24 @@ test("possession, ejection and rewind preserve both pieces without publishing th
     const first = act(g, order).battle;
     const second = act(g, order).battle;
     const third = act(g, order).battle;
-    const fourth = act(g, order).battle;
-    assert.deepEqual(first.events.map(e => e.kind), ["hold", "hold", "touch", "hit"]);
-    assert.deepEqual(second.events.map(e => e.kind), ["hold", "hold", "hit", "possess"]);
-    for (const b of [second, third]) {
-      assert.ok(!b.units.some(u => u.id === ghost.id));
-      assert.equal(b.units.find(u => u.possessed)?.side, "gold");
-      assert.doesNotMatch(JSON.stringify(b), /"(possession|ghostContact|roleState|slot|remaining)":/);
-    }
-    assert.equal(fourth.events.at(-1)?.kind, "eject");
-    const free = fourth.units.find(u => u.id === ghost.id)!;
-    assert.equal(square(free), "G3"); // H2 is a pillar directly above the host.
-    assert.equal(free.debug?.hp[0], debug ? 58 : undefined);
-    assert.equal(fourth.units.find(u => u.role === "zombie")!.side, "red");
+    assert.deepEqual(first.events.map(e => e.kind), ["hold", "hold", "move", "hit"]);
+    assert.deepEqual(second.events.map(e => e.kind), ["hold", "hold", "hit", "possess", "move", "eject"]);
+    assert.equal(square(second.units.find(u => u.id === ghost.id)!), "G1");
+    assert.ok(!second.units.some(u => u.possessed));
+    assert.doesNotMatch(JSON.stringify(second), /"(possession|roleState|slot)":/);
+    // Gold leads again. The Zombie gets its ordinary attack after ejection.
+    assert.deepEqual(third.events.map(e => e.kind), ["hold", "hold", "possess", "move", "eject", "hit"]);
+    const free = third.units.find(u => u.id === ghost.id)!;
+    assert.equal(square(free), "G3");
+    assert.equal(free.debug?.hp[0], debug ? 42 : undefined);
+    assert.equal(third.units.find(u => u.role === "zombie")!.side, "red");
     if (!debug) {
       assert.deepEqual(second.events.reduce(afterEvent, first.units), second.units);
-      assert.deepEqual(fourth.events.reduce(afterEvent, third.units), fourth.units);
+      assert.deepEqual(third.events.reduce(afterEvent, second.units), third.units);
     }
-    assert.deepEqual(act(g, { type: "rewind" }).battle, third);
-    assert.deepEqual(act(g, order).battle, fourth);
-    assert.equal(act(g, order).battle.events[2]?.kind, "touch");
+    assert.deepEqual(act(g, { type: "rewind" }).battle, second);
+    assert.deepEqual(act(g, order).battle, third);
+    assert.equal(act(g, order).battle.events.at(-1)?.kind, "eject");
   }
 });
 
@@ -544,61 +542,44 @@ test("royal sleep skips the clock and advances one acknowledged turn at a time",
   }
 });
 
-test("a possessed King gets two automatic activations before command and the full clock return", () => {
+test("a Ghost borrows the King during playback without taking away the next command window", () => {
   for (const settings of [DEFAULT_SETTINGS, timedSettings]) {
     const draws = [0, recruitDraw("ghost")];
     const g = new Practice(false, 0, () => draws.shift() ?? 0, settings);
     placeKing(g, 4, 0);
-    const gold = king(act(g, { type: "deploy" }).battle.units, "gold")!;
+    const start = act(g, { type: "deploy" });
     const order = { type: "order", order: { x: 4, y: 0 } };
     act(g, order);
-    if (settings.orderSeconds) {
-      assert.ok(g.view("", WINDOW_MS).awaitingPlayback);
-      act(g, { type: "ready" }, WINDOW_MS);
-    }
-    act(g, order, WINDOW_MS);
-    const start = g.view("", 2 * WINDOW_MS);
-    const borrowed = king(start.battle.units, "gold")!;
-    assert.equal(borrowed.id, gold.id);
-    assert.equal(borrowed.side, "red");
-    assert.ok(borrowed.possessed);
-    assert.equal(start.remaining, null);
-    assert.equal(g.apply({ ...order, version: start.version }, 12000), 400);
-    const first = act(g, { type: "advance" }, 13000);
-    assert.equal(first.remaining, null);
-    assert.ok(king(first.battle.units, "gold")?.possessed);
-    const freed = act(g, { type: "advance" }, 14000);
+    const freed = g.view("", WINDOW_MS);
+    assert.deepEqual(freed.battle.events.map(e => e.kind), ["hold", "hold", "possess", "hold", "eject"]);
     assert.equal(freed.awaitingPlayback, !!settings.orderSeconds);
     assert.equal(freed.remaining, null);
-    assert.deepEqual(king(freed.battle.units, "gold"), gold);
-    assert.deepEqual(freed.battle.events.reduce(afterEvent, first.battle.units), freed.battle.units);
-    assert.doesNotMatch(JSON.stringify(freed), /"(possession|ghostContact|roleState|slot)":/);
+    assert.deepEqual(king(freed.battle.units, "gold"), king(start.battle.units, "gold"));
+    assert.deepEqual(freed.battle.events.reduce(afterEvent, start.battle.units), freed.battle.units);
+    assert.doesNotMatch(JSON.stringify(freed), /"(possession|roleState|slot)":/);
+    assert.equal(g.apply({ type: "advance", version: freed.version }, WINDOW_MS), 400);
     if (settings.orderSeconds) assert.equal(act(g, { type: "ready" }, 20000).remaining, WINDOW_MS);
-    assert.deepEqual(act(g, { type: "rewind" }, 20000).battle, first.battle);
-    const branch = act(g, { type: "advance" }, 21000);
-    assert.deepEqual(branch.battle, freed.battle);
-    assert.equal(branch.awaitingPlayback, false);
-    assert.equal(branch.remaining, null);
+    assert.deepEqual(act(g, { type: "rewind" }, 20000).battle, start.battle);
+    assert.deepEqual(act(g, order, 21000).battle, freed.battle);
   }
 });
 
-test("an enemy Knight and Ghost can capture the player King through normal orders, then rewind", () => {
-  // Red Knight at D4 and Ghost at D2. Two hits and two touches as Gold crosses the field.
-  const draws = [.15, recruitDraw("knight"), recruitDraw("ghost"), .6, .25];
+test("an enemy Knight and Ghost can capture the player King in the same order, then rewind", () => {
+  const draws = [.15, recruitDraw("knight"), recruitDraw("ghost"), .6, .15];
   const g = new Practice(false, 0, () => draws.shift() ?? 0,
     { ...DEFAULT_SETTINGS, width: 6, height: 5, obstacles: 0 });
-  placeKing(g, 2, 2);
+  placeKing(g, 2, 4);
   act(g, { type: "deploy" });
-  for (const x of [3, 4]) act(g, { type: "order", order: { x, y: 2 } });
-  const edge = act(g, { type: "advance" }).battle;
-  assert.equal(square(king(edge.units, "gold")!), "F4");
-  assert.equal(edge.result, undefined);
-  const end = act(g, { type: "advance" });
+  for (const x of [3, 4]) act(g, { type: "order", order: { x, y: 4 } });
+  const before = g.view("", 0).battle;
+  const order = { type: "order", order: { x: 5, y: 3 } };
+  const end = act(g, order);
+  assert.deepEqual(end.battle.events.slice(-2).map(e => e.kind), ["possess", "capture"]);
   assert.deepEqual(end.battle.result, { final: true, winner: "red", reason: "capture" });
-  assert.deepEqual(end.battle.events.reduce(afterEvent, edge.units), end.battle.units);
+  assert.deepEqual(end.battle.events.reduce(afterEvent, before.units), end.battle.units);
   assert.equal(g.apply({ type: "next", version: end.version }, 0), 400);
-  assert.deepEqual(act(g, { type: "rewind" }).battle, edge);
-  assert.deepEqual(act(g, { type: "advance" }).battle, end.battle);
+  assert.deepEqual(act(g, { type: "rewind" }).battle, before);
+  assert.deepEqual(act(g, order).battle, end.battle);
 });
 
 test("last valid order wins. Playback takes none of the next five seconds", () => {

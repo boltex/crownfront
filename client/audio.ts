@@ -103,10 +103,6 @@ export function synthesize(cue: Cue, durationMs: number) {
       layer(.03, .3, .07, 298, 401);
       layer(.08, .22, .08, 0);
       break;
-    case "touch":
-      layer(0, .28, .095, 294, 440);
-      layer(impact, .15, .12, 660, 587);
-      break;
     case "eject":
       layer(0, .29, .11, 660, 220);
       layer(.025, .3, .095, 648, 226);

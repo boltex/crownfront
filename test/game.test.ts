@@ -1065,7 +1065,7 @@ test("an Ogre damages a Ghost without shoving it into the open square behind it"
   const hit = n.events[2]!;
   assert.ok(hit.kind === "hit" && !hit.pushedTo);
   const hurt = n.units.find(u => u.id === ghost.id)!;
-  assert.equal(square(hurt), "E4");
+  assert.equal(square(hit.target), "E4");
   assert.equal(hurt.hp[1], ghost.hp[1] - 22);
 });
 
@@ -1608,7 +1608,7 @@ test("turning a sleeping host into an Automaton immediately ejects the Ghost and
   const host = unit("red", "knight", 3, 4, 2);
   const ghost = unit("gold", "ghost", 1, 4, 2);
   host.side = ghost.side;
-  host.possession = { ghost, remaining: 2 };
+  host.possession = { ghost };
   host.asleep = true;
   const b = flank(witch, host, unit("red", "automaton", 7, 4));
   const n = resolve(b, hold(b));
@@ -1619,7 +1619,7 @@ test("turning a sleeping host into an Automaton immediately ejects the Ghost and
   assert.equal(freed.possession, undefined);
   assert.equal(freed.asleep, undefined);
   assert.ok(n.units.some(u => u.id === ghost.id));
-  assert.ok(!actorIds(n).includes(ghost.id));
+  assert.equal(n.events.filter(e => e.kind === "eject").length, 1);
   assert.deepEqual(n.events.reduce(afterEvent, b.units.map(visible)), n.units.map(visible));
   assert.deepEqual(resolve(b, hold(b)), n);
 });
@@ -1969,7 +1969,7 @@ test("targeting rules check every form before selecting a patient, sleeper, host
     }
     assert.equal(check("fairy", enemy) === "sleep",
       !["zombie", "skeleton", "ghost", "fairy", "automaton", "catapult"].includes(role), role);
-    assert.equal(check("ghost", enemy) === "touch", !["ghost", "automaton", "catapult"].includes(role), role);
+    assert.equal(check("ghost", enemy) === "possess", !["ghost", "automaton", "catapult"].includes(role), role);
     const eligible = !["king", "ghost", "catapult"].includes(role);
     assert.equal(check("witch", ally, unit("red", "knight", 6, 3)) === "polymorph", eligible, role);
     assert.equal(check("witch", enemy, unit("gold", "knight", 2, 3, 3)) === "polymorph", eligible, role);
@@ -1987,7 +1987,7 @@ test("Fairies and Ghosts skip both kinds of machine before selecting targets", (
     for (const caster of ["fairy", "ghost"] as const) {
       const actor = unit("gold", caster, 3, 3);
       const action = rules[caster](actor, flank(actor, machine, knight));
-      assert.ok(action.kind === "sleep" || action.kind === "touch");
+      assert.ok(action.kind === "sleep" || action.kind === "possess");
       assert.equal(action.target.id, knight.id);
       assert.equal(rules[caster](actor, position(actor, machine)).kind, caster === "ghost" ? "hold" : "move");
     }
@@ -2439,19 +2439,18 @@ test("a flagbearer advances, holds at contact and retreats as soon as wounded", 
   assert.equal(resolve(b, hold(b)).reserve[0]!.id, flag.id);
 });
 
-test("a Ghost touches from inside a pillar and stays vulnerable, even to the intended host", () => {
+test("a Ghost moving into a pillar stays vulnerable until its next activation beside the host", () => {
   const ghost = unit("gold", "ghost", 7, 4);
   const b = flank(ghost, unit("red", "knight", 9, 5));
   const pillar = { x: 8, y: 5 };
   b.pillars = [pillar];
   const entered = resolve(b, hold(b));
   assert.equal(square(entered.units[2]!), square(pillar));
-  assert.deepEqual(entered.events.map(e => e.kind), ["hold", "hold", "touch", "hit"]);
+  assert.deepEqual(entered.events.map(e => e.kind), ["hold", "hold", "move", "hit"]);
   assert.equal(entered.units[2]!.hp[0], 65);
   const attack = resolve(entered, hold(entered));
-  assert.deepEqual(attack.events.map(e => e.kind), ["hold", "hold", "hit", "possess"]);
-  const host = attack.units.find(u => u.role === "knight")!;
-  assert.equal(host.possession?.ghost.hp[0], 40);
+  assert.deepEqual(attack.events.map(e => e.kind), ["hold", "hold", "hit", "possess", "hit", "eject"]);
+  assert.equal(attack.units.find(u => u.id === ghost.id)!.hp[0], 40);
   assert.deepEqual(attack.pillars, [pillar]);
   // A second Ghost cannot drift through the first one.
   const follower = unit("gold", "ghost", 7, 4, 2);
@@ -2460,67 +2459,47 @@ test("a Ghost touches from inside a pillar and stays vulnerable, even to the int
   assert.notDeepEqual(step.to, pillar);
 });
 
-test("a Ghost takes a King on the second touch and commands two royal strikes in the original slot", () => {
+test("a Ghost borrows a King's royal strike after its orders, then returns control immediately", () => {
   const gold = unit("gold", "king", 3, 3);
   const ghost = unit("red", "ghost", 4, 3);
-  const b = position(gold, unit("red", "king", 9, 4), ghost);
-  const first = resolve(b, hold(b));
-  assert.equal(first.events[2]?.kind, "touch");
-  const second = resolve(first, hold(first));
-  assert.equal(second.events[2]?.kind, "possess");
-  assert.equal(second.result, undefined);
-  const borrowed = king(second.units, "gold")!;
-  assert.equal(borrowed.side, "red");
-  assert.equal(borrowed.id, gold.id);
-  assert.equal(king(second.units, "red")!.id, "red0");
-  assert.equal(king(second.units.map(visible), "gold")!.id, gold.id);
-  assert.equal(legal(second, "gold", borrowed), false);
-  assert.throws(() => resolve(second, { ...hold(second), gold: { x: 2, y: 3 } }));
-  const ally = unit("gold", "healer", 3, 4);
-  second.units.push(ally);
-  const hit = resolve(second, hold(second));
-  assert.equal(hit.events[0]?.kind, "hit");
-  assert.deepEqual(hit.units.find(u => u.id === ally.id)!.hp, [63, 33, 89, 99]);
-  assert.equal(king(hit.units, "gold")!.possession?.remaining, 1);
-  const freed = resolve(hit, hold(hit));
-  assert.deepEqual(freed.events.slice(0, 3).map(e => e.kind), ["hold", "hit", "eject"]);
-  assert.equal(king(freed.units, "gold")!.side, "gold");
-  assert.ok(freed.units.some(u => u.id === ghost.id));
-  assert.deepEqual(freed.events.reduce(afterEvent, hit.units.map(visible)), freed.units.map(visible));
+  const ally = unit("gold", "guard", 3, 4);
+  const b = position(gold, unit("red", "king", 9, 4), ghost, ally);
+  b.first = "red";
+  const n = resolve(b, hold(b));
+  assert.deepEqual(n.events.slice(0, 5).map(e => e.kind), ["hold", "hold", "possess", "hit", "eject"]);
+  const strike = n.events[3];
+  assert.ok(strike?.kind === "hit" && strike.actor.possessed && strike.actor.side === "red");
+  assert.equal(strike.target.id, ally.id);
+  assert.deepEqual(n.units.find(u => u.id === ally.id)!.hp, [193, 193, 69, 59]);
+  assert.equal(king(n.units, "gold")!.id, gold.id);
+  assert.ok(legal(n, "gold", gold));
+  assert.deepEqual(n.events.reduce(afterEvent, b.units.map(visible)), n.units.map(visible));
 });
 
-test("sleep holds both Kings, pauses possession and blocks manual and AI withdrawal", () => {
-  const b = flank(unit("gold", "knight", 3, 3));
-  const gold = king(b.units, "gold")!;
+test("a sleeping King skips its own order but can still be possessed later that turn", () => {
+  const b = flank(unit("gold", "ghost", 8, 6), unit("red", "guard", 9, 5));
   const red = king(b.units, "red")!;
-  gold.asleep = red.asleep = true;
-  red.side = "gold";
-  red.possession = { ghost: unit("gold", "ghost", 8, 5, 2), remaining: 2 };
-  red.hp[0] = 10;
+  red.asleep = true;
   assert.deepEqual(aiOrder(b, "red"), publicCell(red));
-  assert.ok(!legal(b, "gold", "withdraw"));
-  const wake = resolve(b, hold(b));
-  // The Knight has no enemies left while Red's only piece fights for Gold.
-  assert.deepEqual(wake.events.map(e => e.kind), ["wake", "wake", "hold"]);
-  assert.equal(king(wake.units, "red")!.possession?.remaining, 2);
-  assert.ok(legal(wake, "gold", "withdraw"));
-  assert.ok(!legal(wake, "red", red));
-  assert.deepEqual(wake.events.reduce(afterEvent, b.units.map(visible)), wake.units.map(visible));
+  assert.ok(!legal(b, "red", "withdraw"));
+  const n = resolve(b, hold(b));
+  assert.deepEqual(n.events.slice(1, 5).map(e => e.kind), ["wake", "possess", "hit", "eject"]);
+  assert.ok(legal(n, "red", red));
 });
 
-test("capture requires leaving the Ghost's rear edge and wins even on the last action at sea", () => {
+test("a wounded King can be driven onto the enemy edge and captured by a second possession", () => {
   for (const side of ["red", "gold"] as const) {
-    const b = flank();
     const captor = other(side);
+    const rear = captor === "gold" ? 0 : 9;
+    const b = flank(unit(captor, "ghost", rear, 2));
     const k = king(b.units, side)!;
-    Object.assign(k, { x: captor === "gold" ? 1 : 8, y: 3, side: captor });
+    Object.assign(k, { x: captor === "gold" ? 1 : 8, y: 3 });
     k.hp[1] = 54;
-    k.possession = { ghost: unit(captor, "ghost", 3, 3), remaining: 2 };
     b.front = captor === "gold" ? -COAST : COAST;
     const edge = resolve(b, hold(b));
     assert.equal(edge.result, undefined);
-    assert.equal(king(edge.units, side)!.x, captor === "gold" ? 0 : 9);
-    edge.boulders.push(publicCell(king(edge.units, side)!));
+    assert.equal(king(edge.units, side)!.x, rear);
+    assert.equal(king(edge.units, side)!.side, side);
     const n = resolve(edge, hold(edge));
     assert.deepEqual(n.result, { winner: captor, reason: "capture", final: true });
     const end = n.events.at(-1)!;
@@ -2528,38 +2507,33 @@ test("capture requires leaving the Ghost's rear edge and wins even on the last a
     assert.match(describe(end), /captured/);
     assert.equal(n.front, b.front);
     assert.equal(n.fallen.length + n.reserve.length, 0);
-    assert.deepEqual(n.boulders, edge.boulders);
     assert.deepEqual(n.events.reduce(afterEvent, edge.units.map(visible)), n.units.map(visible));
   }
 });
 
-test("simultaneous captures use the original initiative and the first exit ends the war", () => {
+test("when both Ghosts threaten capture the first one ends the war immediately", () => {
   for (const first of ["gold", "red"] as const) {
-    const b = flank();
+    const b = flank(unit("gold", "ghost", 1, 6), unit("red", "ghost", 8, 0));
     b.first = first;
-    for (const k of b.units) {
-      k.side = other(k.side);
-      k.x = k.side === "gold" ? 0 : 9;
-      k.possession = { ghost: unit(k.side, "ghost", 4, 3), remaining: 1 };
+    for (const k of b.units.filter(u => u.role === "king")) {
+      k.x = k.side === "red" ? 0 : 9;
       k.hp[0] = 54;
     }
     const n = resolve(b, hold(b));
-    assert.deepEqual(n.result, { winner: other(first), reason: "capture", final: true });
-    assert.deepEqual(n.events.map(e => e.kind), ["capture"]);
+    assert.deepEqual(n.result, { winner: first, reason: "capture", final: true });
+    assert.deepEqual(n.events.map(e => e.kind), ["hold", "hold", "possess", "capture"]);
   }
 });
 
-test("a normal royal withdrawal ahead of a capture releases the other King and ends only the battle", () => {
-  const b = flank();
+test("royal withdrawal prevents a pending capture and ends only the battle", () => {
+  const b = flank(unit("gold", "ghost", 1, 6));
   const red = king(b.units, "red")!;
-  red.side = "gold";
   red.x = 0;
   red.hp[0] = 54;
-  red.possession = { ghost: unit("gold", "ghost", 1, 2), remaining: 1 };
   const n = resolve(b, { ...hold(b), gold: "withdraw" });
   assert.deepEqual(n.result, { winner: "red", reason: "withdrawal", final: false });
-  assert.equal(n.events[0]?.kind, "eject");
-  assert.equal(king(n.units, "red")!.side, "red");
+  assert.equal(n.events[0]?.kind, "withdraw");
+  assert.ok(!n.events.some(e => e.kind === "possess"));
 });
 
 test("a possessed King can be slain by its army and revived for its original owner", () => {
@@ -2568,7 +2542,7 @@ test("a possessed King can be slain by its army and revived for its original own
   k.coin = true;
   k.asleep = true;
   k.hp[0] = 25;
-  k.possession = { ghost: unit("red", "ghost", 3, 4), remaining: 2 };
+  k.possession = { ghost: unit("red", "ghost", 3, 4) };
   const b = position(k, unit("red", "king", 9, 3), unit("gold", "knight", 4, 3));
   b.coins = { gold: 0, red: 1 };
   const dead = resolve(b, hold(b));
@@ -2590,106 +2564,96 @@ test("a possessed King can be slain by its army and revived for its original own
 
 test("a wounded Ghost waits without a host and hunts through stone when one appears", () => {
   const ghost = unit("gold", "ghost", 0, 3);
-  const b = flank(ghost, unit("red", "ghost", 3, 3));
+  const b = position(ghost, unit("red", "ghost", 3, 3));
   ghost.hp = [1, 1, 1, 1];
-  ghost.roleState = { ghostContact: "red2" };
   b.pillars = [{ x: 1, y: 3 }];
-  b.units = b.units.filter(u => u.role !== "king");
-  const waiting = rules.ghost(ghost, b);
-  assert.deepEqual(waiting, { kind: "hold", nextState: {} });
-  ghost.roleState = waiting.nextState;
+  assert.deepEqual(rules.ghost(ghost, b), { kind: "hold" });
   b.units.push(unit("red", "skeleton", 2, 3, 2));
-  const contact = rules.ghost(ghost, b);
-  assert.ok(contact.kind === "touch");
-  assert.equal(square(contact.to), "B4");
+  assert.deepEqual(rules.ghost(ghost, b), { kind: "move", to: { x: 1, y: 3 } });
 });
 
-test("two touches must be on the same host, including when the Ghost has to follow it", () => {
-  const ghost = unit("gold", "ghost", 2, 3);
-  const host = unit("red", "knight", 4, 3);
-  const b = flank(ghost, host);
-  ghost.roleState = { ghostContact: "another" };
-  const first = rules.ghost(ghost, b);
-  assert.equal(first.kind, "touch");
-  ghost.roleState = first.nextState;
+test("a Mercenary gets one attack for each side in either initiative order", () => {
+  for (const first of ["gold", "red"] as const) {
+    const ghost = unit("gold", "ghost", 7, 5);
+    const host = unit("red", "mercenary", 8, 5);
+    const b = flank(ghost, host);
+    b.first = first;
+    const n = resolve(b, hold(b));
+    assert.deepEqual(n.events.slice(2).map(e => e.kind), first === "gold"
+      ? ["possess", "hit", "eject", "hit"] : ["hit", "possess", "hit", "eject"]);
+    assert.equal(king(n.units, "red")!.hp[0], 60);
+    assert.equal(n.units.find(u => u.id === ghost.id)!.hp[0], 70);
+    assert.equal(n.units.find(u => u.id === host.id)!.side, "red");
+    assert.deepEqual(n.events.reduce(afterEvent, b.units.map(visible)), n.units.map(visible));
+    assert.deepEqual(resolve(b, hold(b)), n);
+  }
+});
+
+test("a Sorcerer can give a Ghost a second possession of the same fighter in one turn", () => {
+  for (const mageFirst of [true, false]) {
+    const ghost = unit("gold", "ghost", 7, 5, mageFirst ? 2 : 1);
+    const mage = unit("gold", "sorcerer", 7, 4, mageFirst ? 1 : 2);
+    const host = unit("red", "mercenary", 8, 5);
+    const b = flank(mage, ghost, host);
+    const n = resolve(b, hold(b));
+    const attack = ["possess", "hit", "eject"];
+    assert.deepEqual(n.events.slice(2).map(e => e.kind), mageFirst
+      ? ["cast", ...attack, "hit", ...attack] : [...attack, "hit", "cast", ...attack]);
+    const cast = n.events.find(e => e.kind === "cast");
+    assert.ok(cast?.kind === "cast" && cast.target.id === ghost.id);
+    assert.equal(king(n.units, "red")!.hp[0], 40);
+    assert.equal(n.units.find(u => u.id === ghost.id)!.hp[0], 70);
+    assert.ok(!n.units.some(u => u.possession));
+    assert.deepEqual(n.events.reduce(afterEvent, b.units.map(visible)), n.units.map(visible));
+  }
+});
+
+test("a possessed Sorcerer can accelerate a second Ghost without looping back to its possessor", () => {
+  const b = flank(unit("gold", "ghost", 3, 3), unit("gold", "ghost", 5, 3, 2),
+    unit("red", "sorcerer", 4, 3), unit("red", "knight", 6, 3, 2));
   const n = resolve(b, hold(b));
-  assert.deepEqual(n.events.map(e => e.kind), ["hold", "hold", "move", "possess", "move"]);
-  assert.equal(n.units.find(u => u.id === host.id)!.possession?.remaining, 1);
+  assert.deepEqual(n.events.slice(2, 8).map(e => e.kind), ["possess", "cast", "possess", "move", "eject", "eject"]);
+  assert.ok(!n.units.some(u => u.possession));
   assert.deepEqual(n.events.reduce(afterEvent, b.units.map(visible)), n.units.map(visible));
-  host.x = 7;
-  assert.deepEqual(rules.ghost(ghost, b).nextState, {});
 });
 
-test("Sorcerers can hasten both contacts and both host actions, with no extra slot for the Ghost", () => {
-  const ghost = unit("gold", "ghost", 4, 3, 2);
-  const host = unit("red", "skeleton", 5, 3);
-  const mage = unit("gold", "sorcerer", 3, 3);
-  const b = flank(mage, ghost, host);
-  const n = resolve(b, hold(b));
-  assert.deepEqual(n.events.map(e => e.kind), ["hold", "hold", "cast", "touch", "hit", "possess"]);
-  const borrowed = n.units.find(u => u.id === host.id)!;
-  assert.equal(borrowed.possession?.remaining, 2);
-  assert.equal(borrowed.side, "gold");
-  assert.ok(!n.units.some(u => u.id === ghost.id));
-  n.first = "gold";
-  const freed = resolve(n, hold(n));
-  assert.deepEqual(freed.events.map(e => e.kind), ["hold", "hold", "cast", "move", "move", "eject"]);
-  assert.equal(freed.units.find(u => u.id === host.id)!.side, "red");
-  assert.equal(freed.units.find(u => u.id === ghost.id)!.hp[0], 80);
-  assert.deepEqual(freed.events.reduce(afterEvent, n.units.map(visible)), freed.units.map(visible));
-});
-
-test("sleep pauses possession, then the host strikes its own king twice before release", () => {
+test("a sleeping host spends the borrowed action waking, then acts normally", () => {
   const ghost = unit("gold", "ghost", 7, 5);
   const host = unit("red", "wolf", 8, 5);
-  ghost.roleState = { ghostContact: host.id };
   host.asleep = true;
   const b = flank(ghost, host);
   const n = resolve(b, hold(b));
-  assert.deepEqual(n.events.map(e => e.kind), ["hold", "hold", "possess", "wake"]);
-  assert.equal(n.units[2]!.possession?.remaining, 2);
-  const first = resolve(n, hold(n));
-  assert.equal(king(first.units, "red")!.hp[0], 70);
-  const second = resolve(first, hold(first));
-  assert.equal(king(second.units, "red")!.hp[0], 60);
-  assert.equal(second.units[2]!.side, "red");
-  assert.equal(second.units[3]!.id, ghost.id);
-  assert.equal(rules.ghost(second.units[3]!, second).kind, "touch");
+  assert.deepEqual(n.events.slice(2).map(e => e.kind), ["possess", "wake", "eject", "hit"]);
+  assert.equal(king(n.units, "red")!.hp[0], 80);
+  assert.equal(n.units.find(u => u.id === ghost.id)!.hp[0], 80);
+  assert.deepEqual(n.events.reduce(afterEvent, b.units.map(visible)), n.units.map(visible));
 });
 
-test("a possessed host takes the Ghost with it on death, leaving only the host's body", () => {
-  const host = unit("red", "knight", 8, 5);
-  const ghost = unit("gold", "ghost", 7, 5);
-  ghost.roleState = { ghostContact: host.id };
-  host.hp[0] = 17;
-  host.asleep = true;
-  const b = flank(ghost, host);
+test("a possessed Healer heals the Ghost's ally, then tends its own side", () => {
+  const ghost = unit("gold", "ghost", 2, 3);
+  const host = unit("red", "healer", 3, 3);
+  const gold = unit("gold", "king", 3, 2);
+  const red = unit("red", "king", 4, 3);
+  gold.hp[0] = red.hp[0] = 50;
+  const b = position(gold, red, ghost, host);
   const n = resolve(b, hold(b));
-  const died = resolve(n, { ...hold(n), red: host });
-  assert.deepEqual(died.events.map(e => e.kind), ["hit", "hold"]);
-  assert.equal(died.units.length, 2);
-  assert.deepEqual(died.reserve, []);
-  assert.deepEqual(died.fallen, [{ x: 8, y: 5, identity: { side: "red", role: "knight" } }]);
-  assert.deepEqual(died.events.reduce(afterEvent, n.units.map(visible)), died.units.map(visible));
+  assert.deepEqual(n.events.slice(2).map(e => e.kind), ["possess", "heal", "eject", "heal"]);
+  assert.deepEqual(n.events.flatMap(e => e.kind === "heal" ? [e.target.side] : []), ["gold", "red"]);
 });
 
-test("a possessed Wolf spends one activation per pair of steps and ejects from its final square", () => {
-  const host = unit("gold", "wolf", 1, 1);
-  host.possession = { ghost: unit("gold", "ghost", 0, 1, 2), remaining: 2 };
-  const b = flank(host);
-  const first = resolve(b, hold(b));
-  assert.deepEqual(first.events.map(e => e.kind), ["hold", "hold", "move", "move"]);
-  assert.equal(first.units[2]!.possession?.remaining, 1);
-  const second = resolve(first, hold(first));
-  assert.deepEqual(second.events.map(e => e.kind), ["hold", "hold", "move", "move", "eject"]);
-  assert.equal(square(second.units[2]!), "F6");
-  assert.equal(square(second.units[3]!), "F5");
+test("a possessed Wolf finishes both steps before the Ghost emerges beside its new square", () => {
+  const host = unit("red", "wolf", 1, 1);
+  const b = flank(host, unit("gold", "ghost", 0, 1));
+  const n = resolve(b, hold(b));
+  assert.deepEqual(n.events.slice(2).map(e => e.kind), ["possess", "move", "move", "eject", "hit"]);
+  assert.equal(square(n.units[2]!), "D4");
+  assert.equal(square(n.units[3]!), "D3");
 });
 
 test("ejection searches beyond blocked neighbours and falls back to reserve on a full board", () => {
-  const host = unit("gold", "flagbearer", 4, 3);
-  host.possession = { ghost: unit("gold", "ghost", 3, 3, 2), remaining: 1 };
-  const b = flank(host);
+  const host = unit("red", "flagbearer", 4, 3);
+  const b = flank(host, unit("gold", "ghost", 3, 3));
+  b.pillars.push({ x: 3, y: 3 }); // The Ghost entered through stone.
   const free = { x: 4, y: 1 };
   for (let y = 0; y < 7; y++) {
     for (let x = 0; x < 10; x++) {
@@ -2709,18 +2673,17 @@ test("a retreating host joins the Ghost's reserve permanently with a new initiat
   for (const side of ["gold", "red"] as const) {
     const edge = side === "gold" ? 0 : WIDTH - 1;
     const host = unit(other(side), "mercenary", edge, 1);
-    const ghost = unit(side, "ghost", 1, 1, 2);
-    const ally = unit(side, "healer", edge, 3);
-    host.side = side;
-    host.possession = { ghost, remaining: 1 };
+    const ghost = unit(side, "ghost", edge, 2);
+    const ally = unit(side, "healer", edge, 3, 2);
     host.hp[0] = 20;
     ghost.hp[0] = 72;
-    const b = flank(host, ally);
+    const b = flank(host, ally, ghost);
+    b.first = side;
     const n = resolve(b, hold(b));
     assert.deepEqual(n.events.flatMap(e => e.kind === "withdraw" ? [e.actor.id] : []), [host.id]);
     assert.ok(!n.events.some(e => e.kind === "eject"));
     assert.deepEqual(n.reserve.map(u => [u.id, u.side, u.slot, u.hp[0]]),
-      [[ghost.id, side, 2, 72], [host.id, side, 3, 20]]);
+      [[ghost.id, side, 1, 72], [host.id, side, 3, 20]]);
     assert.ok(n.reserve.every(u => !u.possession));
     assert.deepEqual(n.coins, b.coins);
     assert.deepEqual(n.events.reduce(afterEvent, b.units.map(visible)), n.units.map(visible));
@@ -2738,7 +2701,7 @@ test("a retreating host joins the Ghost's reserve permanently with a new initiat
 
 test("a king's withdrawal releases living hosts before moving the front", () => {
   const host = unit("gold", "mercenary", 0, 1);
-  host.possession = { ghost: unit("gold", "ghost", 1, 1, 2), remaining: 2 };
+  host.possession = { ghost: unit("gold", "ghost", 1, 1, 2) };
   host.hp[0] = 20;
   const b = flank(host);
   const end = resolve(b, { ...hold(b), red: "withdraw" });

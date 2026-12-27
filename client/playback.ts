@@ -64,8 +64,6 @@ export function describe(event: Event) {
     case "capture": return title(event.actor.side) + " captured the " + title(owner(event.actor)) +
       " king at " + square(event.actor) + ".";
     case "move": return name + " → " + square(event.to);
-    case "touch": return name + (same(event.actor, event.to) ? "" : " → " + square(event.to)) +
-      " touched the " + event.target.role + " at " + square(event.target) + ".";
     case "possess": return name + " possessed the " + event.target.role + " at " + square(event.target) + ".";
     case "eject": return "A Ghost left the " + event.actor.role + " at " + square(event.actor) +
       (event.banked ? " and returned to reserve." : " and emerged at " + square(event.ghost) + ".");
@@ -340,12 +338,11 @@ export async function animateEvent(event: Event, signal: AbortSignal, duration: 
         <circle r="43" stroke="#ffd578" stroke-width="7" stroke-dasharray="14 8.5" fill="none"/>
       </g>`;
       if (!reduced) animate(paths.querySelector("circle:last-child")!, [{ transform: "rotate(0)" }, { transform: "rotate(90deg)" }]);
-    } else if (event.kind === "touch" || event.kind === "possess" || event.kind === "eject") {
-      const from = event.kind === "touch" && !reduced ? event.to : event.actor;
+    } else if (event.kind === "possess" || event.kind === "eject") {
+      const from = event.actor;
       const to = event.kind === "eject" ? (event.banked ? event.actor : event.ghost) : event.target;
       const dx = (to.x - from.x) * 100;
       const dy = (to.y - from.y) * 100;
-      const start = event.kind === "touch" ? .45 : 0;
       paths.innerHTML = `<g transform="translate(${from.x * 100 + 50} ${from.y * 100 + 50})">
         <path d="M0 0 Q${dx / 2 + 16} ${dy / 2 - 22} ${dx} ${dy}" fill="none"
           stroke="#93ffe4" stroke-width="6" stroke-dasharray="9 5"/>
@@ -355,11 +352,11 @@ export async function animateEvent(event: Event, signal: AbortSignal, duration: 
           <use href="/icons.svg#ghost" x="-21" y="-21" width="42" height="42" color="#93ffe4"/>
         </g></g></g>`;
       if (!reduced) {
-        animate(paths.firstElementChild!, [{ opacity: 0 }, { opacity: 0, offset: start },
+        animate(paths.firstElementChild!, [{ opacity: 0 },
           { opacity: 1, offset: .68 }, { opacity: .85 }]);
         animate(paths.querySelector("g g g")!, [
           { transform: `translate(${-dx}px,${-dy}px) scale(.3)` }, { transform: "none" },
-        ], duration * (.9 - start), duration * start);
+        ], duration * .9);
       }
     } else if (event.kind === "charge" || event.kind === "cooldown") {
       // The four sparks travel with the token even on a diagonal step.

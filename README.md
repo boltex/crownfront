@@ -48,7 +48,9 @@ Both coin settings start linked. Click a chain to change Gold and Red independen
 
 After a battle, **Quick rematch** starts a fresh war with the same settings and a newly randomized opponent.
 
-**Automatic turns.** When your king is asleep or possessed, the command clock and move choices disappear. A sleeping king misses one action. A possessed king acts for the other army. The token changes sides while the crown keeps its original colour. Use **Pause automatic turns** or **Play next turn** to inspect the action. Rewinding to an automatic turn leaves it paused.
+**Automatic turns.** When your king is asleep, the command clock and move choices disappear. A sleeping king misses one action. Use **Pause automatic turns** or **Play next turn** to inspect the action. Rewinding to an automatic turn leaves it paused.
+
+**Possession.** A Ghost makes an adjacent enemy take one immediate bonus action for the Ghost’s army. The Ghost then emerges and the host keeps its normal turn. A possessed king’s token changes sides during the bonus action while the crown keeps its original colour. You still choose your next order.
 
 **Practice opponent.** Red spends a random amount from one coin up to its remaining budget when it can recruit. It picks random followers and deploys them and returning reserves on open squares. Its king starts at the centre of its rear column (J4 by default) or the closest available square. It strikes an adjacent enemy, including diagonally, favouring your king. It tries to retreat when badly wounded or when your fighters close in with a clear numerical advantage. If the way home is blocked, it fights back. It looks for a safer square when a boulder is incoming. With no threat or target, it holds.
 

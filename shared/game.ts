@@ -16,7 +16,7 @@ export type Unit = Piece & {
   source: Deployment;
   roleState?: RoleState;
   coin?: true;
-  possession?: { ghost: Unit; remaining: number };
+  possession?: { ghost: Unit };
   armour?: [number, number];
   hp: Pools;
   max: Pools;
@@ -212,10 +212,7 @@ export function deployKing(b: Battle, side: Side) {
 export function nextBattle(previous: Battle): Battle {
   if (!previous.result || previous.result.final) throw new Error("Cannot redeploy");
   const units = structuredClone(previous.units);
-  for (const u of units) {
-    u.source = "survivor";
-    if (u.roleState?.ghostContact) delete u.roleState;
-  }
+  for (const u of units) u.source = "survivor";
   const reserve = structuredClone(previous.reserve);
   for (const u of reserve) {
     u.source = "reserve";
@@ -390,7 +387,7 @@ export function resolve(start: Battle, orders: Record<Side, Order>): Battle {
   const queue = initiative(battle);
   function activate(unit: Unit) {
     if (!battle.units.includes(unit)) return;
-    // A Sorcerer's bonus activation can spend sleep before the ordinary slot.
+    // A bonus activation can spend sleep before the ordinary slot.
     // Skip the entire rule, including regeneration, follow-ups and private state changes.
     if (unit.asleep) {
       delete unit.asleep;
@@ -404,14 +401,12 @@ export function resolve(start: Battle, orders: Record<Side, Order>): Battle {
       : unit.possession ? rules.mercenary(unit, battle)
       : followOrder(unit, orders[unit.side], battle.units);
     while (true) {
-      applyDecision(battle, unit, decision, queue);
+      applyDecision(battle, unit, decision, activate);
       if (decision.nextState) unit.roleState = decision.nextState;
       if (battle.result || !decision.nextStep) break;
       decision = decision.nextStep(unit, battle);
       if (decision.kind === "hold") break; // A blocked follow-up adds no extra animation.
     }
-    // A whole activation, including follow-ups, spends just one turn of control.
-    if (!battle.result && unit.possession && --unit.possession.remaining === 0) eject(battle, unit);
   }
 
   // Both kings have a slot, even if the first order kills the second king.
@@ -420,12 +415,17 @@ export function resolve(start: Battle, orders: Record<Side, Order>): Battle {
     activate(monarch);
     if (battle.result) break;
   }
-  // Withdrawal and the sea still interrupt immediately. After combat, a
-  // Priest may have restored either king during the remaining activations.
+  // Withdrawal and the sea still interrupt immediately.
   if (!battle.result) {
     for (const center of start.boulders) landBoulder(battle, center);
-    while (queue.length) activate(queue.shift()!);
-
+    for (const unit of queue) {
+      activate(unit);
+      // A Ghost can force a royal capture after the normal King slots.
+      if (battle.result) break;
+    }
+  }
+  // A Priest may have restored either King during the remaining activations.
+  if (!battle.result) {
     const gold = king(battle.units, "gold");
     const red = king(battle.units, "red");
     if (!gold && !red) battle.result = { winner: null, reason: "draw", final: true };
@@ -489,7 +489,7 @@ function publicHit({ target, lethal }: ReturnType<typeof strike>) {
 
 // Apply one choice immediately. Snapshot only public facts for playback before
 // any later activation can move or remove the pieces involved.
-function applyDecision(battle: Battle, unit: Unit, decision: Decision, queue: Unit[]) {
+function applyDecision(battle: Battle, unit: Unit, decision: Decision, activate: (target: Unit) => void) {
   const actor = piece(unit);
   const { kind, regenerate } = decision;
   if (regenerate) heal(unit, () => regenerate);
@@ -510,20 +510,16 @@ function applyDecision(battle: Battle, unit: Unit, decision: Decision, queue: Un
       record(battle, { kind, actor });
       return;
 
-    case "touch": {
-      const { x, y } = decision.to;
-      record(battle, { kind, actor, target: piece(decision.target), to: { x, y } });
-      unit.x = x;
-      unit.y = y;
-      return;
-    }
-
     case "possess": {
       const host = battle.units.find(u => u.id === decision.target.id)!;
       record(battle, { kind, actor, target: piece(host) });
       battle.units = battle.units.filter(u => u !== unit);
-      host.possession = { ghost: unit, remaining: decision.duration };
+      host.possession = { ghost: unit };
       host.side = unit.side;
+      // Resolve the entire borrowed action, including follow-ups and spells,
+      // before restoring allegiance. The host's ordinary slot stays untouched.
+      activate(host);
+      if (!battle.result && host.possession && battle.units.includes(host)) eject(battle, host);
       return;
     }
 
@@ -626,7 +622,7 @@ function applyDecision(battle: Battle, unit: Unit, decision: Decision, queue: Un
       record(battle, { kind, actor, target: piece(ally) });
       // A single strike uses normal damage and death handling. It consumes
       // neither the fighter's own activation nor its private role state.
-      if (decision.strike) applyDecision(battle, ally, decision.strike, queue);
+      if (decision.strike) applyDecision(battle, ally, decision.strike, activate);
       return;
     }
 
@@ -655,18 +651,20 @@ function applyDecision(battle: Battle, unit: Unit, decision: Decision, queue: Un
       return;
     }
 
-    case "cast":
+    case "cast": {
+      const target = battle.units.find(u => u.id === decision.target.id)!;
+      record(battle, { kind, actor, target: piece(target), lethal: false });
+      // Resolve immediately. In particular, a possessed Sorcerer grants its
+      // bonus while the Ghost is still inside and cannot be targeted again.
+      activate(target);
+      return;
+    }
     case "heal": {
       const target = battle.units.find(u => u.id === decision.target.id)!;
-      if (kind === "cast") {
-        // The target chooses again on the updated field, ahead of the next slot.
-        queue.unshift(target);
-      } else {
-        if (decision.cost) {
-          for (const i of channels) unit.hp[i] -= decision.cost;
-        }
-        heal(target, i => healing[i] * decision.strength);
+      if (decision.cost) {
+        for (const i of channels) unit.hp[i] -= decision.cost;
       }
+      heal(target, i => healing[i] * decision.strength);
       record(battle, { kind, actor, target: piece(target), lethal: false });
       return;
     }

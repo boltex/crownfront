@@ -25,7 +25,6 @@ export type Action =
   | { kind: "hold" | "withdraw"; actor: Piece }
   | { kind: "wake"; actor: Piece; cause?: "polymorph" }
   | { kind: "sleep"; actor: Piece; target: Piece }
-  | { kind: "touch"; actor: Piece; target: Piece; to: Cell }
   | { kind: "possess"; actor: Piece; target: Piece }
   | { kind: "eject"; actor: Piece; ghost: Piece & { source: Deployment }; banked: boolean }
   | { kind: "charge" | "cooldown"; actor: Piece; to: Cell }
@@ -61,11 +60,11 @@ export const inside = ({ x, y }: Cell, size: FieldSize) =>
 export const square = ({ x, y }: Cell) => String.fromCharCode(65 + x) + (y + 1);
 export const at = <T extends Cell>(units: readonly T[], cell: Cell) => units.find(u => same(u, cell));
 // Allegiance changes during possession. Initiative, crowns and bodies still
-// belong to the original army. Public snapshots omit the Ghost and timer.
+// belong to the original army. Playback only needs the possession marker.
 export const owner = (u: Piece & { possession?: unknown }) => u.possession || u.possessed ? other(u.side) : u.side;
 export const king = <T extends Piece>(units: readonly T[], side: Side) =>
   units.find(u => u.role === "king" && owner(u) === side);
-export const automaticKing = (u: Piece) => !!u.asleep || owner(u) !== u.side;
+export const automaticKing = (u: Piece) => !!u.asleep;
 export const steps = (a: Cell, b: Cell) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
 export const friendlyHalf = (cell: Cell, side: Side, size: FieldSize) =>
   side === "gold" ? cell.x < size.width / 2 : cell.x >= size.width / 2;

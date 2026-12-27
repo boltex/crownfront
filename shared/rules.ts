@@ -13,7 +13,6 @@ export type RoleState = Readonly<{
   automatonResting?: boolean;
   shamanRetreating?: boolean;
   witchCycle?: number;
-  ghostContact?: string;
   reload?: number;
 }>;
 type Actor = Readonly<Piece & {
@@ -22,7 +21,7 @@ type Actor = Readonly<Piece & {
   max: Readonly<Pools>;
   armour?: readonly [number, number];
   roleState?: RoleState;
-  possession?: { readonly remaining: number };
+  possession?: { readonly ghost: Piece };
 }>;
 type Field = {
   readonly settings: FieldSize;
@@ -39,8 +38,7 @@ export type Decision = (Movement
   | { kind: "equip"; target: Piece; armour: number; strike?: Strike }
   | { kind: "cast"; target: Piece }
   | { kind: "sleep"; target: Piece }
-  | { kind: "touch"; target: Piece; to: Cell }
-  | { kind: "possess"; target: Piece; duration: number }
+  | { kind: "possess"; target: Piece }
   | { kind: "charge" | "cooldown"; to: Cell }
   | { kind: "polymorph"; ally: Piece; enemy: Piece }
   | { kind: "raise" | "devour"; body: Cell }
@@ -306,23 +304,14 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
   },
 
   ghost(actor, field) {
-    // Drift through stone in either direction. Other pieces still block a step.
-    const terrain = { ...field, pillars: [] };
-    const hosts = field.units.filter(u =>
-      u.side !== actor.side && !u.possession && traits.possessable(u.role));
-    if (!hosts.length) return { kind: "hold", nextState: {} };
-
-    const contact = actor.roleState?.ghostContact;
-    const target = hosts.find(u => u.id === contact && steps(actor, u) === 1) ?? nearest(actor, hosts)!;
-    const step = steps(actor, target) > 1 ? walk(actor, target, terrain) : undefined;
-    if (step && (step.kind !== "move" || steps(step.to, target) > 1)) return { ...step, nextState: {} };
-
-    // A step into contact counts. A second touch must be with the same host.
-    if (contact !== target.id) {
-      return { kind: "touch", target, to: step?.to ?? actor, nextState: { ghostContact: target.id } };
-    }
-    const possess: Decision = { kind: "possess", target, duration: 2, nextState: {} };
-    return step ? { ...step, nextStep: () => possess } : possess;
+    // Possession grants one immediate action for our side. The Ghost emerges
+    // as soon as it finishes, leaving the host's normal turn intact.
+    const target = nearest(actor, field.units.filter(u =>
+      u.side !== actor.side && !u.possession && traits.possessable(u.role)));
+    if (!target) return { kind: "hold" };
+    if (steps(actor, target) === 1) return { kind: "possess", target };
+    // Drift through stone, but spend the whole activation on the step.
+    return walk(actor, target, { ...field, pillars: [] });
   },
 
   zombie(actor, field) {

@@ -14,7 +14,6 @@ const events: Event[] = [
   { kind: "move", actor: { ...actor, role: "wolf" }, to },
   { kind: "move", actor: { ...actor, role: "fairy" }, to },
   { kind: "move", actor: { ...actor, role: "ghost" }, to },
-  { kind: "touch", actor: { ...actor, role: "ghost" }, target, to },
   { kind: "possess", actor: { ...actor, role: "ghost" }, target },
   { kind: "eject", actor: target, ghost: { ...actor, role: "ghost", source: "recruit" }, banked: false },
   { kind: "sleep", actor: { ...actor, role: "fairy" }, target },

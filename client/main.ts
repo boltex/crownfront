@@ -484,9 +484,8 @@ function battlePanel() {
     else actionButton("Deploy next battle", () => void send({ type: "next" }));
     actionButton("Quick rematch", () => void send({ type: "new", settings: battle.settings }), false);
   } else if (k && automaticKing(k)) {
-    el("phase").textContent = k.asleep ? "Your king is asleep" : "Your king is possessed";
-    el("hint").textContent = k.asleep ? "Your king will miss this action and wake up."
-      : "A Ghost commands your king. If it leads him off the Red edge, Red wins the war.";
+    el("phase").textContent = "Your king is asleep";
+    el("hint").textContent = "Your king will miss this action and wake up.";
     // Leave a short break for rewind and pause, including repeated sleep.
     automaticAt = automaticPaused ? null : performance.now() + 1000;
     actionButton(automaticPaused ? "Resume automatic turns" : "Pause automatic turns", () => {
