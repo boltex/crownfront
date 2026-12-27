@@ -13,6 +13,7 @@ const cannotRevive = only("priest", "zombie", "ghoul");
 
 export const traits = {
   combatant,
+  canCrewCatapult: except("wolf", "beast", "fairy", "ghost", "catapult"),
   equippable: (role: Role) => combatant(role) && !cannotEquip(role),
   healable: except("ghost", "automaton", "catapult"),
   sleepable: except("zombie", "skeleton", "ghost", "fairy", "automaton", "catapult"),

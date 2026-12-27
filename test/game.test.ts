@@ -804,6 +804,24 @@ test("wolves run up to two steps, stop at contact and bite only when starting in
   }
 });
 
+test("a Wolf ignores banner priority on both steps and bites whichever enemy is closer", () => {
+  const wolf = unit("gold", "wolf", 3, 3);
+  const guard = unit("red", "guard", 6, 3, 2);
+  const flag = unit("red", "flagbearer", 5, 6);
+  const b = flank(wolf, guard, flag);
+  const n = resolve(b, hold(b));
+  const path = n.events.flatMap(e => e.kind === "move" && e.actor.id === wolf.id ? [square(e.to)] : []);
+  assert.deepEqual(path, ["E4", "F4"]);
+
+  guard.x = flag.x = 4;
+  flag.y = 4;
+  const bite = rules.wolf(wolf, b);
+  assert.ok(bite.kind === "hit" && bite.target.id === guard.id);
+  guard.x = 6;
+  const biteFlag = rules.wolf(wolf, b);
+  assert.ok(biteFlag.kind === "hit" && biteFlag.target.id === flag.id);
+});
+
 test("a Beast strikes once at contact, including after either of its two steps", () => {
   for (const distance of [1, 2, 3, 4]) {
     const beast = unit("gold", "beast", 2, 3);
@@ -1856,6 +1874,34 @@ test("an off-field landing still splashes the edge and consumes the shot", () =>
   assert.deepEqual(n.boulders, []);
 });
 
+test("a Catapult needs at least one awake neighbour of an eligible allied race", () => {
+  const engine = unit("gold", "catapult", 3, 3);
+  for (const role of ROLES) {
+    const helper = unit("gold", role, 4, 4, 2);
+    const b = position(engine, helper, unit("red", "king", 9, 6));
+    const eligible = !["wolf", "beast", "fairy", "ghost", "catapult"].includes(role);
+    assert.equal(rules.catapult(engine, b).kind, eligible ? "launch" : "skip", role);
+    helper.asleep = true;
+    assert.equal(rules.catapult(engine, b).kind, "skip", role);
+    b.units.push(unit("gold", "squire", 3, 4, 3));
+    assert.equal(rules.catapult(engine, b).kind, "launch", role);
+  }
+});
+
+test("a Fairy pauses reloading only if the crew is still asleep when the Catapult acts", () => {
+  for (const wakesFirst of [false, true]) {
+    const engine = unit("gold", "catapult", 2, 3, wakesFirst ? 2 : 1);
+    engine.roleState = { reload: 2 };
+    const knight = unit("gold", "knight", 3, 3, wakesFirst ? 1 : 2);
+    const b = flank(engine, knight, unit("red", "fairy", 4, 3));
+    b.first = "red";
+    const n = resolve(b, hold(b));
+    assert.deepEqual(n.events.slice(2).map(e => e.kind),
+      wakesFirst ? ["sleep", "wake", "reload"] : ["sleep", "wake"]);
+    assert.equal(n.units.find(u => u.id === engine.id)!.roleState?.reload, wakesFirst ? 1 : 2);
+  }
+});
+
 test("neighbouring Catapults and enemies cannot operate an unattended Catapult", () => {
   const b = flank(unit("gold", "catapult", 2, 2), unit("gold", "catapult", 2, 3, 2));
   king(b.units, "red")!.x = 3;
@@ -2211,6 +2257,18 @@ test("only healers next to the acting healer on the same side boost a heal, with
   assert.doesNotMatch(JSON.stringify(n.events), /strength/);
 });
 
+test("a sleeping Healer contributes its group bonus only after waking", () => {
+  for (const wakesFirst of [false, true]) {
+    const helper = unit("gold", "healer", 2, 2, wakesFirst ? 1 : 2);
+    helper.asleep = true;
+    const b = flank(helper, unit("gold", "healer", 1, 1, wakesFirst ? 2 : 1));
+    king(b.units, "gold")!.hp = [20, 20, 20, 20];
+    const n = resolve(b, hold(b));
+    assert.deepEqual(n.events.slice(2).map(e => e.kind), wakesFirst ? ["wake", "heal"] : ["heal", "wake"]);
+    assert.deepEqual(king(n.units, "gold")!.hp, wakesFirst ? [40, 39, 33, 26] : [36, 35, 30, 25]);
+  }
+});
+
 test("a shaman pays for a strong heal, with fatigue but no group multiplier", () => {
   const shaman = unit("gold", "shaman", 1, 0);
   const b = flank(shaman, unit("gold", "shaman", 2, 0, 2));
@@ -2347,6 +2405,24 @@ test("a banner draws shots and pursuit within three squares without overriding a
   flag.x = 4;
   const order = resolve(b, { gold: nearer, red: king(b.units, "red")! }).events[0]!;
   assert.ok(order.kind === "hit" && order.target.id === nearer.id);
+});
+
+test("a sleeping Flagbearer remains a normal target and draws attacks again immediately on waking", () => {
+  const archer = unit("gold", "archer", 3, 3);
+  const flag = unit("red", "flagbearer", 6, 3);
+  flag.asleep = true;
+  const nearer = unit("red", "guard", 3, 5, 2);
+  const b = flank(archer, flag, nearer);
+  for (const first of ["gold", "red"] as const) {
+    const n = resolve({ ...b, first }, hold(b));
+    const shot = n.events.find(e => e.kind === "hit" && e.actor.id === archer.id);
+    assert.ok(shot?.kind === "hit");
+    assert.equal(shot.target.id, first === "gold" ? nearer.id : flag.id);
+  }
+  nearer.y = 6;
+  flag.x = 5;
+  const shot = rules.archer(archer, b);
+  assert.ok(shot.kind === "hit" && shot.target.id === flag.id);
 });
 
 test("a flagbearer advances, holds at contact and retreats as soon as wounded", () => {

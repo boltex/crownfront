@@ -146,11 +146,14 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
   },
 
   wolf(actor, field) {
-    const first = melee(actor, field);
+    const prey = nearestPrey(actor, field);
+    if (!prey) return { kind: "hold" };
+    if (steps(actor, prey) === 1) return contactStrike(actor, prey);
+    const first = walk(actor, prey, field);
     if (first.kind !== "move") return first;
     // The second step can change direction or stop at contact, never bite.
     return { ...first, nextStep(wolf, current) {
-      const enemy = nearestEnemy(wolf, current.units);
+      const enemy = nearestPrey(wolf, current);
       if (!enemy || steps(wolf, enemy) <= 1) return { kind: "hold" };
       return walk(wolf, enemy, current);
     } };
@@ -201,7 +204,7 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
 
   healer(actor, field) {
     const helpers = field.units.filter(u =>
-      u.side === actor.side && u.role === "healer" && steps(actor, u) === 1);
+      u.side === actor.side && u.role === "healer" && !u.asleep && steps(actor, u) === 1);
     return tendWounds(actor, field, 1 + helpers.length * 0.25);
   },
 
@@ -255,7 +258,8 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
   catapult(actor, field) {
     // Check at the moment of activation. Losing the crew pauses the winch
     // without erasing reload progress or affecting a shot already in flight.
-    const crew = field.units.some(u => u.side === actor.side && u.role !== "catapult" && steps(actor, u) === 1);
+    const crew = field.units.some(u =>
+      u.side === actor.side && !u.asleep && steps(actor, u) === 1 && traits.canCrewCatapult(u.role));
     if (!crew) return { kind: "skip" };
     const reload = actor.roleState?.reload ?? 0;
     if (reload > 0) return { kind: "reload", nextState: { reload: reload - 1 } };
@@ -426,12 +430,17 @@ function fastRetreat(actor: Actor, field: Field): Decision {
   return first.kind === "move" ? { ...first, nextStep: retreat } : first;
 }
 
+/** Wolves and Beasts follow scent. A Flagbearer is ordinary prey. */
+function nearestPrey(actor: Actor, field: Field) {
+  return nearest(actor, field.units.filter(u => u.side !== actor.side));
+}
+
 /**
  * Recheck the nearest enemy after each step, including the last one.
  * Contact ends the chase with a single strike, even if a step remains.
  */
 function pounce(actor: Actor, field: Field, stepsLeft: number): Decision {
-  const enemy = nearest(actor, field.units.filter(u => u.side !== actor.side));
+  const enemy = nearestPrey(actor, field);
   if (!enemy) return { kind: "hold" };
   if (steps(actor, enemy) === 1) return contactStrike(actor, enemy);
   if (!stepsLeft) return { kind: "hold" };
@@ -570,7 +579,7 @@ function tendWounds(actor: Actor, field: Field, strength: number, cost = 0): Dec
 }
 
 /**
- * Fighters prefer the nearest Flagbearer within three steps. If the closest
+ * Fighters prefer the nearest awake Flagbearer within three steps. If the closest
  * enemy is already within weapon reach, only a banner within that same reach
  * can divert them. Kings and support pieces choose their targets separately.
  */
@@ -578,7 +587,7 @@ function nearestEnemy(actor: Actor, units: readonly Actor[], reach = 1) {
   const enemies = units.filter(u => u.side !== actor.side);
   const closest = nearest(actor, enemies);
   const radius = closest && steps(actor, closest) <= reach ? reach : 3;
-  return nearest(actor, enemies.filter(u => u.role === "flagbearer" && steps(actor, u) <= radius)) ?? closest;
+  return nearest(actor, enemies.filter(u => u.role === "flagbearer" && !u.asleep && steps(actor, u) <= radius)) ?? closest;
 }
 
 /**
