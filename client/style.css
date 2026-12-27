@@ -183,6 +183,9 @@ small { color: #d0d7ca; margin-top: 5px; font-size: 10px }
 }
 .cell.available:is(:hover, :focus-visible) .placement-cursor { display: grid }
 .king .token { width: 82%; outline: 2px solid #fff0b2; outline-offset: 1px }
+/* The token changes allegiance, the crown retains its owner's colour. */
+.king.possessed .token.red svg { color: #ffdb62 }
+.king.possessed .token.gold svg { color: #9e1823 }
 
 .hold, #withdraw {
   background: #103e36; border: 1px solid #ffe3a0; color: #fff1c5;

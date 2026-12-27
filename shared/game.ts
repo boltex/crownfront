@@ -1,5 +1,5 @@
-import { at, atSea, bouldersAfter, cadaversAfter, deploymentSpace, FOLLOWER_COST, friendlyHalf, home, inside, king, legal,
-  other, pillarsAfter, recruitCount, RECRUITS, same } from "./board.js";
+import { at, atSea, automaticKing, bouldersAfter, cadaversAfter, deploymentSpace, FOLLOWER_COST, friendlyHalf, home, inside, king, legal,
+  other, owner, pillarsAfter, recruitCount, RECRUITS, same } from "./board.js";
 import { DEFAULT_SETTINGS, fieldCells, openingPillars } from "./settings.js";
 import type { WarSettings } from "./settings.js";
 import type { Cadaver, Cell, Deployment, Event, Order, Piece, Result, Role, Side } from "./board.js";
@@ -143,10 +143,7 @@ export function opening(settings: WarSettings = DEFAULT_SETTINGS): Battle {
   };
 }
 
-// A borrowed follower keeps its owner's place in initiative. Its Ghost still
-// owns a slot too, even while absent from the board.
-const owner = (u: Unit) => u.possession ? other(u.side) : u.side;
-
+// A hidden Ghost still owns a slot in addition to its host's original slot.
 function nextSlot(b: Battle, side: Side) {
   const roster = [...b.units, ...b.reserve];
   const hosts = b.units.filter(u => u.possession && u.side === side);
@@ -230,7 +227,10 @@ export function nextBattle(previous: Battle): Battle {
     front: previous.front, first: previous.first, round: previous.round + 1, turn: 1, events: [] };
 }
 
-const piece = ({ id, side, role, x, y }: Piece): Piece => ({ id, side, role, x, y });
+const piece = (u: Piece): Piece => ({
+  id: u.id, side: u.side, role: u.role, x: u.x, y: u.y,
+  ...(u.role === "king" && owner(u) !== u.side && { possessed: true }),
+});
 
 export function advance({ units, settings }: Battle, winner: Side): number {
   const depth = units.filter(u => u.side === winner).map(u =>
@@ -245,7 +245,9 @@ function record(b: Battle, event: Event, details?: { casualties?: readonly Unit[
   b.fallen = cadaversAfter(b.fallen, event, {
     identify(p) {
       const unit = details?.casualties?.find(u => u.id === p.id);
-      return { identity: { side: unit ? owner(unit) : p.side, role: p.role }, ...(unit?.coin && { coin: true }) };
+      const side = owner(unit ?? p);
+      const coin = unit?.coin && (p.role !== "king" || b.coins[side] > 0);
+      return { identity: { side, role: p.role }, ...(coin && { coin: true }) };
     },
     revivedBody: details?.revivedBody,
   });
@@ -288,6 +290,14 @@ function eject(b: Battle, host: Unit) {
 }
 
 function withdraw(b: Battle, actor: Unit) {
+  // A possessed King has crossed the captor's rear edge. Capture ends
+  // the war immediately, even on the coast or on the final controlled action.
+  if (actor.role === "king" && actor.possession) {
+    record(b, { kind: "capture", actor: piece(actor) });
+    b.units = b.units.filter(u => u !== actor);
+    b.result = { winner: actor.side, reason: "capture", final: true };
+    return;
+  }
   // Settle allegiances before the front is calculated or reserves are banked.
   if (actor.role === "king") {
     for (const host of b.units.filter(u => u.possession)) eject(b, host);
@@ -364,7 +374,13 @@ export function initiative(b: Battle): Unit[] {
 }
 
 export function resolve(start: Battle, orders: Record<Side, Order>): Battle {
-  if (start.result || !legal(start, "gold", orders.gold) || !legal(start, "red", orders.red)) {
+  // The only internal order for an incapacitated King is its own square.
+  function valid(side: Side) {
+    const k = king(start.units, side);
+    const order = orders[side];
+    return k && automaticKing(k) ? order !== "withdraw" && same(k, order) : legal(start, side, order);
+  }
+  if (start.result || !valid("gold") || !valid("red")) {
     throw new Error("Illegal order or finished battle");
   }
   const battle: Battle = { ...start, units: structuredClone(start.units), reserve: [...start.reserve],
@@ -380,9 +396,11 @@ export function resolve(start: Battle, orders: Record<Side, Order>): Battle {
       return;
     }
 
-    let decision = unit.role === "king"
-      ? followOrder(unit, orders[unit.side], battle.units)
-      : rules[unit.role](unit, battle);
+    // Borrow the Mercenary's decision only. The attacker retains the King's
+    // damage, health and initiative, and retreats toward the Ghost's edge.
+    let decision = unit.role !== "king" ? rules[unit.role](unit, battle)
+      : unit.possession ? rules.mercenary(unit, battle)
+      : followOrder(unit, orders[unit.side], battle.units);
     while (true) {
       applyDecision(battle, unit, decision, queue);
       if (decision.nextState) unit.roleState = decision.nextState;

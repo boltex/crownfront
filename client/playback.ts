@@ -1,4 +1,4 @@
-import { other, same, shatters, square } from "../shared/board.js";
+import { other, owner, same, shatters, square } from "../shared/board.js";
 import type { Event, LightningArc, Piece } from "../shared/board.js";
 import { DEFAULT_SETTINGS } from "../shared/settings.js";
 import { SHIFT_MS } from "../shared/protocol.js";
@@ -54,11 +54,15 @@ export function describe(event: Event) {
     for (const u of event.lost) text += " " + title(u.role) + " " + square(u) + (shatters(u) ? " shattered." : " was lost.");
     return text;
   }
-  const name = title(event.actor.side) + " " + event.actor.role + " " + square(event.actor);
+  const name = event.actor.role === "king" && event.actor.possessed
+    ? "Possessed " + title(owner(event.actor)) + " king " + square(event.actor)
+    : title(event.actor.side) + " " + event.actor.role + " " + square(event.actor);
   switch (event.kind) {
     case "launch": return name + " launched a boulder toward " + square(event.center) + ".";
     case "reload": return name + " wound the winch.";
-    case "kingFall": return "The " + title(event.actor.side) + " king fell at " + square(event.actor) + ".";
+    case "kingFall": return "The " + title(owner(event.actor)) + " king fell at " + square(event.actor) + ".";
+    case "capture": return title(event.actor.side) + " captured the " + title(owner(event.actor)) +
+      " king at " + square(event.actor) + ".";
     case "move": return name + " → " + square(event.to);
     case "touch": return name + (same(event.actor, event.to) ? "" : " → " + square(event.to)) +
       " touched the " + event.target.role + " at " + square(event.target) + ".";
@@ -115,7 +119,7 @@ export function afterEvent(units: VisibleUnit[], event: Event): VisibleUnit[] {
     const gone = new Set([...event.banked, ...event.lost].map(u => u.id));
     return units.filter(u => !gone.has(u.id)).map(u => ({ ...u, x: u.x - event.gain }));
   }
-  if (event.kind === "withdraw") return units.filter(u => u.id !== event.actor.id);
+  if (event.kind === "withdraw" || event.kind === "capture") return units.filter(u => u.id !== event.actor.id);
   if (event.kind === "possess") {
     return units.filter(u => u.id !== event.actor.id).map(u => u.id === event.target.id
       ? { ...u, side: event.actor.side, possessed: true } : u);
@@ -179,7 +183,7 @@ function bolt({ from, target }: LightningArc, index: number) {
 
 export function eventDuration(event: Event, replay: boolean, actionMs = DEFAULT_SETTINGS.actionMs) {
   if (event.kind === "shift") return SHIFT_MS;
-  return actionMs * (replay ? 2 : 1) * (event.kind === "kingFall" ? 2 : 1);
+  return actionMs * (replay ? 2 : 1) * (event.kind === "kingFall" || event.kind === "capture" ? 2 : 1);
 }
 
 const boulder = `<path d="M-21 -9L-9 -22 10 -20 22 -5 18 12 4 22 -15 16 -23 4Z" fill="#5a5045" stroke="#281e19" stroke-width="4"/>
@@ -218,11 +222,32 @@ export async function animateEvent(event: Event, signal: AbortSignal, duration: 
       animate(token(target), [{ filter: "brightness(1)" }, { filter: "brightness(1.8)" },
         { filter: "brightness(1)", opacity: lethal ? 0 : 1 }], duration * .55, duration * .45);
     }
+  } else if (event.kind === "capture") {
+    // A spectral gate closes on the intact crown at the captor's rear edge.
+    const { x, y } = event.actor;
+    const colour = owner(event.actor) === "gold" ? "#ffdb62" : "#ff6c64";
+    paths.innerHTML = `<rect width="100%" height="100%" fill="#071b22" opacity=".55"/>
+      <g transform="translate(${x * 100 + 50} ${y * 100 + 50})">
+        <rect x="-46" y="-46" width="92" height="92" rx="17" fill="#0b2630" stroke="#84f4e2" stroke-width="4"/>
+        <use href="/icons.svg#king" x="-37" y="-37" width="74" height="74" color="${colour}"/>
+        <g class="gate" stroke="#8cfff2" stroke-linecap="round">
+          ${[-30,-10,10,30].map(dx => `<path d="M${dx} -40V40" stroke-width="5"/>`).join("")}
+          <path d="M-41 13H41" stroke-width="8"/>
+          <circle cy="13" r="14" fill="#0b2630" stroke-width="3"/>
+          <path d="M0 9V18" stroke-width="6"/>
+        </g>
+      </g>`;
+    animate(paths, [{ opacity: 0 }, { opacity: 1, offset: .15 }, { opacity: 1, offset: .85 }, { opacity: 0 }]);
+    if (!reduced) animate(paths.querySelector(".gate")!, [
+      { opacity: 0, transform: "translateY(-90px)" }, { opacity: 1, transform: "translateY(0)", offset: .55 },
+      { transform: "translateY(-6px)", offset: .61 }, { transform: "translateY(0)", offset: .68 },
+      { transform: "translateY(0)" },
+    ]);
   } else if (event.kind === "kingFall") {
     // The attack has already removed the token. Centre the broken crown on
     // the fatal square, even if another piece will occupy it next.
-    const { x, y, side } = event.actor;
-    const accent = side === "gold" ? "#ffc14f" : "#ff6254";
+    const { x, y } = event.actor;
+    const accent = owner(event.actor) === "gold" ? "#ffc14f" : "#ff6254";
     paths.innerHTML = `<rect width="100%" height="100%" fill="#130d1c" opacity=".48"/>
       <g transform="translate(${x * 100 + 50} ${y * 100 + 50})">
         <circle r="44" stroke="${accent}" stroke-width="4" fill="#211522"/>

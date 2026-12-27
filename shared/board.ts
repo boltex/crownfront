@@ -14,10 +14,11 @@ export type Side = "gold" | "red";
 export type Cell = { x: number; y: number };
 export type Cadaver = Cell & { coin?: true; identity?: { side: Side; role: Role } };
 export type Order = Cell | "withdraw";
-export type Piece = Cell & { id: string; side: Side; role: Role; asleep?: true };
+export type Piece = Cell & { id: string; side: Side; role: Role; asleep?: true; possessed?: true };
 export type LightningArc = { from: Cell; target: Piece };
 export type Deployment = "survivor" | "reserve" | "recruit" | "raised" | "converted" | "revived";
 export type Result =
+  | { winner: Side; reason: "capture"; final: true }
   | { winner: Side; reason: "regicide" | "withdrawal" | "sea"; final: boolean }
   | { winner: null; reason: "draw"; final: true };
 export type Action =
@@ -37,6 +38,7 @@ export type Event = Action
   | { kind: "reload"; actor: Piece }
   | { kind: "impact"; center: Cell; offField: boolean; hits: { target: Piece; lethal: boolean }[] }
   | { kind: "kingFall"; actor: Piece }
+  | { kind: "capture"; actor: Piece }
   | { kind: "loot"; actor: Piece; body: Cell }
   | { kind: "steal"; actor: Piece; king: Piece }
   | { kind: "raise"; actor: Piece; target: Piece }
@@ -58,7 +60,12 @@ export const inside = ({ x, y }: Cell, size: FieldSize) =>
   Number.isInteger(x) && Number.isInteger(y) && x >= 0 && x < size.width && y >= 0 && y < size.height;
 export const square = ({ x, y }: Cell) => String.fromCharCode(65 + x) + (y + 1);
 export const at = <T extends Cell>(units: readonly T[], cell: Cell) => units.find(u => same(u, cell));
-export const king = <T extends Piece>(units: readonly T[], side: Side) => units.find(u => u.side === side && u.role === "king");
+// Allegiance changes during possession. Initiative, crowns and bodies still
+// belong to the original army. Public snapshots omit the Ghost and timer.
+export const owner = (u: Piece & { possession?: unknown }) => u.possession || u.possessed ? other(u.side) : u.side;
+export const king = <T extends Piece>(units: readonly T[], side: Side) =>
+  units.find(u => u.role === "king" && owner(u) === side);
+export const automaticKing = (u: Piece) => !!u.asleep || owner(u) !== u.side;
 export const steps = (a: Cell, b: Cell) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
 export const friendlyHalf = (cell: Cell, side: Side, size: FieldSize) =>
   side === "gold" ? cell.x < size.width / 2 : cell.x >= size.width / 2;
@@ -140,7 +147,7 @@ export function deploymentSpace({ units, pillars, settings }: Board, side: Side)
 
 export function legal({ units, pillars, settings }: Board, side: Side, order: Order): boolean {
   const k = king(units, side);
-  if (!k) return false;
+  if (!k || automaticKing(k)) return false;
   if (order === "withdraw") return k.x === home(side, settings);
   if (!inside(order, settings) || steps(k, order) > 1) return false;
   const target = at(units, order);

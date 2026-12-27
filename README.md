@@ -48,6 +48,8 @@ Both coin settings start linked. Click a chain to change Gold and Red independen
 
 After a battle, **Quick rematch** starts a fresh war with the same settings and a newly randomized opponent.
 
+**Automatic turns.** When your king is asleep or possessed, the command clock and move choices disappear. A sleeping king misses one action. A possessed king acts for the other army. The token changes sides while the crown keeps its original colour. Use **Pause automatic turns** or **Play next turn** to inspect the action. Rewinding to an automatic turn leaves it paused.
+
 **Practice opponent.** Red spends a random amount from one coin up to its remaining budget when it can recruit. It picks random followers and deploys them and returning reserves on open squares. Its king starts at the centre of its rear column (J4 by default) or the closest available square. It strikes an adjacent enemy, including diagonally, favouring your king. It tries to retreat when badly wounded or when your fighters close in with a clear numerical advantage. If the way home is blocked, it fights back. It looks for a safer square when a boulder is incoming. With no threat or target, it holds.
 
 During deployment, use arrows to navigate and Enter to select a square. In battle, every order starts from your king. Use the number pad with Num Lock on or off, or press **5** to hold.
@@ -63,6 +65,8 @@ During deployment, use arrows to navigate and Enter to select a square. In battl
 ## The war between the seas
 
 When a king falls, the remaining pieces finish the turn. A Priest can still bring the king back. If both kings are alive at the end of the turn, the battle continues. A lone surviving king wins the war. If both kings are dead, the war ends in a draw.
+
+**Capture** wins the war immediately when a possessed king leaves the field through the opposing army’s rear edge. Reaching the last column still leaves a chance to escape.
 
 A king left alone can still fight. To save yours, move back to column A. On a subsequent turn, press **Left** or **4**, or click the **←** just outside the board beside your king to withdraw to reserve. A successful withdrawal ends the battle on the spot. Red retreats through column J.
 
@@ -86,6 +90,7 @@ The player view omits health, damage values and advance previews of army behavio
 | `client/setup.ts`      | Pre-game controls and field preview                                                                  |
 | `shared/board.ts`      | Public pieces, coordinates, events and legal king orders                                             |
 | `shared/rules.ts`      | One decision function per autonomous role and a separate function for king orders                    |
+| `shared/traits.ts`     | Creature immunities, equipment and targeting eligibility                                             |
 | `shared/tactics.ts`    | Shared target selection, movement and retreat                                                        |
 | `shared/game.ts`       | Server-side resolver, roster, health and moving field                                                |
 | `server/ai.ts`         | Computer player deployment and king orders for either side                                           |

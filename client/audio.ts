@@ -59,6 +59,12 @@ export function synthesize(cue: Cue, durationMs: number) {
     layer(start, .052, level * .3, pitch * 3);
   }
   switch (cue) {
+    case "capture":
+      layer(0, impact, .14, 620, 80);
+      layer(impact, .3, .31, 0);
+      tap(impact, 160, .38);
+      tap(impact + .055, 480, .16);
+      break;
     case "hold":
       layer(0, .18, .095, 392);
       layer(0, .095, .038, 784);

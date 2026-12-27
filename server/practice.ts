@@ -1,4 +1,4 @@
-import { inside, king, legal } from "../shared/board.js";
+import { automaticKing, inside, king, legal } from "../shared/board.js";
 import type { Order } from "../shared/board.js";
 import { buy, deployKing, nextBattle, opening, place, resolve } from "../shared/game.js";
 import { aiOrder, deployAI } from "./ai.js";
@@ -23,6 +23,7 @@ export class Practice {
   private placementEnds: number | null;
   private history: Battle[] = [];
   private deadline: number | null = null;
+  private timed = false;
   private queued: Order | null = null;
   private awaitingPlayback = false;
   private readonly debug: boolean;
@@ -43,7 +44,8 @@ export class Practice {
     deployKing(this.battle, "gold");
     this.placementEnds = null;
     const seconds = this.battle.settings.orderSeconds;
-    this.deadline = seconds ? now + seconds * 1000 : null;
+    this.timed = seconds > 0;
+    this.deadline = this.timed && !automaticKing(king(this.battle.units, "gold")!) ? now + seconds * 1000 : null;
   }
 
   private play(order: Order) {
@@ -52,7 +54,9 @@ export class Practice {
     this.battle = resolve(this.battle, { gold: order, red: aiOrder(this.battle, "red") });
     this.version++;
     this.queued = null;
-    this.awaitingPlayback = this.deadline !== null && !this.battle.result;
+    // A forced turn needs no order window. Resume the full clock after
+    // control returns, including when multiple forced turns ran in a row.
+    this.awaitingPlayback = this.timed && !this.battle.result && !automaticKing(king(this.battle.units, "gold")!);
     this.deadline = null;
   }
 
@@ -129,6 +133,15 @@ export class Practice {
         this.queued = order;
         break;
       }
+      case "advance": {
+        // One acknowledged automatic turn at a time. This keeps replay,
+        // pause and rewind usable even when a Fairy repeatedly casts sleep.
+        const k = king(this.battle.units, "gold");
+        if (this.placementEnds !== null || this.battle.result || this.awaitingPlayback ||
+            !k || !automaticKing(k)) return 400;
+        this.play({ x: k.x, y: k.y });
+        return 200;
+      }
       case "ready":
         if (!this.awaitingPlayback) return 400;
         this.awaitingPlayback = false;
@@ -139,6 +152,7 @@ export class Practice {
         if (!previous) return 400;
         this.battle = previous;
         this.queued = null;
+        this.timed = false;
         this.awaitingPlayback = false;
         this.deadline = null;
         break;

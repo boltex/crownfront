@@ -1,4 +1,4 @@
-import { at, FOLLOWER_COST, home, king, legal, other, recruitCount, RECRUITS, same, steps } from "../shared/board.js";
+import { at, automaticKing, FOLLOWER_COST, home, king, legal, other, recruitCount, RECRUITS, same, steps } from "../shared/board.js";
 import type { Cell, Order, Side } from "../shared/board.js";
 import { buy, deployKing, freeCells, place } from "../shared/game.js";
 import type { Battle, Unit } from "../shared/game.js";
@@ -48,6 +48,7 @@ function shouldRetreat(battle: Battle, k: Unit) {
 // Commit to a square before either king acts. If escape is blocked, fight.
 export function aiOrder(battle: Battle, side: Side): Order {
   const k = king(battle.units, side)!;
+  if (automaticKing(k)) return { x: k.x, y: k.y };
   const order = normalOrder(battle, k);
   if (order === "withdraw" || !battle.boulders.length) return order;
 

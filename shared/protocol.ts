@@ -9,13 +9,13 @@ export type Command =
   | { type: "place"; id: string; to: Cell | null }
   | { type: "deploy" }
   | { type: "order"; order: Order }
+  | { type: "advance" }
   | { type: "ready" }
   | { type: "rewind" }
   | { type: "next" };
 
 export type VisibleUnit = Piece & {
   source: Deployment;
-  possessed?: true;
   debug?: { hp: Pools; max: Pools; armour?: [number, number] };
 };
 export type View = {

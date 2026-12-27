@@ -369,7 +369,9 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
     if (lowHealth(actor)) return retreat(actor, field);
 
     const rival = other(actor.side);
-    const monarch = field.coins[rival] > 0 ? king(field.units, rival) : undefined;
+    // A possessed King fighting for us is no longer a hostile target.
+    const crown = field.coins[rival] > 0 ? king(field.units, rival) : undefined;
+    const monarch = crown?.side === rival ? crown : undefined;
     const body = field.fallen.filter(c => c.coin && inside(c, field.settings))
       .sort((a, b) => distanceSquared(actor, a) - distanceSquared(actor, b))[0];
     if (body && (!monarch || distanceSquared(actor, body) <= distanceSquared(actor, monarch))) {

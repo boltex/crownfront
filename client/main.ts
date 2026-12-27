@@ -1,5 +1,5 @@
 import {
-  at, atSea, bouldersAfter, deploymentSpace, fallenAfter, FOLLOWER_COST, inside, king, legal,
+  at, atSea, automaticKing, bouldersAfter, deploymentSpace, fallenAfter, FOLLOWER_COST, inside, king, legal, owner,
   pillarsAfter, recruitCount, RECRUITS, ROLES, same, square, steps
 } from "../shared/board.js";
 import type { Cell, Order, Role } from "../shared/board.js";
@@ -71,6 +71,8 @@ let placementDeadline: number | null = null;
 let busy = false;
 let deadline: number | null = null;
 let pendingOrder: Order | null = null;
+let automaticAt: number | null = null;
+let automaticPaused = false;
 
 function soundControl() {
   const control = button("sound");
@@ -186,7 +188,7 @@ document.addEventListener("keydown", e => {
   // Space on a focused toolbar button should still activate that button.
   if (e.key === " " && e.target instanceof HTMLButtonElement && !board.contains(e.target)) return;
   const k = king(draft, "gold");
-  if (!k || !keys.keyDown(k, e, deadline !== null)) return;
+  if (!k || automaticKing(k) || !keys.keyDown(k, e, deadline !== null)) return;
   e.preventDefault();
   e.stopPropagation();
   board.classList.add("keyboard-order");
@@ -221,10 +223,11 @@ function drawBoard() {
   navigating = deploying;
   cells[cursorIndex]!.button.tabIndex = navigating ? 0 : -1;
   if (navigating) board.classList.remove("keyboard-order");
+  const royal = king(draft, "gold");
+  const commander = !deploying && !playing && !battle.result && royal && !automaticKing(royal) ? royal : undefined;
   board.setAttribute("aria-label", playing || battle.result ? "Board" : deploying
     ? "Board. Use arrows to navigate and Enter to place a piece or return it to reserve."
-    : "Board. Arrows or the number pad command your king. Press 5 to hold.");
-  const commander = !deploying && !playing && !battle.result ? king(draft, "gold") : undefined;
+    : commander ? "Board. Arrows or the number pad command your king. Press 5 to hold." : "Board. Automatic turn.");
   const ready = deploying ? battle.reserve.find(u => u.id === selection.id) : undefined;
   if (ready && placementCursor.dataset.role !== ready.role) {
     placementCursor.dataset.role = ready.role;
@@ -283,7 +286,8 @@ function drawBoard() {
       pillar && !u ? "blocked" : placement?.to ? "available" : placement ? "returnable" : "",
       active ? "selected" : choice ? u ? "attack" : "choice" : "",
       !playing && queued && queued !== "withdraw" && same(queued, cell) ? "queued" : ""].join(" ");
-    const info = (pillar ? " · Pillar" : "") + (u ? " · " + u.side + " " + u.role + (deploying ? " · " + u.source : "") : "");
+    const identity = u?.role === "king" && u.possessed ? owner(u) + " king fighting for " + u.side : u?.side + " " + u?.role;
+    const info = (pillar ? " · Pillar" : "") + (u ? " · " + identity + (deploying ? " · " + u.source : "") : "");
     const label = location + info + (u?.asleep ? " · Asleep" : "") + (u?.possessed ? " · Possessed" : "") +
       (count ? " · " + count + " fallen" : "") +
       (placement?.to === null ? " · Return to reserve" : "") +
@@ -309,6 +313,7 @@ function drawBoard() {
     piece.style.left = u.x * 100 / width + "%";
     piece.style.top = u.y * 100 / height + "%";
     piece.classList.toggle("asleep", !!u.asleep);
+    piece.classList.toggle("possessed", !!u.possessed);
     piece.classList.toggle("in-pillar", !!at(pillars, u));
     const openingKing = battle.round === 1 && u.role === "king";
     const badge = u.id === commander?.id ? '<span class="hold">Hold</span>'
@@ -470,6 +475,7 @@ function battlePanel() {
     el("hint").textContent = {
       draw: "Both kings were dead at the end of the turn.",
       regicide: loser + " was still fallen at the end of the turn.",
+      capture: loser + " was led off the field by a Ghost. Victory by capture.",
       sea: loser + " went into the sea. There was no land left to retreat to.",
       withdrawal: loser + " withdrew to the reserve." +
         (Math.abs(battle.front) === battle.settings.coast ? " The coast is here. The next retreat into the sea loses the war." : ""),
@@ -477,6 +483,17 @@ function battlePanel() {
     if (result.final) actionButton("New war", showSetup);
     else actionButton("Deploy next battle", () => void send({ type: "next" }));
     actionButton("Quick rematch", () => void send({ type: "new", settings: battle.settings }), false);
+  } else if (k && automaticKing(k)) {
+    el("phase").textContent = k.asleep ? "Your king is asleep" : "Your king is possessed";
+    el("hint").textContent = k.asleep ? "Your king will miss this action and wake up."
+      : "A Ghost commands your king. If it leads him off the Red edge, Red wins the war.";
+    // Leave a short break for rewind and pause, including repeated sleep.
+    automaticAt = automaticPaused ? null : performance.now() + 1000;
+    actionButton(automaticPaused ? "Resume automatic turns" : "Pause automatic turns", () => {
+      automaticPaused = !automaticPaused;
+      render();
+    }, false);
+    actionButton("Play next turn", () => void send({ type: "advance" }));
   } else if (k) {
     el("phase").textContent = "Command your king";
     const lead = title(battle.first) + " acts first. ";
@@ -492,6 +509,7 @@ function battlePanel() {
 }
 
 function render() {
+  automaticAt = null;
   const { front, round, turn, result } = view.battle;
   const { coast } = view.battle.settings;
   el("front").textContent = !coast ? "Last stand" : front ? `Front · ${front > 0 ? "Gold" : "Red"} +${Math.abs(front)} / ${coast}` : "Front · Even";
@@ -527,6 +545,7 @@ function render() {
 
 async function playback(start: View["battle"], events: View["battle"]["events"], replay: boolean) {
   keys.clear();
+  automaticAt = null;
   const controller = new AbortController();
   const gate = new PlaybackGate();
   let atBoundary = false;
@@ -597,7 +616,7 @@ async function playback(start: View["battle"], events: View["battle"]["events"],
 function showSetup() {
   if (playing || busy) return;
   keys.clear();
-  pendingOrder = deadline = placementDeadline = null;
+  pendingOrder = deadline = placementDeadline = automaticAt = null;
   el("game").hidden = button("reset").hidden = true;
   el("setup").hidden = false;
   document.body.classList.remove("deploying");
@@ -615,6 +634,7 @@ async function send(command: Command | { type: "new"; settings: WarSettings } | 
   }
   const creating = typeof command === "object" && command.type === "new";
   const previous = view;
+  automaticAt = null;
   if (deadline === null) keys.clear();
   busy = true;
   const alert = el(creating && !el("setup").hidden ? "setup-error" : "alert");
@@ -629,6 +649,9 @@ async function send(command: Command | { type: "new"; settings: WarSettings } | 
     if (response.status === 404) throw new Error("This practice session expired. Start a new war.");
     if (!response.ok && response.status !== 409) throw new Error("Order declined. Try again.");
     view = await response.json() as View;
+    if (typeof command === "object" && command.type === "rewind") automaticPaused = true;
+    const royal = king(view.battle.units, "gold");
+    if (view.deploying || !royal || !automaticKing(royal)) automaticPaused = false;
     if (creating) {
       buildField(view.battle.settings);
       el("setup").hidden = true;
@@ -707,6 +730,9 @@ function updateClock() {
 
 setInterval(() => {
   if (deadline !== null || placementDeadline !== null) updateClock();
+  if (automaticAt !== null && performance.now() >= automaticAt && !busy && !playing && !guide.open && !document.hidden) {
+    void send({ type: "advance" });
+  }
 }, 50);
 
 el("roles").innerHTML = ([...ROLES, "pillar"] as const).map(r =>
