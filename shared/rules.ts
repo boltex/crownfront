@@ -219,8 +219,8 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
     if (!ally) return retreat(actor, field);
     if (steps(actor, ally) > 1) return walk(actor, ally, field);
 
-    // One set of armour until the fighter returns to reserve. A weapon can
-    // still prompt a single contact strike each time, even with worn armour.
+    // Replace broken armour, but never top up a surviving suit. Either way,
+    // the Squire can prompt one contact strike on each visit.
     const enemy = nearestEnemy(ally, field.units);
     const strike = !ally.asleep && enemy && steps(ally, enemy) === 1 ? contactStrike(ally, enemy) : undefined;
     if (ally.armour && !strike) return { kind: "hold" };
@@ -453,17 +453,21 @@ function polymorph(actor: Actor, field: Field): Decision {
   return ally && enemy ? { kind: "polymorph", ally, enemy } : { kind: "hold" };
 }
 
+function conducts(unit: Actor) {
+  return traits.conductive(unit.role) || unit.armour !== undefined;
+}
+
 /**
  * From a conductor, trace all eight neighbours before resolving the cast
  * regardless of side. Each arc also queues its target for the next wave.
  * Remove it on discovery so forks can meet without striking anyone twice.
  */
-function lightningArcs(wizard: Piece, enemy: Piece, units: readonly Piece[]): LightningArc[] {
-  const arcs = [{ from: wizard, target: enemy }];
-  if (!traits.conductive(enemy.role)) return arcs;
+function lightningArcs(wizard: Piece, enemy: Actor, units: readonly Actor[]): LightningArc[] {
+  const arcs: LightningArc[] = [{ from: wizard, target: enemy }];
+  if (!conducts(enemy)) return arcs;
 
   // Read in board order so the same formation always draws the same branches.
-  const remaining = new Set(units.filter(u => u.id !== enemy.id && traits.conductive(u.role))
+  const remaining = new Set(units.filter(u => u.id !== enemy.id && conducts(u))
     .sort((a, b) => a.y - b.y || a.x - b.x));
   for (const { target: from } of arcs) {
     for (const target of remaining) {

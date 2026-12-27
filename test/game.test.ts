@@ -1107,7 +1107,9 @@ test("Squires and Sorcerers can each give an Automaton a second strike", () => {
     assert.equal(action.target.id, machine.id);
     assert.deepEqual(actorIds(n).slice(3), [machine.id, "red1", machine.id]);
     assert.deepEqual(n.events.slice(3).map(e => e.kind), ["hit", "hit", "hit"]);
-    assert.deepEqual(n.units.find(u => u.id === machine.id)!.armour, role === "squire" ? [0, 10] : undefined);
+    const hitMachine = n.units.find(u => u.id === machine.id)!;
+    assert.equal(hitMachine.armour, undefined);
+    assert.equal(hitMachine.hp[0], machine.hp[0] - (role === "squire" ? 5 : 25));
   }
 });
 
@@ -1248,7 +1250,7 @@ test("arrival at either far edge immediately restores full Berserker health and 
     assert.deepEqual(actor.hp, [120,160,80,80]);
     actor.hp = [1,2,3,4];
     actor.max = [70,75,60,50];
-    actor.armour = [3,0];
+    actor.armour = [3,1];
     const b = flank(actor);
     b.settings = { ...b.settings, width: 14 };
     const n = resolve(b, hold(b));
@@ -1257,7 +1259,7 @@ test("arrival at either far edge immediately restores full Berserker health and 
     assert.equal(promoted.x, edge);
     assert.equal(promoted.role, "berserker");
     assert.equal(promoted.slot, actor.slot);
-    assert.deepEqual(promoted.armour, [3,0]);
+    assert.deepEqual(promoted.armour, [3,1]);
     assert.deepEqual(promoted.hp, [140,180,180,140]);
     assert.deepEqual(promoted.max, promoted.hp);
     assert.notEqual(promoted.hp, promoted.max);
@@ -1311,6 +1313,16 @@ test("a Berserker retargets after a kill, then steps onto the last cleared squar
   const one = resolve(b, hold(b));
   assert.deepEqual(one.events.slice(2, 4).map(e => e.kind), ["hit", "move"]);
   assert.equal(square(one.units.find(u => u.id === fighter.id)!), "E4");
+});
+
+test("a Berserker breaks a fresh suit on the first hit and deals full damage on the second", () => {
+  const b = flank(unit("gold", "berserker", 8, 6));
+  king(b.units, "red")!.armour = [20, 20];
+  const n = resolve(b, hold(b));
+  const target = king(n.units, "red")!;
+  // The first 24 / 18 costs 4 / 0 HP. The leftover 2 contusion protection is gone.
+  assert.deepEqual(target.hp, [52, 62, 78, 78]);
+  assert.equal(target.armour, undefined);
 });
 
 test("a Berserker walks into reach and finishes its step after either lethal blow to a king", () => {
@@ -1495,7 +1507,7 @@ test("a wounded Witch retreats even on her casting turn and spends that attempt"
   assert.ok(!n.events.some(e => e.kind === "polymorph"));
 });
 
-test("polymorph chooses from the current square and swaps only roles before pending actions", () => {
+test("polymorph swaps roles and remaining armour before pending actions, keeping each piece's health", () => {
   const witch = unit("gold", "witch", 3, 3);
   witch.roleState = { witchCycle: 2 };
   const ally = unit("gold", "guard", 2, 3, 3);
@@ -1519,17 +1531,31 @@ test("polymorph chooses from the current square and swaps only roles before pend
   const changed = n.units.find(u => u.id === ally.id)!;
   assert.equal(changed.role, "witch");
   assert.deepEqual(changed.roleState, { witchCycle: 1 });
-  assert.deepEqual(changed.armour, ally.armour);
+  assert.equal(changed.armour, undefined);
   assert.deepEqual(changed.hp, ally.hp);
   assert.deepEqual(changed.max, ally.max);
   const guard = n.units.find(u => u.id === enemy.id)!;
   assert.equal(guard.role, "guard");
+  assert.deepEqual(guard.armour, [5, 9]);
   assert.equal(guard.roleState, undefined);
   assert.equal(guard.asleep, undefined);
   assert.deepEqual(guard.hp, enemy.hp);
   assert.deepEqual(guard.max, enemy.max);
   assert.deepEqual(n.events.reduce(afterEvent, b.units.map(visible)), n.units.map(visible));
   assert.deepEqual(n.fallen, []);
+});
+
+test("polymorph exchanges two worn suits even between identical races", () => {
+  const witch = unit("gold", "witch", 2, 2);
+  witch.roleState = { witchCycle: 2 };
+  const ally = unit("gold", "knight", 2, 3, 2);
+  const enemy = unit("red", "knight", 7, 3);
+  ally.armour = [2, 16];
+  enemy.armour = [18, 1];
+  const b = flank(witch, ally, enemy);
+  const n = resolve(b, hold(b));
+  assert.deepEqual(n.units.find(u => u.id === ally.id)!.armour, [18, 1]);
+  assert.deepEqual(n.units.find(u => u.id === enemy.id)!.armour, [2, 16]);
 });
 
 test("polymorph wakes an immune new form immediately without spending its pending action", () => {
@@ -1550,7 +1576,8 @@ test("polymorph wakes an immune new form immediately without spending its pendin
     assert.equal(changed.role, role);
     assert.equal(changed.asleep, undefined);
     assert.equal(changed.coin, true);
-    assert.deepEqual(changed.armour, sleeper.armour);
+    assert.equal(changed.armour, undefined);
+    assert.deepEqual(n.units.find(u => u.role === "knight")!.armour, [12, 7]);
     assert.deepEqual(changed.hp, sleeper.hp);
     assert.deepEqual(n.events.reduce(afterEvent, b.units.map(visible)), n.units.map(visible));
     assert.deepEqual(resolve(b, hold(b)), n);
@@ -1778,6 +1805,7 @@ test("overlapping impacts hit both armies, respect armour and remove casualties 
   assert.ok(!actorIds(n).includes(direct.id));
   assert.deepEqual(n.fallen, [{ x: 5, y: 3, identity: { side: "red", role: "knight" }, coin: true }]);
   assert.equal(n.units.find(u => u.id === ally.id)!.hp[1], 140);
+  assert.equal(n.units.find(u => u.id === ally.id)!.armour, undefined);
   assert.equal(n.units.find(u => u.id === enemy.id)!.hp[1], 150);
   assert.deepEqual(n.units.find(u => u.id === outside.id)!.hp, outside.hp);
   assert.deepEqual(n.events.reduce(bouldersAfter, b.boulders), []);
@@ -2063,7 +2091,24 @@ test("a nonconductive Archer takes the full bolt without passing it to touching 
   assert.deepEqual(hpAfter(guard), guard.hp);
 });
 
-test("lightning floods a diamond once, crosses a dying ally and stops at an armoured Archer", () => {
+test("only an intact suit lets a King start a lightning chain after taking a physical hit", () => {
+  for (const armour of [[18, 18], [17, 20], [20, 17]] as const) {
+    const target = unit("red", "king", 4, 3);
+    target.armour = [...armour];
+    const guard = unit("red", "guard", 5, 3);
+    const b = position(unit("gold", "king", 3, 3), target, unit("gold", "wizard", 2, 3), guard);
+    const n = resolve(b, { ...hold(b), gold: target });
+    const bolt = n.events[2];
+    assert.ok(bolt?.kind === "lightning");
+    const intact = armour[0] > 17 && armour[1] > 17;
+    assert.deepEqual(bolt.hits.map(h => h.target.id), intact ? [target.id, guard.id] : [target.id]);
+    const hit = king(n.units, "red")!;
+    assert.deepEqual(hit.hp, [80, 80, 79, 59]);
+    assert.deepEqual(hit.armour, intact ? [1, 1] : undefined);
+  }
+});
+
+test("lightning floods a diamond once, crosses a dying ally and continues through an armoured Archer", () => {
   // D4 forks to E3 and E5. Both touch F4, the only link to G4.
   const wizard = unit("gold", "wizard", 1, 3);
   const knight = unit("red", "knight", 3, 3);
@@ -2072,26 +2117,25 @@ test("lightning floods a diamond once, crosses a dying ally and stops at an armo
   const ally = unit("gold", "samurai", 5, 3, 2);
   const pikes = unit("red", "pikemen", 6, 3, 4);
   const archer = unit("red", "archer", 7, 3, 5);
-  const isolated = unit("red", "knight", 8, 3, 6);
+  const last = unit("red", "knight", 8, 3, 6);
   knight.hp[3] = ally.hp[3] = 20;
   guard.armour = [20, 20];
   archer.armour = [20, 20];
-  const b = flank(wizard, knight, guard, mercenary, ally, pikes, archer, isolated);
+  const b = flank(wizard, knight, guard, mercenary, ally, pikes, archer, last);
   const n = resolve(b, hold(b));
   const bolt = n.events[2];
   assert.ok(bolt?.kind === "lightning");
   assert.deepEqual(bolt.hits.map(h => [square(h.from), square(h.target), h.lethal]), [
     ["B4", "D4", true], ["D4", "E3", false], ["D4", "E5", false],
-    ["E3", "F4", true], ["F4", "G4", false],
+    ["E3", "F4", true], ["F4", "G4", false], ["G4", "H4", false], ["H4", "I4", false],
   ]);
   assert.match(describe(bolt), /ally F4 \(slain\)/);
   const survivor = (piece: Unit) => n.units.find(u => u.id === piece.id)!;
-  for (const u of [guard, mercenary, pikes]) {
+  for (const u of [guard, mercenary, pikes, archer, last]) {
     assert.deepEqual(survivor(u).hp, [...u.hp.slice(0, 3), u.hp[3] - 20]);
   }
   assert.deepEqual(survivor(guard).armour, [20, 20]);
-  assert.deepEqual(survivor(archer).hp, archer.hp);
-  assert.deepEqual(survivor(isolated).hp, isolated.hp);
+  assert.deepEqual(survivor(archer).armour, [20, 20]);
   assert.deepEqual(n.fallen.map(square), ["D4", "F4"]);
   assert.ok(!actorIds(n).includes(ally.id) && !actorIds(n).includes(knight.id));
   assert.deepEqual(n.events.reduce(fallenAfter, b.fallen.map(publicCell)), n.fallen.map(publicCell));
@@ -2235,11 +2279,12 @@ test("a squire grants a single contact strike without spending the guard's norma
   assert.deepEqual(n.units.find(u => u.role === "knight")!.hp, [130,100,98,58]);
   const protectedGuard = n.units.find(u => u.id === guard.id)!;
   assert.deepEqual(protectedGuard.hp, [205,210,69,59]);
-  assert.deepEqual(protectedGuard.armour, [0,10]);
+  assert.equal(protectedGuard.armour, undefined);
   assert.doesNotMatch(JSON.stringify(n.events), /armour|guardResting/);
   const again = resolve({ ...n, first: "gold" }, hold(n));
-  assert.deepEqual(again.units.find(u => u.id === guard.id)!.hp, [180,210,68,58]);
-  assert.deepEqual(protectedGuard.armour, [0,10]);
+  // A fresh suit absorbs another 20 / 10 from the Knight's second blow.
+  assert.deepEqual(again.units.find(u => u.id === guard.id)!.hp, [200,210,68,58]);
+  assert.equal(again.units.find(u => u.id === guard.id)!.armour, undefined);
   assert.equal(guard.armour, undefined);
 });
 
@@ -2254,7 +2299,7 @@ test("Squires follow eligible fighters, respect contact range and skip Wizards a
   squire.x = 3;
   const equip = rules.squire(squire, b);
   assert.ok(equip.kind === "equip" && !equip.strike);
-  pikes.armour = [0, 0];
+  pikes.armour = [1, 1];
   assert.equal(rules.squire(squire, b).kind, "hold");
   restore(pikes);
   assert.equal(pikes.armour, undefined);

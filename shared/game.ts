@@ -106,9 +106,11 @@ function resetHealth(u: Unit) {
   u.max = [...base[u.role]];
 }
 
-// Wounds, maxima, armour and coins stay with the piece. Check incompatible
-// effects after both forms have changed, before either piece can act again.
-function changeForm(unit: Unit, role: Role) {
+// Armour travels with the form, even when two pieces of the same race swap.
+// Polymorph leaves wounds, maxima and coins with the original piece.
+function changeForm(unit: Unit, role: Role, armour: Unit["armour"]) {
+  if (armour) unit.armour = armour;
+  else delete unit.armour;
   if (unit.role === role) return;
   unit.role = role;
   delete unit.roleState;
@@ -266,7 +268,7 @@ function checkPromotion(battle: Battle, unit: Unit) {
   const role = promotion(unit, battle.settings);
   if (!role) return;
   record(battle, { kind: "transform", actor: piece(unit), role });
-  changeForm(unit, role);
+  changeForm(unit, role, unit.armour);
   resetHealth(unit);
 }
 
@@ -473,6 +475,9 @@ function damageUnit(battle: Battle, target: Unit, power: Pools) {
     }
     target.hp[i] -= damageTaken;
   }
+  // Both physical channels protect against this hit. Breaking either one
+  // discards the whole suit before the next hit, even in the same activation.
+  if (target.armour?.some(points => points <= 0)) delete target.armour;
   const lethal = target.hp.some(value => value <= 0);
   if (lethal) battle.units = battle.units.filter(u => u !== target);
   return { target, lethal };
@@ -629,9 +634,9 @@ function applyDecision(battle: Battle, unit: Unit, decision: Decision, queue: Un
       const ally = battle.units.find(u => u.id === decision.ally.id)!;
       const enemy = battle.units.find(u => u.id === decision.enemy.id)!;
       record(battle, { kind, actor, ally: piece(ally), enemy: piece(enemy) });
-      const oldRole = ally.role;
-      changeForm(ally, enemy.role);
-      changeForm(enemy, oldRole);
+      const { role, armour } = ally;
+      changeForm(ally, enemy.role, enemy.armour);
+      changeForm(enemy, role, armour);
       for (const changed of [ally, enemy]) {
         if (changed.asleep && !traits.sleepable(changed.role)) {
           delete changed.asleep;
