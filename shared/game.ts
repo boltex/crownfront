@@ -7,6 +7,7 @@ import type { Pools } from "./protocol.js";
 import { boulderDamage, FED_GHOUL_HP, followOrder, promotion, rules } from "./rules.js";
 import type { Decision, RoleState } from "./rules.js";
 import { distanceSquared } from "./tactics.js";
+import { traits } from "./traits.js";
 
 export { wounded } from "./rules.js";
 
@@ -97,6 +98,7 @@ const damage: Partial<Record<Role, Pools>> = {
   efreet: [0, 0, 20, 10],
 };
 const healing: Pools = [16, 15, 10, 5];
+const efreetSidearm: Pools = [12, 8, 0, 0];
 const channels = [0, 1, 2, 3] as const;
 
 function resetHealth(u: Unit) {
@@ -104,8 +106,8 @@ function resetHealth(u: Unit) {
   u.max = [...base[u.role]];
 }
 
-// A curse changes only the role. Wounds, maxima, armour and sleep belong to
-// the piece. Discard any old role's private cycle when it actually changes.
+// Wounds, maxima, armour and coins stay with the piece. Check incompatible
+// effects after both forms have changed, before either piece can act again.
 function changeForm(unit: Unit, role: Role) {
   if (unit.role === role) return;
   unit.role = role;
@@ -127,10 +129,10 @@ function heal(u: Unit, amount: (channel: typeof channels[number]) => number) {
   }
 }
 
-function createUnit(side: Side, role: Role, slot: number, round: number): Unit {
+function createUnit(side: Side, role: Role, slot: number, round: number, coin = traits.startsWithCoin(role)): Unit {
   const source = role === "king" ? "reserve" : role === "skeleton" ? "raised" : "recruit";
   return { id: side + "-" + slot + "-" + round, side, role, slot, source, x: -1, y: -1,
-    hp: [...base[role]], max: [...base[role]] };
+    hp: [...base[role]], max: [...base[role]], ...(coin && { coin: true }) };
 }
 
 export function opening(settings: WarSettings = DEFAULT_SETTINGS): Battle {
@@ -158,8 +160,6 @@ export function buy(b: Battle, side: Side, role: unknown): Unit | undefined {
   const slot = nextSlot(b, side);
   const recruits = Array.from({ length: recruitCount(recruit) }, (_, i) =>
     createUnit(side, recruit, slot + i, b.round));
-  // Animal trainers and siege engineers keep the fee.
-  if (recruit !== "wolf" && recruit !== "beast" && recruit !== "catapult") recruits[0]!.coin = true;
   b.coins[side] -= FOLLOWER_COST;
   b.reserve.push(...recruits);
   return recruits[0];
@@ -419,19 +419,17 @@ export function resolve(start: Battle, orders: Record<Side, Order>): Battle {
 // A new or revived unit occupies its square immediately and enters the
 // regular initiative queue on the next turn.
 function spawn(battle: Battle, side: Side, role: Role, cell: Cell, source: "raised" | "converted" | "revived", coin?: true): Unit {
-  const unit = createUnit(side, role, role === "king" ? 0 : nextSlot(battle, side), battle.round);
+  const unit = createUnit(side, role, role === "king" ? 0 : nextSlot(battle, side), battle.round, !!coin);
   unit.id += "-" + battle.turn + "-" + battle.events.length;
   unit.source = source;
-  if (coin) unit.coin = coin;
   unit.x = cell.x;
   unit.y = cell.y;
   battle.units.push(unit);
   return unit;
 }
 
-function strike(battle: Battle, actor: Unit, victim: Piece) {
+function strike(battle: Battle, actor: Unit, victim: Piece, power = damage[actor.role]) {
   const target = battle.units.find(u => u.id === victim.id)!;
-  const power = damage[actor.role];
   if (!power) throw new Error(`Missing damage values for ${actor.role}`);
   return damageUnit(battle, target, power);
 }
@@ -578,7 +576,9 @@ function applyDecision(battle: Battle, unit: Unit, decision: Decision, queue: Un
     }
 
     case "hit": {
-      const hit = strike(battle, unit, decision.target);
+      // An Efreet's ordinary activation uses "blast". Only its Squire-prompted
+      // sidearm uses a single physical hit, without piercing the next square.
+      const hit = strike(battle, unit, decision.target, unit.role === "efreet" ? efreetSidearm : undefined);
       if (hit.lethal && decision.convertOnKill) {
         const zombie = spawn(battle, unit.side, "zombie", hit.target, "converted", hit.target.coin);
         record(battle, { kind: "convert", actor, target: piece(hit.target), zombie: piece(zombie) });
@@ -614,11 +614,14 @@ function applyDecision(battle: Battle, unit: Unit, decision: Decision, queue: Un
       const oldRole = ally.role;
       changeForm(ally, enemy.role);
       changeForm(enemy, oldRole);
-      // A polymorphed Ghost cannot itself contain another Ghost.
-      if (ally.possession && ally.role === "ghost") eject(battle, ally);
-      if (enemy.possession && enemy.role === "ghost") eject(battle, enemy);
-      checkPromotion(battle, ally);
-      checkPromotion(battle, enemy);
+      for (const changed of [ally, enemy]) {
+        if (changed.asleep && !traits.sleepable(changed.role)) {
+          delete changed.asleep;
+          record(battle, { kind: "wake", actor: piece(changed), cause: "polymorph" });
+        }
+        if (changed.possession && !traits.possessable(changed.role)) eject(battle, changed);
+        checkPromotion(battle, changed);
+      }
       return;
     }
 

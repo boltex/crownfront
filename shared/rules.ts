@@ -1,4 +1,5 @@
-import { at, home, inside, king, leavesBody, other, steps } from "./board.js";
+import { at, home, inside, king, other, steps } from "./board.js";
+import { traits } from "./traits.js";
 import type { Cadaver, Cell, LightningArc, Order, Piece, Role, Side } from "./board.js";
 import { fieldCells, type FieldSize } from "./settings.js";
 import type { Pools } from "./protocol.js";
@@ -72,10 +73,6 @@ const rangedReach: Partial<Record<Role, number>> = { archer: 3, elf: 3, amazon: 
 const WITCH_CYCLE = ["charge", "charge", "polymorph", "cooldown", "cooldown"] as const;
 const priestRetreatHP: Pools = [35, 25, 60, 25]; // Half the Priest's starting pools.
 const sorcererRetreatHP: Pools = [25, 35, 65, 65]; // Half the Sorcerer's starting pools.
-const conductiveRoles: readonly Role[] = ["knight", "mercenary", "guard", "samurai", "pikemen", "automaton"];
-
-// Healing, sleep and possession require a body or mind.
-const isMachine = (unit: Piece) => unit.role === "automaton" || unit.role === "catapult";
 
 // Every autonomous role needs an explicit rule, including summons that cannot be bought.
 type Rule = (actor: Actor, field: Field) => Decision;
@@ -118,6 +115,7 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
   },
 
   pikemen(actor, field) {
+    if (lowHealth(actor)) return retreat(actor, field);
     return melee(actor, field, directReach(actor));
   },
 
@@ -217,7 +215,7 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
 
   squire(actor, field) {
     if (lowHealth(actor)) return retreat(actor, field);
-    const ally = nearest(actor, field.units.filter(u => u.side === actor.side && fighters.has(u.role)));
+    const ally = nearest(actor, field.units.filter(u => u.side === actor.side && traits.equippable(u.role)));
     if (!ally) return retreat(actor, field);
     if (steps(actor, ally) > 1) return walk(actor, ally, field);
 
@@ -239,7 +237,7 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
   sorcerer(actor, field) {
     if (lowHealth(actor, sorcererRetreatHP)) return retreat(actor, field);
     const target = nearest(actor, field.units.filter(u =>
-      u.side === actor.side && u.role !== "sorcerer" && u.role !== "king" && u.role !== "catapult"));
+      u.side === actor.side && traits.accelerable(u.role)));
     if (!target) return retreat(actor, field);
     if (steps(actor, target) <= 2) return { kind: "cast", target };
     return walk(actor, target, field);
@@ -297,7 +295,7 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
   },
 
   fairy(actor, field) {
-    const enemy = nearest(actor, field.units.filter(u => u.side !== actor.side && u.role !== "king" && !isMachine(u)));
+    const enemy = nearest(actor, field.units.filter(u => u.side !== actor.side && traits.sleepable(u.role)));
     if (!enemy || lowHealth(actor)) return fastRetreat(actor, field);
     if (steps(actor, enemy) === 1) return { kind: "sleep", target: enemy };
     return walk(actor, enemy, field);
@@ -307,7 +305,7 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
     // Drift through stone in either direction. Other pieces still block a step.
     const terrain = { ...field, pillars: [] };
     const hosts = field.units.filter(u =>
-      u.side !== actor.side && u.role !== "king" && u.role !== "ghost" && !u.possession && !isMachine(u));
+      u.side !== actor.side && !u.possession && traits.possessable(u.role));
     if (!hosts.length) return { kind: "hold", nextState: {} };
 
     const contact = actor.roleState?.ghostContact;
@@ -354,7 +352,7 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
   priest(actor, field) {
     if (lowHealth(actor, priestRetreatHP)) return retreat(actor, field);
     const body = nearestBody(actor, field, c => c.identity?.side === actor.side &&
-      !cannotRevive.has(c.identity.role));
+      traits.revivable(c.identity.role));
     if (body?.identity) {
       if (steps(actor, body) === 1) return { kind: "revive", body, role: body.identity.role, costFraction: 0.2 };
       return walk(actor, body, field);
@@ -362,7 +360,7 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
 
     // Stay beside the closest ally whose race can leave a revivable body.
     const ally = nearest(actor, field.units.filter(u =>
-      u.side === actor.side && leavesBody(u) && !cannotRevive.has(u.role)));
+      u.side === actor.side && traits.revivable(u.role)));
     if (!ally || steps(actor, ally) === 1) return { kind: "hold" };
     return walk(actor, ally, field);
   },
@@ -387,8 +385,6 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
 };
 
 export const FED_GHOUL_HP = 108; // 120% of the starting 90 in each channel.
-const immuneToConversion = new Set<Role>(["king", "skeleton", "zombie", "ghoul", "ghost", "automaton", "catapult"]);
-const cannotRevive = new Set<Role>(["priest", "zombie", "skeleton"]);
 
 /**
  * An empty square can cover more enemies than any occupied one. On equal
@@ -445,11 +441,11 @@ function pounce(actor: Actor, field: Field, stepsLeft: number): Decision {
 /**
  * Choose both forms from the Witch's current square across the whole field.
  * Polymorph changes matter, so Automatons are eligible on either side.
- * An enemy Witch is fair game. A missing partner still spends the attempt.
+ * Only the caster herself is excluded among Witches. A missing pair spends the attempt.
  */
 function polymorph(actor: Actor, field: Field): Decision {
-  const candidates = field.units.filter(u => u.role !== "king" && u.role !== "catapult");
-  const ally = nearest(actor, candidates.filter(u => u.side === actor.side && u.role !== "witch"));
+  const candidates = field.units.filter(u => u.id !== actor.id && traits.polymorphable(u.role));
+  const ally = nearest(actor, candidates.filter(u => u.side === actor.side));
   const enemy = candidates.filter(u => u.side !== actor.side)
     .sort((a, b) => distanceSquared(actor, b) - distanceSquared(actor, a) || a.slot - b.slot)[0];
   return ally && enemy ? { kind: "polymorph", ally, enemy } : { kind: "hold" };
@@ -462,10 +458,10 @@ function polymorph(actor: Actor, field: Field): Decision {
  */
 function lightningArcs(wizard: Piece, enemy: Piece, units: readonly Piece[]): LightningArc[] {
   const arcs = [{ from: wizard, target: enemy }];
-  if (!conductiveRoles.includes(enemy.role)) return arcs;
+  if (!traits.conductive(enemy.role)) return arcs;
 
   // Read in board order so the same formation always draws the same branches.
-  const remaining = new Set(units.filter(u => u.id !== enemy.id && conductiveRoles.includes(u.role))
+  const remaining = new Set(units.filter(u => u.id !== enemy.id && traits.conductive(u.role))
     .sort((a, b) => a.y - b.y || a.x - b.x));
   for (const { target: from } of arcs) {
     for (const target of remaining) {
@@ -487,8 +483,9 @@ export function promotion(actor: Piece, settings: FieldSize) {
  * the attacker, preserving a Zombie's conversion or an Ogre's shove.
  */
 function contactStrike(actor: Actor, target: Actor): Strike {
-  const convertOnKill = actor.role === "zombie" && !immuneToConversion.has(target.role);
-  return { kind: "hit", target, convertOnKill, ...(actor.role === "ogre" && { shoveOnHit: true }) };
+  const convertOnKill = actor.role === "zombie" && traits.convertible(target.role);
+  const shove = actor.role === "ogre" && traits.shoveable(target.role);
+  return { kind: "hit", target, convertOnKill, ...(shove && { shoveOnHit: true }) };
 }
 
 /**
@@ -541,12 +538,7 @@ const courage: Pools = [55, 55, 35, 35];
 const lowHealth = (actor: Actor, threshold: Readonly<Pools> = courage) =>
   actor.hp.some((hp, i) => hp < threshold[i]!);
 
-// Squires can arm these roles. Other support pieces can follow any combatant.
-const fighters = new Set<Role>(["knight", "mercenary", "archer", "elf", "wolf", "beast", "samurai",
-  "zombie", "skeleton", "ghoul", "guard", "pikemen", "barbarian", "berserker", "amazon", "monk", "automaton", "ogre"]);
-
-export const canFight = (unit: Piece) =>
-  unit.role === "king" || unit.role === "wizard" || unit.role === "efreet" || unit.role === "catapult" || fighters.has(unit.role);
+export const canFight = (unit: Piece) => traits.combatant(unit.role);
 
 /**
  * Give an idle Healer, Shaman or Necromancer a friendly combatant to
@@ -563,8 +555,8 @@ function nearestEscort(actor: Actor, units: readonly Actor[]) {
  */
 function tendWounds(actor: Actor, field: Field, strength: number, cost = 0): Decision {
   const patient = nearest(actor, field.units.filter(u =>
-    u.side === actor.side && u.role !== actor.role && !isMachine(u) && wounded(u)));
-  const target = patient ?? nearestEscort(actor, field.units.filter(u => !isMachine(u)));
+    u.side === actor.side && u.role !== actor.role && traits.healable(u.role) && wounded(u)));
+  const target = patient ?? nearestEscort(actor, field.units.filter(u => traits.healable(u.role)));
   if (!target) return retreat(actor, field);
   if (steps(actor, target) > 1) return walk(actor, target, field);
   if (!patient) return { kind: "hold" };

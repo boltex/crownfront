@@ -208,6 +208,24 @@ test("rewind restores a Witch ready to cast and both original forms without expo
   }
 });
 
+test("a Knight turned into a Fairy wakes and casts in its original slot, including after rewind", () => {
+  // Red Witch at G1, Knight at F1, Gold Fairy at E1.
+  const draws = [.15, recruitDraw("witch"), recruitDraw("knight"), .04, 0];
+  const g = new Practice(false, 0, () => draws.shift() ?? 0);
+  const { id } = act(g, { type: "buy", role: "fairy" }).battle.reserve.at(-1)!;
+  act(g, { type: "place", id, to: { x: 4, y: 0 } });
+  act(g, { type: "deploy" });
+  const order = { type: "order", order: { x: 0, y: 3 } };
+  act(g, order);
+  const before = act(g, order).battle;
+  const after = act(g, order).battle;
+  assert.deepEqual(after.events.slice(2).map(e => e.kind), ["sleep", "polymorph", "wake", "sleep"]);
+  assert.ok(after.units.some(u => u.id === id && u.role === "knight" && u.asleep));
+  assert.deepEqual(after.events.reduce(afterEvent, before.units), after.units);
+  assert.deepEqual(act(g, { type: "rewind" }).battle, before);
+  assert.deepEqual(act(g, order).battle, after);
+});
+
 test("a Fairy can put a Knight to sleep after it acts and rewind the visible effect", () => {
   for (const debug of [false, true]) {
     const g = new Practice(debug, 0, () => 0); // Red Knight on F1.

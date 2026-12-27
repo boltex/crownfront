@@ -74,7 +74,8 @@ export function describe(event: Event) {
     case "withdraw": return name + " left the field.";
     case "cast": return name + " cast on " + square(event.target) + ".";
     case "sleep": return name + " put the " + event.target.role + " at " + square(event.target) + " to sleep.";
-    case "wake": return name + " missed an action and woke up.";
+    case "wake": return name + (event.cause === "polymorph"
+      ? " woke up as its form changed." : " missed an action and woke up.");
     case "raise": return name + " raised a skeleton at " + square(event.target) + ".";
     case "revive": return name + " revived the " + event.target.role + " at " + square(event.target) + ".";
     case "devour": return name + " devoured a body at " + square(event.target) + ".";

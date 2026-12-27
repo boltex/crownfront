@@ -21,7 +21,8 @@ export type Result =
   | { winner: Side; reason: "regicide" | "withdrawal" | "sea"; final: boolean }
   | { winner: null; reason: "draw"; final: true };
 export type Action =
-  | { kind: "hold" | "withdraw" | "wake"; actor: Piece }
+  | { kind: "hold" | "withdraw"; actor: Piece }
+  | { kind: "wake"; actor: Piece; cause?: "polymorph" }
   | { kind: "sleep"; actor: Piece; target: Piece }
   | { kind: "touch"; actor: Piece; target: Piece; to: Cell }
   | { kind: "possess"; actor: Piece; target: Piece }
@@ -62,9 +63,10 @@ export const steps = (a: Cell, b: Cell) => Math.max(Math.abs(a.x - b.x), Math.ab
 export const friendlyHalf = (cell: Cell, side: Side, size: FieldSize) =>
   side === "gold" ? cell.x < size.width / 2 : cell.x >= size.width / 2;
 
-export const shatters = (piece: Piece) =>
+export const shatters = (piece: Pick<Piece, "role">) =>
   piece.role === "skeleton" || piece.role === "automaton" || piece.role === "catapult";
-export const leavesBody = (piece: Piece) => !shatters(piece) && piece.role !== "ghost";
+export const leavesBody = (piece: Pick<Piece, "role">) =>
+  !shatters(piece) && piece.role !== "ghost" && piece.role !== "fairy";
 
 // Pillars are terrain. They keep their place in the world even outside the viewport.
 export function pillarsAfter(pillars: Cell[], event: Event): Cell[] {
