@@ -68,9 +68,10 @@ export function followOrder(actor: Piece, order: Order, units: readonly Piece[])
   return { kind: "hit", target };
 }
 
-const WIZARD_RANGE = 2; // Only the opening bolt checks range.
+const rangedReach: Partial<Record<Role, number>> = { archer: 3, elf: 3, amazon: 2, wizard: 2, pikemen: 2 };
 const WITCH_CYCLE = ["charge", "charge", "polymorph", "cooldown", "cooldown"] as const;
 const priestRetreatHP: Pools = [35, 25, 60, 25]; // Half the Priest's starting pools.
+const sorcererRetreatHP: Pools = [25, 35, 65, 65]; // Half the Sorcerer's starting pools.
 const conductiveRoles: readonly Role[] = ["knight", "mercenary", "guard", "samurai", "pikemen", "automaton"];
 
 // Healing, sleep and possession require a body or mind.
@@ -117,15 +118,20 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
   },
 
   pikemen(actor, field) {
-    return melee(actor, field, 2);
+    return melee(actor, field, directReach(actor));
   },
 
   amazon(actor, field) {
     const enemies = field.units.filter(u => u.side !== actor.side);
-    const target = enemies.filter(u => steps(actor, u) <= 2).sort((a, b) =>
+    const fleeing = lowHealth(actor);
+    if (fleeing && enemies.some(enemy => steps(actor, enemy) <= directReach(enemy))) return retreat(actor, field);
+
+    const reach = directReach(actor);
+    const target = enemies.filter(u => steps(actor, u) <= reach).sort((a, b) =>
       weakestHealthFraction(a) - weakestHealthFraction(b) ||
       distanceSquared(actor, a) - distanceSquared(actor, b) || a.slot - b.slot)[0];
     if (target) return { kind: "hit", target };
+    if (fleeing) return retreat(actor, field);
 
     const closest = nearest(actor, enemies);
     return closest ? walk(actor, closest, field) : { kind: "hold" };
@@ -210,6 +216,7 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
   },
 
   squire(actor, field) {
+    if (lowHealth(actor)) return retreat(actor, field);
     const ally = nearest(actor, field.units.filter(u => u.side === actor.side && fighters.has(u.role)));
     if (!ally) return retreat(actor, field);
     if (steps(actor, ally) > 1) return walk(actor, ally, field);
@@ -230,6 +237,7 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
   },
 
   sorcerer(actor, field) {
+    if (lowHealth(actor, sorcererRetreatHP)) return retreat(actor, field);
     const target = nearest(actor, field.units.filter(u =>
       u.side === actor.side && u.role !== "sorcerer" && u.role !== "king" && u.role !== "catapult"));
     if (!target) return retreat(actor, field);
@@ -238,9 +246,11 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
   },
 
   wizard(actor, field) {
-    const enemy = nearestEnemy(actor, field.units, WIZARD_RANGE);
+    if (lowHealth(actor)) return retreat(actor, field);
+    const reach = directReach(actor);
+    const enemy = nearestEnemy(actor, field.units, reach);
     if (!enemy) return { kind: "hold" };
-    if (steps(actor, enemy) > WIZARD_RANGE) return walk(actor, enemy, field);
+    if (steps(actor, enemy) > reach) return walk(actor, enemy, field);
     return { kind: "lightning", arcs: lightningArcs(actor, enemy, field.units) };
   },
 
@@ -274,10 +284,14 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
     const tick = actor.roleState?.witchCycle ?? 0;
     const kind = WITCH_CYCLE[tick]!;
     const nextState = { witchCycle: (tick + 1) % WITCH_CYCLE.length };
-    if (kind === "polymorph") return { ...polymorph(actor, field), nextState };
+    const fleeing = lowHealth(actor);
+    // Fleeing on the casting turn spends the attempt and starts cooldown.
+    if (kind === "polymorph") {
+      return { ...(fleeing ? retreat(actor, field) : polymorph(actor, field)), nextState };
+    }
 
     const threat = nearest(actor, field.units.filter(u => u.side !== actor.side && steps(actor, u) <= 2));
-    const step = lowHealth(actor) ? retreat(actor, field) : threat && walk(actor, threat, field, "away");
+    const step = fleeing ? retreat(actor, field) : threat && walk(actor, threat, field, "away");
     if (step?.kind === "withdraw") return { ...step, nextState };
     return { kind, to: step?.kind === "move" ? step.to : actor, nextState };
   },
@@ -294,7 +308,7 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
     const terrain = { ...field, pillars: [] };
     const hosts = field.units.filter(u =>
       u.side !== actor.side && u.role !== "king" && u.role !== "ghost" && !u.possession && !isMachine(u));
-    if (lowHealth(actor) || !hosts.length) return { ...retreat(actor, terrain), nextState: {} };
+    if (!hosts.length) return { kind: "hold", nextState: {} };
 
     const contact = actor.roleState?.ghostContact;
     const target = hosts.find(u => u.id === contact && steps(actor, u) === 1) ?? nearest(actor, hosts)!;
@@ -504,6 +518,15 @@ function lastOfKind(actor: Actor, field: Field) {
  */
 export const wounded = (actor: Actor) => actor.hp.some((hp, i) => hp < actor.max[i]!);
 
+/**
+ * Use the same range for an attack and a wounded Amazon's safety check.
+ * She avoids all adjacent enemies, even support pieces, and checks ranged
+ * threats from their current squares without predicting their next action.
+ */
+function directReach(unit: Piece) {
+  return rangedReach[unit.role] ?? 1;
+}
+
 /** One depleted pool can kill a unit, so the Huntress looks for the worst wound. */
 function weakestHealthFraction(actor: Actor) {
   return actor.hp.reduce((lowest, hp, i) => Math.min(lowest, hp / actor.max[i]!), 1);
@@ -576,10 +599,11 @@ function melee(actor: Actor, field: Field, reach = 1): Decision {
  * At contact they try to back away and hold if every escape route is blocked.
  */
 function bow(actor: Actor, field: Field): Decision {
-  const enemy = nearestEnemy(actor, field.units, 3);
+  const range = directReach(actor);
+  const enemy = nearestEnemy(actor, field.units, range);
   if (!enemy) return { kind: "hold" };
-  const range = steps(actor, enemy);
-  if (range === 1) return walk(actor, enemy, field, "away");
-  if (range <= 3) return { kind: "hit", target: enemy };
+  const distance = steps(actor, enemy);
+  if (distance === 1) return walk(actor, enemy, field, "away");
+  if (distance <= range) return { kind: "hit", target: enemy };
   return walk(actor, enemy, field);
 }

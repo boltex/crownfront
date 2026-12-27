@@ -1272,6 +1272,61 @@ test("the Monk closes on the closest enemy, strikes at contact and retreats when
   assert.ok(fled.reserve.some(u => u.id === monk.id));
 });
 
+test("Squires and Wizards retreat before acting, while Sorcerers wait until below half of any starting pool", () => {
+  for (const [role, action] of [["squire", "equip"], ["wizard", "lightning"], ["sorcerer", "cast"]] as const) {
+    const actor = unit("gold", role, 3, 3);
+    const b = flank(actor, unit("gold", "knight", 3, 4, 2), unit("red", "knight", 4, 3));
+    assert.equal(rules[role](actor, b).kind, action);
+    actor.hp = role === "sorcerer" ? [25, 35, 65, 65] : [55, 55, 35, 35];
+    assert.equal(rules[role](actor, b).kind, action);
+    for (const channel of [0, 1, 2, 3] as const) {
+      actor.hp[channel]--;
+      assert.deepEqual(rules[role](actor, b), { kind: "move", to: { x: 2, y: 3 } }, role);
+      actor.hp[channel]++;
+    }
+    actor.hp[0]--;
+    actor.x = 0;
+    assert.equal(rules[role](actor, b).kind, "withdraw");
+  }
+});
+
+test("a low Amazon throws at the worst wound only when safe and retreats instead of pursuing", () => {
+  const amazon = unit("gold", "amazon", 4, 3);
+  const prey = unit("red", "knight", 6, 5);
+  prey.hp[0] = 10;
+  const support = unit("red", "healer", 5, 4, 2);
+  const b = flank(amazon, prey, support, unit("gold", "archer", 4, 2, 2));
+  amazon.hp = [55, 55, 35, 35];
+  assert.deepEqual(rules.amazon(amazon, b), { kind: "hit", target: prey });
+  for (const channel of [0, 1, 2, 3] as const) {
+    amazon.hp[channel]--;
+    assert.deepEqual(rules.amazon(amazon, b), { kind: "move", to: { x: 3, y: 3 } });
+    amazon.hp[channel]++;
+  }
+  amazon.hp[1]--;
+  support.x = 6;
+  assert.deepEqual(rules.amazon(amazon, b), { kind: "hit", target: prey });
+  support.x = prey.x = 7;
+  assert.deepEqual(rules.amazon(amazon, b), { kind: "move", to: { x: 3, y: 3 } });
+  amazon.x = 0;
+  assert.equal(rules.amazon(amazon, b).kind, "withdraw");
+});
+
+test("a low Amazon checks every ranged threat including diagonals before throwing", () => {
+  const amazon = unit("gold", "amazon", 4, 3);
+  amazon.hp[2] = 34;
+  const prey = unit("red", "monk", 6, 3);
+  prey.hp[0] = 1;
+  for (const role of ["elf", "archer", "amazon", "wizard", "pikemen"] as const) {
+    const range = role === "elf" || role === "archer" ? 3 : 2;
+    const threat = unit("red", role, 4 + range, 3 - range, 2);
+    const b = flank(amazon, prey, threat);
+    assert.deepEqual(rules.amazon(amazon, b), { kind: "move", to: { x: 3, y: 3 } }, role);
+    threat.x++;
+    assert.deepEqual(rules.amazon(amazon, b), { kind: "hit", target: prey }, role);
+  }
+});
+
 test("the Amazon hunts the worst wound within two squares and approaches the closest enemy otherwise", () => {
   const amazon = unit("gold", "amazon", 4, 3);
   const banner = unit("red", "flagbearer", 5, 3);
@@ -1351,6 +1406,20 @@ test("a low-health Witch retreats toward home and can leave the field", () => {
   assert.equal(rules.witch(witch, b).kind, "withdraw");
   const n = resolve(b, hold(b));
   assert.equal(n.reserve[0]?.id, witch.id);
+});
+
+test("a wounded Witch retreats even on her casting turn and spends that attempt", () => {
+  const witch = unit("gold", "witch", 3, 3);
+  witch.roleState = { witchCycle: 2 };
+  const b = flank(witch, unit("gold", "monk", 3, 4, 2), unit("red", "knight", 7, 3));
+  witch.hp[1] = 55;
+  assert.equal(rules.witch(witch, b).kind, "polymorph");
+  witch.hp[1]--;
+  const n = resolve(b, hold(b));
+  const fled = n.units.find(u => u.id === witch.id)!;
+  assert.equal(square(fled), "C4");
+  assert.equal(fled.roleState?.witchCycle, 3);
+  assert.ok(!n.events.some(e => e.kind === "polymorph"));
 });
 
 test("polymorph chooses from the current square and swaps only roles before pending actions", () => {
@@ -1697,7 +1766,7 @@ test("Fairies and Ghosts skip both kinds of machine before selecting targets", (
       const action = rules[caster](actor, flank(actor, machine, knight));
       assert.ok(action.kind === "sleep" || action.kind === "touch");
       assert.equal(action.target.id, knight.id);
-      assert.equal(rules[caster](actor, flank(actor, machine)).kind, "move");
+      assert.equal(rules[caster](actor, flank(actor, machine)).kind, caster === "ghost" ? "hold" : "move");
     }
   }
 });
@@ -2089,9 +2158,9 @@ test("a Ghost touches from inside a pillar and stays vulnerable, even to the int
   assert.deepEqual(entered.events.map(e => e.kind), ["hold", "hold", "touch", "hit"]);
   assert.equal(entered.units[2]!.hp[0], 65);
   const attack = resolve(entered, hold(entered));
-  assert.deepEqual(attack.events.map(e => e.kind), ["hold", "hold", "hit", "move"]);
-  assert.equal(square(attack.units[2]!), "H6");
-  assert.equal(attack.units[2]!.hp[0], 40);
+  assert.deepEqual(attack.events.map(e => e.kind), ["hold", "hold", "hit", "possess"]);
+  const host = attack.units.find(u => u.role === "knight")!;
+  assert.equal(host.possession?.ghost.hp[0], 40);
   assert.deepEqual(attack.pillars, [pillar]);
   // A second Ghost cannot drift through the first one.
   const follower = unit("gold", "ghost", 7, 4, 2);
@@ -2100,24 +2169,21 @@ test("a Ghost touches from inside a pillar and stays vulnerable, even to the int
   assert.notDeepEqual(step.to, pillar);
 });
 
-test("a Ghost retreats through stone when wounded or when only kings and Ghosts remain", () => {
-  const ghost = unit("gold", "ghost", 2, 3);
+test("a wounded Ghost waits at home without a host and hunts through stone when one appears", () => {
+  const ghost = unit("gold", "ghost", 0, 3);
   const b = flank(ghost, unit("red", "ghost", 3, 3));
+  ghost.hp = [1, 1, 1, 1];
+  ghost.roleState = { ghostContact: "red2" };
   b.pillars = [{ x: 1, y: 3 }];
   const n = resolve(b, hold(b));
-  assert.equal(square(n.units[2]!), "B4");
-  const host = unit("red", "skeleton", 2, 4, 2);
-  b.units.push(host);
-  ghost.hp = [55, 55, 35, 35];
-  assert.equal(rules.ghost(ghost, b).kind, "touch");
-  for (const channel of [0, 1, 2, 3] as const) {
-    ghost.hp[channel]--;
-    assert.deepEqual(rules.ghost(ghost, b), { kind: "move", to: { x: 1, y: 3 }, nextState: {} });
-    ghost.hp[channel]++;
-  }
-  ghost.x = 0;
-  ghost.hp[0]--;
-  assert.equal(rules.ghost(ghost, b).kind, "withdraw");
+  const waiting = n.units.find(u => u.id === ghost.id)!;
+  assert.equal(square(waiting), "A4");
+  assert.deepEqual(waiting.roleState, {});
+  assert.equal(n.reserve.length, 0);
+  n.units.push(unit("red", "skeleton", 2, 3, 2));
+  const contact = rules.ghost(waiting, n);
+  assert.ok(contact.kind === "touch");
+  assert.equal(square(contact.to), "B4");
 });
 
 test("two touches must be on the same host, including when the Ghost has to follow it", () => {
