@@ -761,7 +761,7 @@ test("HTTP serves only published assets and rejects malformed, oversized and dup
   assert.equal(custom.battle.pillars.length, 7);
   assert.deepEqual(custom.battle.coins, { gold: 17 });
   assert.equal((await post(base + "/" + custom.id, JSON.stringify({ type: "timer", version: 0, timed: true }))).status, 400);
-  for (const module of ["game", "rules", "tactics"]) {
+  for (const module of ["game", "rules", "tactics", "traits", "stats", "deployment", "effects"]) {
     assert.equal((await fetch(root + "/shared/" + module + ".js")).status, 404);
   }
   const debug = await (await post(base + "?debug=1", "{}")).json() as View;

@@ -98,7 +98,10 @@ The player view omits health, damage values and advance previews of army behavio
 | `shared/rules.ts`      | One decision function per autonomous role and a separate function for king orders                    |
 | `shared/traits.ts`     | Creature immunities, equipment and targeting eligibility                                             |
 | `shared/tactics.ts`    | Shared target selection, movement and retreat                                                        |
-| `shared/game.ts`       | Server-side resolver, roster, health and moving field                                                |
+| `shared/game.ts`       | Battle state, initiative, activation order, interruptions and victory checks                         |
+| `shared/stats.ts`      | Starting HP, damage per hit, weapon and ability ranges, retreat thresholds and support values         |
+| `shared/deployment.ts` | Unit creation, purchases, placement, reserves, front shifts and homeland levies                        |
+| `shared/effects.ts`    | Applying decisions to the live board and recording replay events                                     |
 | `server/ai.ts`         | Computer player deployment and king orders for either side                                           |
 | `shared/protocol.ts`   | Protocol types, action timing and public snapshots                                                   |
 | `server/`              | Local HTTP host, deployment validation, timer, history and developer sessions                        |
@@ -108,11 +111,13 @@ The player view omits health, damage values and advance previews of army behavio
 | `npm.cmd run simulate` | Sample 1,000 repeatable formations with a stationary Gold king. Stop observing each after 100 turns. |
 | `npm.cmd run build`    | Compile TypeScript into ignored `dist/`. Restart for server changes and reload for client changes.   |
 
-To follow a turn, start at `resolve()` in `shared/game.ts`. Each rule reads the current field and returns an action. A rule can also return `nextState` to replace the piece’s private `roleState` before its next activation, including a Sorcerer’s extra action. See `rules.guard` for an example. `applyDecision()` updates the board and records the public events for playback.
+To follow a turn, start at `resolve()` in `shared/game.ts`. It builds the initiative queue once and resolves the Kings, incoming boulders and followers in order unless interrupted. Each activation reads the live board through `shared/rules.ts`. Then `applyDecision()` in `shared/effects.ts` updates the board and records public events for playback. A Ghost or Sorcerer can call back into `activate()` for an immediate bonus without consuming the recipient’s regular slot.
+
+A rule can return `nextState` to replace the piece’s private `roleState` before its next activation, including a Sorcerer’s extra action. See `rules.guard` for an example.
 
 A rule can return a `nextStep` callback for follow-up actions within the same activation. Each callback reads the board after the preceding action resolves. See `rules.berserker` for an example. A transformation keeps the piece’s identity so the turn queue and replay both follow its change of form.
 
-To add a role, register it in `RECRUITS` if it can be bought or directly in `ROLES` if it can only be summoned. Add its stats, rule, icon, Field Guide story and tests. A role that uses existing actions needs no new code in the turn loop. An optional `nextStep` lets a piece check the updated field once more before the next activation.
+To add a role, register it in `RECRUITS` if it can be bought or directly in `ROLES` if it can only be summoned or transformed. Add its profile in `shared/stats.ts`, then its rule, traits, icon, Field Guide story and tests. A role that uses existing actions needs no new code in the turn loop.
 
 ## Scope
 

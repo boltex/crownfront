@@ -3,8 +3,11 @@ import { traits } from "./traits.js";
 import type { Cadaver, Cell, LightningArc, Order, Piece, Role, Side } from "./board.js";
 import { fieldCells, type FieldSize } from "./settings.js";
 import type { Pools } from "./protocol.js";
+import * as stats from "./stats.js";
 import { distanceSquared, nearest, retreat, walk, walkToEdge } from "./tactics.js";
 import type { Movement } from "./tactics.js";
+
+export { FED_GHOUL_HP } from "./stats.js";
 
 // A rule reads the live field and returns its action and any change to its
 // own private state. Only the resolver changes the battle and records events.
@@ -65,10 +68,6 @@ export function followOrder(actor: Piece, order: Order, units: readonly Piece[])
   if (target.side === actor.side) return { kind: "hold" };
   return { kind: "hit", target };
 }
-
-const rangedReach: Partial<Record<Role, number>> = { archer: 3, elf: 3, amazon: 2, wizard: 2, pikemen: 2 };
-const priestRetreatHP: Pools = [35, 25, 60, 25]; // Half the Priest's starting pools.
-const sorcererRetreatHP: Pools = [25, 35, 65, 65]; // Half the Sorcerer's starting pools.
 
 // Every autonomous role needs an explicit rule, including summons that cannot be bought.
 type Rule = (actor: Actor, field: Field) => Decision;
@@ -156,8 +155,8 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
   },
 
   beast(actor, field) {
-    if (actor.hp.some(hp => hp < 70)) return fastRetreat(actor, field);
-    return pounce(actor, field, 2);
+    if (actor.hp.some(hp => hp < stats.retreatHP.beast)) return fastRetreat(actor, field);
+    return pounce(actor, field, stats.BEAST_POUNCE_STEPS);
   },
 
   samurai(actor, field) {
@@ -201,15 +200,16 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
   healer(actor, field) {
     const helpers = field.units.filter(u =>
       u.side === actor.side && u.role === "healer" && !u.asleep && steps(actor, u) === 1);
-    return tendWounds(actor, field, 1 + helpers.length * 0.25);
+    return tendWounds(actor, field, 1 + helpers.length * stats.HEALER_BONUS);
   },
 
   shaman(actor, field) {
     // A small recovery should not immediately send a fleeing shaman back.
-    const threshold = actor.roleState?.shamanRetreating ? 90 : 60;
+    const threshold = actor.roleState?.shamanRetreating ? stats.shaman.resumeAt : stats.shaman.retreatBelow;
     const shamanRetreating = actor.hp.some(hp => hp < threshold);
-    const action = shamanRetreating ? retreat(actor, field) : tendWounds(actor, field, 3, 30);
-    return { ...action, regenerate: 4, nextState: { shamanRetreating } };
+    const action = shamanRetreating ? retreat(actor, field)
+      : tendWounds(actor, field, stats.shaman.strength, stats.shaman.cost);
+    return { ...action, regenerate: stats.shaman.regenerate, nextState: { shamanRetreating } };
   },
 
   squire(actor, field) {
@@ -223,7 +223,7 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
     const enemy = nearestEnemy(ally, field.units);
     const strike = !ally.asleep && enemy && steps(ally, enemy) === 1 ? contactStrike(ally, enemy) : undefined;
     if (ally.armour && !strike) return { kind: "hold" };
-    return { kind: "equip", target: ally, armour: 20, strike };
+    return { kind: "equip", target: ally, armour: stats.SQUIRE_ARMOUR, strike };
   },
 
   flagbearer(actor, field) {
@@ -234,11 +234,11 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
   },
 
   sorcerer(actor, field) {
-    if (lowHealth(actor, sorcererRetreatHP)) return retreat(actor, field);
+    if (lowHealth(actor, stats.retreatHP.sorcerer)) return retreat(actor, field);
     const target = nearest(actor, field.units.filter(u =>
       u.side === actor.side && traits.accelerable(u.role)));
     if (!target) return retreat(actor, field);
-    if (steps(actor, target) <= 2) return { kind: "cast", target };
+    if (steps(actor, target) <= stats.SORCERER_RANGE) return { kind: "cast", target };
     return walk(actor, target, field);
   },
 
@@ -261,7 +261,7 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
     if (reload > 0) return { kind: "reload", nextState: { reload: reload - 1 } };
     const center = aimCatapult(actor, field);
     if (!center) return { kind: "hold" };
-    return { kind: "launch", center, nextState: { reload: 2 } };
+    return { kind: "launch", center, nextState: { reload: stats.catapult.reload } };
   },
 
   efreet(actor, field) {
@@ -320,7 +320,7 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
   },
 
   ghoul(actor, field) {
-    if (actor.hp.some(hp => hp < FED_GHOUL_HP)) {
+    if (actor.hp.some(hp => hp < stats.FED_GHOUL_HP)) {
       const body = nearestBody(actor, field);
       if (body) {
         if (steps(actor, body) <= 1) return { kind: "devour", body };
@@ -336,7 +336,7 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
   necromancer(actor, field) {
     const body = nearestBody(actor, field);
     if (body) {
-      if (steps(actor, body) <= 2) return { kind: "raise", body };
+      if (steps(actor, body) <= stats.NECROMANCER_RANGE) return { kind: "raise", body };
       return walk(actor, body, field);
     }
     const escort = nearestEscort(actor, field.units);
@@ -344,11 +344,13 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
   },
 
   priest(actor, field) {
-    if (lowHealth(actor, priestRetreatHP)) return retreat(actor, field);
+    if (lowHealth(actor, stats.retreatHP.priest)) return retreat(actor, field);
     const body = nearestBody(actor, field, c => c.identity?.side === actor.side &&
       traits.revivable(c.identity.role));
     if (body?.identity) {
-      if (steps(actor, body) === 1) return { kind: "revive", body, role: body.identity.role, costFraction: 0.2 };
+      if (steps(actor, body) === 1) {
+        return { kind: "revive", body, role: body.identity.role, costFraction: stats.priest.costFraction };
+      }
       return walk(actor, body, field);
     }
 
@@ -380,8 +382,6 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
   },
 };
 
-export const FED_GHOUL_HP = 108; // 120% of the starting 90 in each channel.
-
 /**
  * An empty square can cover more enemies than any occupied one. On equal
  * counts prefer a direct hit, then the closer square, then board order.
@@ -411,7 +411,7 @@ function aimCatapult(actor: Actor, field: Field): Cell | undefined {
 /** Contusion is the only damage channel affected by falling stone. */
 export function boulderDamage(center: Cell, cell: Cell): number {
   const range = steps(center, cell);
-  return range === 0 ? 80 : range === 1 ? 30 : 0;
+  return range === 0 ? stats.catapult.direct : range === 1 ? stats.catapult.splash : 0;
 }
 
 /** Take up to two steps home. The second can carry the piece into reserve. */
@@ -513,7 +513,7 @@ export const wounded = (actor: Actor) => actor.hp.some((hp, i) => hp < actor.max
  * threats from their current squares without predicting their next action.
  */
 function directReach(unit: Piece) {
-  return rangedReach[unit.role] ?? 1;
+  return stats.profiles[unit.role].reach ?? 1;
 }
 
 /** One depleted pool can kill a unit, so the Huntress looks for the worst wound. */
@@ -521,13 +521,11 @@ function weakestHealthFraction(actor: Actor) {
   return actor.hp.reduce((lowest, hp, i) => Math.min(lowest, hp / actor.max[i]!), 1);
 }
 
-const courage: Pools = [55, 55, 35, 35];
-
 /**
  * Check each channel against its fixed retreat threshold (L, C, F, E).
  * One low channel is enough, even if healing fatigue has lowered its maximum.
  */
-const lowHealth = (actor: Actor, threshold: Readonly<Pools> = courage) =>
+const lowHealth = (actor: Actor, threshold: Readonly<Pools> = stats.retreatHP.standard) =>
   actor.hp.some((hp, i) => hp < threshold[i]!);
 
 export const canFight = (unit: Piece) => traits.combatant(unit.role);
@@ -556,14 +554,15 @@ function tendWounds(actor: Actor, field: Field, strength: number, cost = 0): Dec
 }
 
 /**
- * Fighters prefer the nearest awake Flagbearer within three steps. If the closest
- * enemy is already within weapon reach, only a banner within that same reach
- * can divert them. Kings and support pieces choose their targets separately.
+ * Fighters prefer the nearest awake Flagbearer within the banner's range.
+ * If they can already reach their closest enemy, the banner must also be
+ * within weapon reach. Kings and support pieces choose targets separately.
  */
 function nearestEnemy(actor: Actor, units: readonly Actor[], reach = 1) {
   const enemies = units.filter(u => u.side !== actor.side);
   const closest = nearest(actor, enemies);
-  const radius = closest && steps(actor, closest) <= reach ? reach : 3;
+  const radius = closest && steps(actor, closest) <= reach
+    ? Math.min(reach, stats.FLAGBEARER_RANGE) : stats.FLAGBEARER_RANGE;
   return nearest(actor, enemies.filter(u => u.role === "flagbearer" && !u.asleep && steps(actor, u) <= radius)) ?? closest;
 }
 
