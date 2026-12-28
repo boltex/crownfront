@@ -19,6 +19,7 @@ type Actor = Readonly<Piece & {
   hp: Readonly<Pools>;
   max: Readonly<Pools>;
   armour?: readonly [number, number];
+  sleepResistant?: true;
   roleState?: RoleState;
   possession?: { readonly ghost: Piece };
 }>;
@@ -294,8 +295,11 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
   },
 
   fairy(actor, field) {
-    const enemy = nearest(actor, field.units.filter(u => u.side !== actor.side && traits.sleepable(u.role)));
-    if (!enemy || lowHealth(actor)) return fastRetreat(actor, field);
+    const targets = field.units.filter(u => u.side !== actor.side && traits.sleepable(u.role));
+    if (!targets.length || lowHealth(actor)) return fastRetreat(actor, field);
+    const enemy = nearest(actor, targets.filter(u => !u.sleepResistant));
+    // Hover when every potential listener is still alert to the song.
+    if (!enemy) return { kind: "hold" };
     if (steps(actor, enemy) === 1) return { kind: "sleep", target: enemy };
     return walk(actor, enemy, field);
   },

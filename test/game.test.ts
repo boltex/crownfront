@@ -1732,8 +1732,12 @@ test("a Fairy can sleep a King and still pursues the nearest eligible enemy", ()
   assert.deepEqual(sleeping.events.map(e => e.kind), ["hold", "hold", "sleep"]);
   assert.equal(king(sleeping.units, "red")?.asleep, true);
   const again = resolve(sleeping, hold(sleeping));
-  assert.deepEqual(again.events.map(e => e.kind), ["wake", "hold", "sleep"]);
-  assert.equal(king(again.units, "red")?.asleep, true);
+  assert.deepEqual(again.events.map(e => e.kind), ["wake", "hold", "hold"]);
+  assert.equal(king(again.units, "red")?.asleep, undefined);
+  assert.equal(king(again.units, "red")?.sleepResistant, true);
+  const next = resolve(again, hold(again));
+  assert.deepEqual(next.events.map(e => e.kind), ["hold", "hold", "sleep"]);
+  assert.equal(king(next.units, "red")?.asleep, true);
   king(b.units, "red")!.x = 9;
   const guard = unit("red", "guard", 5, 3);
   b.units.push(guard, unit("red", "flagbearer", 3, 6, 2));
@@ -1751,6 +1755,60 @@ test("a Fairy can sleep a King and still pursues the nearest eligible enemy", ()
   assert.equal(cast.events[3]?.kind, "wake");
   assert.deepEqual(cast.units.find(u => u.id === guard.id)?.hp, guard.hp);
   assert.equal(king(cast.units, "red")?.asleep, undefined);
+});
+
+test("a hit wakes a sleeper before its slot, even through armour, and its normal action ends resistance", () => {
+  const attacker = unit("gold", "automaton", 3, 3);
+  const knight = unit("red", "knight", 4, 3);
+  knight.asleep = true;
+  knight.armour = [20, 20];
+  const b = flank(attacker, knight, unit("gold", "fairy", 4, 2, 2));
+  const n = resolve(b, hold(b));
+  assert.deepEqual(n.events.slice(2).map(e => e.kind), ["hit", "wake", "hit", "sleep"]);
+  const wake = n.events[3]!;
+  assert.ok(wake.kind === "wake" && wake.cause === "hit");
+  assert.doesNotMatch(describe(wake), /missed/);
+  const survivor = n.units.find(u => u.id === knight.id)!;
+  assert.deepEqual(survivor.hp, knight.hp);
+  assert.equal(survivor.asleep, true);
+  assert.equal(survivor.sleepResistant, undefined);
+  assert.deepEqual(n.events.reduce(afterEvent, b.units.map(visible)), n.units.map(visible));
+});
+
+test("a shoved sleeper wakes at its landing square and keeps resistance until its next ordinary action", () => {
+  const b = flank(unit("gold", "fairy", 4, 2), unit("gold", "ogre", 3, 3, 2),
+    unit("gold", "fairy", 5, 2, 3));
+  const red = king(b.units, "red")!;
+  Object.assign(red, { x: 4, y: 3 });
+  const n = resolve(b, hold(b));
+  assert.deepEqual(n.events.slice(2).map(e => e.kind), ["sleep", "hit", "wake", "hold"]);
+  const wake = n.events[4]!;
+  assert.ok(wake.kind === "wake" && wake.cause === "hit");
+  assert.equal(square(wake.actor), "F4");
+  assert.equal(king(n.units, "red")?.sleepResistant, true);
+  assert.deepEqual(n.events.reduce(afterEvent, b.units.map(visible)), n.units.map(visible));
+});
+
+test("a King woken by the other King's strike keeps resistance through its forced hold", () => {
+  const red = unit("red", "king", 4, 3);
+  red.asleep = true;
+  const b = position(unit("gold", "king", 3, 3), red, unit("gold", "fairy", 5, 3));
+  const n = resolve(b, { gold: red, red });
+  assert.deepEqual(n.events.map(e => e.kind), ["hit", "wake", "hold", "hold"]);
+  assert.ok(legal(n, "red", { x: 4, y: 2 }));
+  const answer = resolve(n, { ...hold(n), red: { x: 5, y: 3 } });
+  assert.deepEqual(answer.events.map(e => e.kind), ["hit", "hold", "sleep"]);
+});
+
+test("Sorcerer bonuses leave a waking Knight alert and Fairies switch targets", () => {
+  const knight = unit("gold", "knight", 4, 3);
+  knight.asleep = true;
+  const mage = unit("gold", "sorcerer", 5, 3, 2);
+  const b = flank(knight, mage, unit("red", "fairy", 3, 3), unit("red", "fairy", 4, 4, 2));
+  const n = resolve(b, hold(b));
+  assert.deepEqual(n.events.slice(2).map(e => e.kind), ["wake", "move", "cast", "hit", "sleep"]);
+  assert.equal(n.units.find(u => u.id === knight.id)?.sleepResistant, true);
+  assert.equal(n.units.find(u => u.id === mage.id)?.asleep, true);
 });
 
 test("a healthy Fairy pursues the King after the last enemy follower falls", () => {
@@ -1872,8 +1930,7 @@ test("overlapping impacts hit both armies, respect armour and remove casualties 
   const outside = unit("gold", "guard", 3, 3, 2);
   direct.hp[1] = 80;
   direct.coin = true;
-  // Isolate the impacts from any subsequent melee attacks.
-  ally.asleep = enemy.asleep = outside.asleep = true;
+  direct.asleep = ally.asleep = enemy.asleep = outside.asleep = true;
   ally.armour = [20, 20];
   const b = flank(direct, ally, enemy, outside);
   b.boulders = [{ x: 5, y: 3 }, { x: 5, y: 3 }];
@@ -1882,7 +1939,12 @@ test("overlapping impacts hit both armies, respect armour and remove casualties 
   assert.deepEqual(impacts.map(e => e.hits.map(h => square(h.target))), [["F4","E3","G5"], ["E3","G5"]]);
   assert.ok(!actorIds(n).includes(direct.id));
   assert.deepEqual(n.fallen, [{ x: 5, y: 3, identity: { side: "red", role: "knight" }, coin: true }]);
-  assert.equal(n.units.find(u => u.id === ally.id)!.hp[1], 140);
+  // Only the two surviving sleepers in range wake on impact. The Monk
+  // steps into reach, so the Guard now lands a 15-contusion blow too.
+  assert.deepEqual(n.events.slice(2).map(e => e.kind), ["impact", "wake", "wake", "impact", "move", "wake", "hit"]);
+  assert.deepEqual(n.events.flatMap(e => e.kind === "wake" && e.cause === "hit" ? [e.actor.id] : []),
+    [ally.id, enemy.id]);
+  assert.equal(n.units.find(u => u.id === ally.id)!.hp[1], 125);
   assert.equal(n.units.find(u => u.id === ally.id)!.armour, undefined);
   assert.equal(n.units.find(u => u.id === enemy.id)!.hp[1], 150);
   assert.deepEqual(n.units.find(u => u.id === outside.id)!.hp, outside.hp);
@@ -2544,6 +2606,7 @@ test("a sleeping King skips its own order but can still be possessed later that 
   assert.ok(!legal(b, "red", "withdraw"));
   const n = resolve(b, hold(b));
   assert.deepEqual(n.events.slice(1, 5).map(e => e.kind), ["wake", "possess", "hit", "eject"]);
+  assert.equal(king(n.units, "red")!.sleepResistant, true);
   assert.ok(legal(n, "red", red));
 });
 

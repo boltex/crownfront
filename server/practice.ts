@@ -134,8 +134,7 @@ export class Practice {
         break;
       }
       case "advance": {
-        // One acknowledged automatic turn at a time. This keeps replay,
-        // pause and rewind usable even when a Fairy repeatedly casts sleep.
+        // Acknowledge the forced turn separately so playback can pause or rewind.
         const k = king(this.battle.units, "gold");
         if (this.placementEnds !== null || this.battle.result || this.awaitingPlayback ||
             !k || !automaticKing(k)) return 400;

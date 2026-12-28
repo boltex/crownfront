@@ -15,6 +15,7 @@ export type Unit = Piece & {
   slot: number;
   source: Deployment;
   roleState?: RoleState;
+  sleepResistant?: true;
   coin?: true;
   possession?: { ghost: Unit };
   armour?: [number, number];
@@ -120,6 +121,7 @@ function changeForm(unit: Unit, role: Role, armour: Unit["armour"]) {
 export function restore(u: Unit) {
   delete u.roleState;
   delete u.asleep;
+  delete u.sleepResistant;
   delete u.armour;
   resetHealth(u);
 }
@@ -243,6 +245,12 @@ export function advance({ units, settings }: Battle, winner: Side): number {
   return (winner === "gold" ? 1 : -1) * Math.max(1, ...depth);
 }
 
+function wake(b: Battle, unit: Unit, cause?: "hit" | "polymorph") {
+  delete unit.asleep;
+  unit.sleepResistant = true;
+  b.events.push({ kind: "wake", actor: piece(unit), ...(cause && { cause }) });
+}
+
 // Deaths and raises must be visible to the very next activation, including
 // an extra action granted by a sorcerer in this same turn.
 function record(b: Battle, event: Event, details?: { casualties?: readonly Unit[]; revivedBody?: Cadaver }) {
@@ -263,6 +271,12 @@ function record(b: Battle, event: Event, details?: { casualties?: readonly Unit[
   const hits = "hits" in event ? event.hits : event.kind === "hit" ? [event] : [];
   for (const { target, lethal } of hits) {
     if (lethal && target.role === "king") b.events.push({ kind: "kingFall", actor: target });
+    // Record the whole attack before any wakes, even for a chain or sweep.
+    // A hit counts even if armour absorbed all the damage.
+    if (!lethal) {
+      const sleeper = b.units.find(u => u.id === target.id && u.asleep);
+      if (sleeper) wake(b, sleeper, "hit");
+    }
   }
 }
 
@@ -410,8 +424,7 @@ export function resolve(start: Battle, orders: Record<Side, Order>): Battle {
     // A bonus activation can spend sleep before the ordinary slot.
     // Skip the entire rule, including regeneration, follow-ups and private state changes.
     if (unit.asleep) {
-      delete unit.asleep;
-      record(battle, { kind: "wake", actor: piece(unit) });
+      wake(battle, unit);
       return;
     }
 
@@ -429,17 +442,27 @@ export function resolve(start: Battle, orders: Record<Side, Order>): Battle {
     }
   }
 
+  // Only a regular slot that began alert can spend resistance. Sorcerers
+  // and Ghosts call activate directly. A King woken by the first King's
+  // strike still owes its automatic hold and hasn't had a command window.
+  function takeSlot(unit: Unit) {
+    const spendResistance = unit.sleepResistant &&
+      (unit.role !== "king" || !king(start.units, owner(unit))?.asleep);
+    activate(unit);
+    if (spendResistance) delete unit.sleepResistant;
+  }
+
   // Both kings have a slot, even if the first order kills the second king.
   // A withdrawal interrupts before impact and carries the shots into deployment.
   for (const monarch of queue.splice(0, 2)) {
-    activate(monarch);
+    takeSlot(monarch);
     if (battle.result) break;
   }
   // Withdrawal and the sea still interrupt immediately.
   if (!battle.result) {
     for (const center of start.boulders) landBoulder(battle, center);
     for (const unit of queue) {
-      activate(unit);
+      takeSlot(unit);
       // A Ghost can force a royal capture after the normal King slots.
       if (battle.result) break;
     }
@@ -624,12 +647,10 @@ function applyDecision(battle: Battle, unit: Unit, decision: Decision, activate:
         const back = { x: 2 * target.x - unit.x, y: 2 * target.y - unit.y };
         const pushedTo = decision.shoveOnHit && !lethal && inside(back, battle.settings) &&
           !at(battle.units, back) && !at(battle.pillars, back) ? back : undefined;
-        record(battle, { kind, actor, ...publicHit(hit), ...(pushedTo && { pushedTo }) }, { casualties: [target] });
-        if (pushedTo) {
-          target.x = pushedTo.x;
-          target.y = pushedTo.y;
-          checkPromotion(battle, target);
-        }
+        const impact = publicHit(hit);
+        if (pushedTo) Object.assign(target, pushedTo);
+        record(battle, { kind, actor, ...impact, ...(pushedTo && { pushedTo }) }, { casualties: [target] });
+        if (pushedTo) checkPromotion(battle, target);
       }
       return;
     }
@@ -652,10 +673,7 @@ function applyDecision(battle: Battle, unit: Unit, decision: Decision, activate:
       changeForm(ally, enemy.role, enemy.armour);
       changeForm(enemy, role, armour);
       for (const changed of [ally, enemy]) {
-        if (changed.asleep && !traits.sleepable(changed.role)) {
-          delete changed.asleep;
-          record(battle, { kind: "wake", actor: piece(changed), cause: "polymorph" });
-        }
+        if (changed.asleep && !traits.sleepable(changed.role)) wake(battle, changed, "polymorph");
         if (changed.possession && !traits.possessable(changed.role)) eject(battle, changed);
         checkPromotion(battle, changed);
       }

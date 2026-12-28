@@ -211,10 +211,8 @@ test("a Knight turned into a Fairy wakes and casts in its original slot, includi
   const g = new Practice(false, 0, () => draws.shift() ?? 0);
   const { id } = act(g, { type: "buy", role: "fairy" }).battle.reserve.at(-1)!;
   act(g, { type: "place", id, to: { x: 4, y: 0 } });
-  act(g, { type: "deploy" });
+  const before = act(g, { type: "deploy" }).battle;
   const order = { type: "order", order: { x: 0, y: 3 } };
-  act(g, order);
-  const before = act(g, order).battle;
   const after = act(g, order).battle;
   assert.deepEqual(after.events.slice(2).map(e => e.kind), ["sleep", "polymorph", "wake", "sleep"]);
   assert.ok(after.units.some(u => u.id === id && u.role === "knight" && u.asleep));
@@ -516,7 +514,7 @@ test("AFK placement, a full rear file and a manually placed king all end with on
   assert.deepEqual(deployed.battle.units.filter(u => u.side === "gold").map(square), ["E6"]);
 });
 
-test("royal sleep skips the clock and advances one acknowledged turn at a time", () => {
+test("royal sleep skips one command, then restores control and the full clock, including after rewind", () => {
   for (const settings of [DEFAULT_SETTINGS, timedSettings]) {
     const draws = [0, recruitDraw("fairy")];
     const g = new Practice(false, 0, () => draws.shift() ?? 0, settings);
@@ -533,11 +531,18 @@ test("royal sleep skips the clock and advances one acknowledged turn at a time",
     assert.equal(g.apply({ ...order, version: sleep.version }, WINDOW_MS), 400);
     assert.deepEqual(g.view("", 60000), sleep);
     const again = act(g, { type: "advance" }, 60000);
-    assert.deepEqual(again.battle.events.map(e => e.kind), ["hold", "wake", "sleep"]);
+    assert.deepEqual(again.battle.events.map(e => e.kind), ["hold", "wake", "hold"]);
+    assert.equal(again.awaitingPlayback, !!settings.orderSeconds);
+    assert.equal(king(again.battle.units, "gold")?.asleep, undefined);
+    assert.doesNotMatch(JSON.stringify(again), /sleepResistant/);
     assert.deepEqual(again.battle.events.reduce(afterEvent, sleep.battle.units), again.battle.units);
     assert.equal(g.apply({ type: "advance", version: sleep.version }, 60000), 409);
+    assert.equal(g.apply({ type: "advance", version: again.version }, 60000), 400);
+    if (settings.orderSeconds) assert.equal(act(g, { type: "ready" }, 60000).remaining, WINDOW_MS);
     assert.deepEqual(act(g, { type: "rewind" }, 60000).battle, sleep.battle);
     assert.deepEqual(act(g, { type: "advance" }, 60000).battle, again.battle);
+    const strike = act(g, { type: "order", order: { x: 5, y: 0 } }, 60000);
+    assert.deepEqual(strike.battle.events.map(e => e.kind), ["hit", "hold", "sleep"]);
   }
 });
 

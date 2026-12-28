@@ -29,7 +29,7 @@ export type Result =
   | { winner: null; reason: "draw"; final: true };
 export type Action =
   | { kind: "hold" | "withdraw"; actor: Piece }
-  | { kind: "wake"; actor: Piece; cause?: "polymorph" }
+  | { kind: "wake"; actor: Piece; cause?: "polymorph" | "hit" }
   | { kind: "sleep"; actor: Piece; target: Piece }
   | { kind: "possess"; actor: Piece; target: Piece }
   | { kind: "eject"; actor: Piece; ghost: Piece & { source: Deployment }; banked: boolean }

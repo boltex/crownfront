@@ -490,7 +490,7 @@ function battlePanel() {
   } else if (k && automaticKing(k)) {
     el("phase").textContent = "Your king is asleep";
     el("hint").textContent = "Your king will miss this action and wake up.";
-    // Leave a short break for rewind and pause, including repeated sleep.
+    // Leave a short break for rewind and pause before the forced turn.
     automaticAt = automaticPaused ? null : performance.now() + 1000;
     actionButton(automaticPaused ? "Resume automatic turns" : "Pause automatic turns", () => {
       automaticPaused = !automaticPaused;

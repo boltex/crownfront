@@ -48,7 +48,7 @@ Both coin settings start linked. Click a chain to change Gold and Red independen
 
 After a battle, **Quick rematch** starts a fresh war with the same settings and a newly randomized opponent.
 
-**Automatic turns.** When your king is asleep, the command clock and move choices disappear. A sleeping king misses one action. Use **Pause automatic turns** or **Play next turn** to inspect the action. Rewinding to an automatic turn leaves it paused.
+**Automatic turns.** When your king is asleep, the command clock and move choices disappear. A hit wakes a sleeper immediately. If your king misses a command, you get a chance to give another order before the king can fall asleep again. Use **Pause automatic turns** or **Play next turn** to inspect the action. Rewinding to an automatic turn leaves it paused.
 
 **Possession.** A Ghost makes an adjacent enemy take one immediate bonus action for the Ghost’s army. The Ghost then emerges and the host keeps its normal turn. A possessed king’s token changes sides during the bonus action while the crown keeps its original colour. You still choose your next order.
 
