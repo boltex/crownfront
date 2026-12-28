@@ -17,8 +17,6 @@ const events: Event[] = [
   { kind: "possess", actor: { ...actor, role: "ghost" }, target },
   { kind: "eject", actor: target, ghost: { ...actor, role: "ghost", source: "recruit" }, banked: false },
   { kind: "sleep", actor: { ...actor, role: "fairy" }, target },
-  { kind: "charge", actor: { ...actor, role: "witch" }, to },
-  { kind: "cooldown", actor: { ...actor, role: "witch" }, to },
   { kind: "polymorph", actor: { ...actor, role: "witch" }, ally: { ...actor, role: "wolf" }, enemy: target },
   { kind: "wake", actor: target },
   { kind: "hit", actor, target },

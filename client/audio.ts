@@ -84,14 +84,6 @@ export function synthesize(cue: Cue, durationMs: number) {
         layer(start, .075, .055, 650, 990);
       }
       break;
-    case "charge":
-      layer(0, .28, .1, 392, 784);
-      layer(.11, .22, .08, 784, 1175);
-      break;
-    case "cooldown":
-      layer(0, .32, .085, 523, 262);
-      layer(.08, .25, .06, 392, 196);
-      break;
     case "polymorph":
       layer(0, impact + .08, .12, 330, 988);
       layer(0, impact + .08, .12, 988, 330);

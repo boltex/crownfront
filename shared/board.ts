@@ -27,7 +27,6 @@ export type Action =
   | { kind: "sleep"; actor: Piece; target: Piece }
   | { kind: "possess"; actor: Piece; target: Piece }
   | { kind: "eject"; actor: Piece; ghost: Piece & { source: Deployment }; banked: boolean }
-  | { kind: "charge" | "cooldown"; actor: Piece; to: Cell }
   | { kind: "polymorph"; actor: Piece; ally: Piece; enemy: Piece }
   | { kind: "move"; actor: Piece; to: Cell }
   | { kind: "hit"; actor: Piece; target: Piece; lethal?: boolean; pushedTo?: Cell }

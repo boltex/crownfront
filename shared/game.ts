@@ -523,8 +523,6 @@ function applyDecision(battle: Battle, unit: Unit, decision: Decision, activate:
       return;
     }
 
-    case "charge":
-    case "cooldown":
     case "move": {
       const { x, y } = decision.to;
       record(battle, { kind, actor, to: { x, y } });

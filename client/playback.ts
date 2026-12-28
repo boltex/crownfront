@@ -67,9 +67,6 @@ export function describe(event: Event) {
     case "possess": return name + " possessed the " + event.target.role + " at " + square(event.target) + ".";
     case "eject": return "A Ghost left the " + event.actor.role + " at " + square(event.actor) +
       (event.banked ? " and returned to reserve." : " and emerged at " + square(event.ghost) + ".");
-    case "charge":
-    case "cooldown": return name + (event.kind === "charge" ? " charged" : " cooled down") +
-      (same(event.actor, event.to) ? "." : " → " + square(event.to));
     case "polymorph": return name + " exchanged the forms of the " + event.ally.role + " at " +
       square(event.ally) + " and the " + event.enemy.role + " at " + square(event.enemy) + ".";
     case "hold": return name + (event.actor.role === "flagbearer" ? " raised the standard." : " held.");
@@ -358,30 +355,6 @@ export async function animateEvent(event: Event, signal: AbortSignal, duration: 
           { transform: `translate(${-dx}px,${-dy}px) scale(.3)` }, { transform: "none" },
         ], duration * .9);
       }
-    } else if (event.kind === "charge" || event.kind === "cooldown") {
-      // The four sparks travel with the token even on a diagonal step.
-      const charging = event.kind === "charge";
-      const color = charging ? "#ffbaff" : "#98e9ff";
-      const x = event.actor.x * 100 + 50;
-      const y = event.actor.y * 100 + 50;
-      paths.innerHTML = `<g transform="translate(${x} ${y})">
-        <g stroke="#432453" stroke-width="2.5" fill="${color}">
-          <circle r="42" stroke="${color}" stroke-width="3" fill="none" stroke-dasharray="52 14"/>
-          ${[0,90,180,270].map(angle => `<path transform="rotate(${angle})"
-            d="M0 -56 4 -45 14 -42 4 -39 0 -28 -4 -39 -14 -42 -4 -45Z"/>`).join("")}
-        </g></g>`;
-      if (!reduced) {
-        animate(paths.firstElementChild!, [
-          { transform: `translate(${x}px,${y}px)` },
-          { transform: `translate(${event.to.x * 100 + 50}px,${event.to.y * 100 + 50}px)` },
-        ]);
-        const sparks = [
-          { opacity: 0, transform: "rotate(-60deg) scale(1.3)" },
-          { opacity: 1, transform: "rotate(0deg) scale(1)", offset: .5 },
-          { opacity: 0, transform: "rotate(60deg) scale(.25)" },
-        ];
-        animate(paths.querySelector("g g")!, charging ? sparks : sparks.reverse());
-      }
     } else if (event.kind === "polymorph") {
       // Send the two glyphs along opposite arcs. Both team tokens stay in place.
       const arcs = [event.ally, event.enemy].map((from, i) => {
@@ -402,10 +375,19 @@ export async function animateEvent(event: Event, signal: AbortSignal, duration: 
           </g></g>`;
         return { trail, glyph };
       });
-      paths.innerHTML = arcs.map(a => a.trail).join("") + arcs.map(a => a.glyph).join("");
+      // Trace the spell from the Witch to the ally before the forms cross.
+      const dx = (event.ally.x - event.actor.x) * 100;
+      const dy = (event.ally.y - event.actor.y) * 100;
+      const link = `<path transform="translate(${event.actor.x * 100 + 50} ${event.actor.y * 100 + 50})"
+        d="M${dx * .3} ${dy * .3} Q${dx * .5 - dy * .16} ${dy * .5 + dx * .16} ${dx} ${dy}"
+        pathLength="1" stroke-dasharray="1" stroke="#ffcbff" stroke-width="5" stroke-linecap="round" fill="none"/>`;
+      paths.innerHTML = link + arcs.map(a => a.trail).join("") + arcs.map(a => a.glyph).join("");
+      if (!reduced) animate(paths.firstElementChild!, [
+        { strokeDashoffset: "1" }, { strokeDashoffset: "0", offset: .3 }, { opacity: 0 },
+      ]);
       for (const glyph of paths.querySelectorAll("g g")) {
         animate(glyph, reduced ? [{ offsetDistance: "100%" }, { offsetDistance: "100%" }] : [
-          { offsetDistance: "0%" }, { offsetDistance: "100%", offset: .8 }, { offsetDistance: "100%" },
+          { offsetDistance: "0%", offset: .2 }, { offsetDistance: "100%", offset: .9 }, { offsetDistance: "100%" },
         ]);
       }
     } else if (event.kind === "wake") {

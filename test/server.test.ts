@@ -182,22 +182,21 @@ test("a purchased Amazon uses the Python health pools and throws a replayable tw
   assert.doesNotMatch(JSON.stringify(after.events), /"(hp|max|debug|armour)":/);
 });
 
-test("rewind restores a Witch ready to cast and both original forms without exposing stats", () => {
+test("a Witch can cast on the first turn and rewind restores both original forms without exposing stats", () => {
   for (const debug of [false, true]) {
     const g = new Practice(debug, 0, () => 0); // Red Knight on F1.
-    for (const [role, y] of [["witch", 4], ["healer", 5]] as const) {
+    for (const [role, x] of [["witch", 3], ["healer", 4]] as const) {
       const { id } = act(g, { type: "buy", role }).battle.reserve.at(-1)!;
-      act(g, { type: "place", id, to: { x: 1, y } });
+      act(g, { type: "place", id, to: { x, y: 0 } });
     }
-    act(g, { type: "deploy" });
+    const before = act(g, { type: "deploy" }).battle;
     const order = { type: "order", order: { x: 0, y: 3 } };
-    act(g, order);
-    const before = act(g, order).battle;
     const after = act(g, order).battle;
     // The former Healer keeps 50 contusion HP, low enough for a lone Knight to flee.
-    assert.deepEqual(after.events.slice(-3).map(e => e.kind), ["polymorph", "move", "withdraw"]);
-    const knight = after.reserve.find(u => u.role === "knight")!;
+    assert.deepEqual(after.events.slice(2).map(e => e.kind), ["polymorph", "move", "move"]);
+    const knight = after.units.find(u => u.role === "knight")!;
     assert.equal(knight.side, "gold");
+    assert.equal(square(knight), "D2");
     assert.deepEqual(knight.debug?.max, debug ? [80, 50, 90, 100] : undefined);
     if (!debug) assert.deepEqual(after.events.reduce(afterEvent, before.units), after.units);
     assert.doesNotMatch(JSON.stringify(after.events), /"(hp|max|debug|roleState|slot)":/);

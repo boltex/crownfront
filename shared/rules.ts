@@ -12,7 +12,6 @@ export type RoleState = Readonly<{
   guardResting?: boolean;
   automatonResting?: boolean;
   shamanRetreating?: boolean;
-  witchCycle?: number;
   reload?: number;
 }>;
 type Actor = Readonly<Piece & {
@@ -39,7 +38,6 @@ export type Decision = (Movement
   | { kind: "cast"; target: Piece }
   | { kind: "sleep"; target: Piece }
   | { kind: "possess"; target: Piece }
-  | { kind: "charge" | "cooldown"; to: Cell }
   | { kind: "polymorph"; ally: Piece; enemy: Piece }
   | { kind: "raise" | "devour"; body: Cell }
   | { kind: "revive"; body: Cadaver; role: Role; costFraction: number }
@@ -68,7 +66,6 @@ export function followOrder(actor: Piece, order: Order, units: readonly Piece[])
 }
 
 const rangedReach: Partial<Record<Role, number>> = { archer: 3, elf: 3, amazon: 2, wizard: 2, pikemen: 2 };
-const WITCH_CYCLE = ["charge", "charge", "polymorph", "cooldown", "cooldown"] as const;
 const priestRetreatHP: Pools = [35, 25, 60, 25]; // Half the Priest's starting pools.
 const sorcererRetreatHP: Pools = [25, 35, 65, 65]; // Half the Sorcerer's starting pools.
 
@@ -280,20 +277,20 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
   },
 
   witch(actor, field) {
-    // Casting takes the whole activation, even when there is no eligible pair.
-    const tick = actor.roleState?.witchCycle ?? 0;
-    const kind = WITCH_CYCLE[tick]!;
-    const nextState = { witchCycle: (tick + 1) % WITCH_CYCLE.length };
-    const fleeing = lowHealth(actor);
-    // Fleeing on the casting turn spends the attempt and starts cooldown.
-    if (kind === "polymorph") {
-      return { ...(fleeing ? retreat(actor, field) : polymorph(actor, field)), nextState };
-    }
+    if (lowHealth(actor)) return retreat(actor, field);
+    const eligible = field.units.filter(u => u.id !== actor.id && traits.polymorphable(u.role));
+    const allies = eligible.filter(u => u.side === actor.side);
+    const enemies = eligible.filter(u => u.side !== actor.side);
 
-    const threat = nearest(actor, field.units.filter(u => u.side !== actor.side && steps(actor, u) <= 2));
-    const step = fleeing ? retreat(actor, field) : threat && walk(actor, threat, field, "away");
-    if (step?.kind === "withdraw") return { ...step, nextState };
-    return { kind, to: step?.kind === "move" ? step.to : actor, nextState };
+    // Follow an ally already touching a valid enemy before escorting an idle one.
+    const engaged = allies.filter(ally => enemies.some(enemy => steps(ally, enemy) === 1));
+    const ally = nearest(actor, engaged.length ? engaged : allies);
+    if (!ally) return retreat(actor, field);
+    if (steps(actor, ally) > 1) return walk(actor, ally, field);
+
+    // The ally is the link. The Witch need not touch the enemy herself.
+    const enemy = nearest(ally, enemies.filter(u => steps(ally, u) === 1));
+    return enemy ? { kind: "polymorph", ally, enemy } : { kind: "hold" };
   },
 
   fairy(actor, field) {
@@ -436,19 +433,6 @@ function pounce(actor: Actor, field: Field, stepsLeft: number): Decision {
   const step = walk(actor, enemy, field);
   if (step.kind !== "move") return step;
   return { ...step, nextStep: (beast, current) => pounce(beast, current, stepsLeft - 1) };
-}
-
-/**
- * Choose both forms from the Witch's current square across the whole field.
- * Polymorph changes matter, so Automatons are eligible on either side.
- * Only the caster herself is excluded among Witches. A missing pair spends the attempt.
- */
-function polymorph(actor: Actor, field: Field): Decision {
-  const candidates = field.units.filter(u => u.id !== actor.id && traits.polymorphable(u.role));
-  const ally = nearest(actor, candidates.filter(u => u.side === actor.side));
-  const enemy = candidates.filter(u => u.side !== actor.side)
-    .sort((a, b) => distanceSquared(actor, b) - distanceSquared(actor, a) || a.slot - b.slot)[0];
-  return ally && enemy ? { kind: "polymorph", ally, enemy } : { kind: "hold" };
 }
 
 function conducts(unit: Actor) {
