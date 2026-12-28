@@ -123,6 +123,8 @@ To add a role, register it in `RECRUITS` if it can be bought or directly in `ROL
 
 Edit `shared/stats.ts` to change starting HP or damage. Both use the same channel order — laceration, contusion, fire, electricity. Damage is per hit on one target. A unit dies when **any** channel reaches zero or below. Check the separate retreat thresholds when lowering starting HP.
 
+A Squire prompts one contact strike using the assisted fighter’s damage profile. The Efreet’s flaming sword always carries through to the next square, friend or foe. The Samurai saves its sweep for a full activation.
+
 Run `npm.cmd test` after a change. Combat tests use the configured profiles to check damage and set up lethal hits. Some tests also protect specific outcomes, such as a healthy King surviving one direct boulder. If an outcome changes, review the matchup before changing the test. Restart the practice server to play with the new values.
 
 ## Scope

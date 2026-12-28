@@ -11,7 +11,7 @@ import type { Battle, Unit } from "../shared/game.js";
 import type { VisibleUnit } from "../shared/protocol.js";
 import { canFight, rules } from "../shared/rules.js";
 import { retreat } from "../shared/tactics.js";
-import { catapult, efreetSidearm, FED_GHOUL_HP, healing, HEALER_BONUS, priest as revival,
+import { catapult, FED_GHOUL_HP, healing, HEALER_BONUS, priest as revival,
   profiles, retreatHP, shaman as shamanStats, SQUIRE_ARMOUR } from "../shared/stats.js";
 import { afterHits, damage } from "./fixtures.js";
 
@@ -2556,16 +2556,44 @@ test("a Squire can arm a King that held and prompt a royal strike", () => {
   assert.deepEqual(king(n.units, "red")!.hp, afterHits(profiles.king.hp, "king"));
 });
 
-test("an Efreet's prompted sidearm hits one enemy and leaves the regular blast intact", () => {
+test("a Squire's warning after an Efreet moves also burns the ally behind the enemy", () => {
+  const efreet = unit("gold", "efreet", 2, 3);
+  const enemy = unit("red", "king", 4, 3);
+  const behind = unit("gold", "catapult", 5, 3, 3);
+  const b = position(unit("gold", "king", 0, 0), enemy, efreet, unit("gold", "squire", 2, 2, 2), behind);
+  const n = resolve(b, hold(b));
+  assert.deepEqual(n.events.slice(2).map(e => e.kind), ["move", "equip", "blast"]);
+  const blast = n.events[4];
+  assert.ok(blast?.kind === "blast" && blast.actor.id === efreet.id);
+  assert.deepEqual(blast.hits.map(h => h.target.id), [enemy.id, behind.id]);
+  assert.deepEqual(blast.end, publicCell(behind));
+  assert.deepEqual(king(n.units, "red")!.hp, afterHits(enemy.hp, "efreet"));
+  assert.ok(!n.units.some(u => u.id === behind.id));
+  assert.deepEqual(n.events.reduce(afterEvent, b.units.map(visible)), n.units.map(visible));
+});
+
+test("a Squire-prompted blast and the Efreet's own blast both reach the second enemy", () => {
   const efreet = unit("gold", "efreet", 3, 3, 2);
   const victim = unit("red", "knight", 4, 3);
   const behind = unit("red", "monk", 5, 3, 2);
   const b = flank(unit("gold", "squire", 2, 3), efreet, victim, behind);
   const n = resolve(b, hold(b));
-  assert.deepEqual(n.events.slice(2, 6).map(e => e.kind), ["equip", "hit", "hit", "blast"]);
-  assert.deepEqual(n.units.find(u => u.id === victim.id)!.hp, afterHits(victim.hp, efreetSidearm, "efreet"));
-  assert.deepEqual(n.units.find(u => u.id === behind.id)!.hp, afterHits(behind.hp, "efreet"));
+  assert.deepEqual(n.events.slice(2, 6).map(e => e.kind), ["equip", "blast", "hit", "blast"]);
+  assert.deepEqual(n.units.find(u => u.id === victim.id)!.hp, afterHits(victim.hp, "efreet", "efreet"));
+  assert.deepEqual(n.units.find(u => u.id === behind.id)!.hp, afterHits(behind.hp, "efreet", "efreet"));
   assert.deepEqual(n.events.reduce(afterEvent, b.units.map(visible)), n.units.map(visible));
+});
+
+test("a Squire prompts one Samurai cut and only the Samurai's own activation sweeps", () => {
+  const samurai = unit("gold", "samurai", 3, 3, 2);
+  const first = unit("red", "guard", 4, 3);
+  const second = unit("red", "guard", 3, 4, 2);
+  const b = flank(unit("gold", "squire", 2, 3), samurai, first, second);
+  const n = resolve(b, hold(b));
+  const actions = n.events.filter(e => "actor" in e && e.actor.id === samurai.id);
+  assert.deepEqual(actions.map(e => e.kind), ["hit", "sweep", "move"]);
+  assert.deepEqual(n.units.find(u => u.id === first.id)!.hp, afterHits(first.hp, "samurai", "samurai"));
+  assert.deepEqual(n.units.find(u => u.id === second.id)!.hp, afterHits(second.hp, "samurai"));
 });
 
 test("a squire grants a single contact strike without spending the guard's normal activation", () => {
@@ -2648,6 +2676,29 @@ test("a banner draws shots and pursuit within three squares without overriding a
   flag.x = 4;
   const order = resolve(b, { gold: nearer, red: king(b.units, "red")! }).events[0]!;
   assert.ok(order.kind === "hit" && order.target.id === nearer.id);
+});
+
+test("an Automaton pursues the closest enemy and can still strike a nearby Flagbearer", () => {
+  const machine = unit("gold", "automaton", 3, 3);
+  const guard = unit("red", "guard", 3, 5);
+  const flag = unit("red", "flagbearer", 6, 3, 2);
+  const b = flank(machine, guard, flag);
+  const step = rules.automaton(machine, b);
+  assert.ok(step.kind === "move");
+  assert.deepEqual(step.to, { x: 3, y: 4 });
+  flag.x = 4;
+  const strike = rules.automaton(machine, b);
+  assert.ok(strike.kind === "hit" && strike.target.id === flag.id);
+});
+
+test("an Automaton ignores an adjacent banner on both a Squire's warning and its own strike", () => {
+  const machine = unit("gold", "automaton", 3, 3, 2);
+  const guard = unit("red", "guard", 4, 3);
+  const flag = unit("red", "flagbearer", 4, 4, 2);
+  const b = flank(unit("gold", "squire", 2, 3), machine, guard, flag);
+  const n = resolve(b, hold(b));
+  const targets = n.events.flatMap(e => e.kind === "hit" && e.actor.id === machine.id ? [e.target.id] : []);
+  assert.deepEqual(targets, [guard.id, guard.id]);
 });
 
 test("a sleeping Flagbearer remains a normal target and draws attacks again immediately on waking", () => {

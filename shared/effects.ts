@@ -148,7 +148,8 @@ function spawn(battle: Battle, side: Side, role: Role, cell: Cell, source: "rais
   return unit;
 }
 
-function strike(battle: Battle, actor: Unit, victim: Piece, power = stats.profiles[actor.role].damage) {
+function strike(battle: Battle, actor: Unit, victim: Piece) {
+  const power = stats.profiles[actor.role].damage;
   const target = battle.units.find(u => u.id === victim.id)!;
   if (!power) throw new Error(`Missing damage values for ${actor.role}`);
   return damageUnit(battle, target, power);
@@ -293,9 +294,7 @@ export function applyDecision(battle: Battle, unit: Unit, decision: Decision, ac
     }
 
     case "hit": {
-      // An Efreet's ordinary activation uses "blast". Only its Squire-prompted
-      // sidearm uses a single physical hit, without piercing the next square.
-      const hit = strike(battle, unit, decision.target, unit.role === "efreet" ? stats.efreetSidearm : undefined);
+      const hit = strike(battle, unit, decision.target);
       if (hit.lethal && decision.convertOnKill) {
         const zombie = spawn(battle, unit.side, "zombie", hit.target, "converted", hit.target.coin);
         record(battle, { kind: "convert", actor, target: piece(hit.target), zombie: piece(zombie) });

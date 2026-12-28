@@ -25,7 +25,7 @@ export const profiles: Readonly<Record<Role, Profile>> = {
   healer:      { hp: [80, 50, 90, 100] },
   sorcerer:    { hp: [50, 70, 130, 130] },
   wizard:      { hp: [60, 75, 170, 170],   damage: [1, 1, 1, 20], reach: 2 },
-  efreet:      { hp: [120, 110, 200, 120], damage: [1, 1, 20, 15] }, // Damages on two squares, starting with adjacent one, and next in line
+  efreet:      { hp: [120, 110, 200, 120], damage: [1, 1, 20, 15] },
   catapult:    { hp: [17, 75, 20, 80] }, // Mostly ropes, wood and a few gears
   fairy:       { hp: [210, 70, 40, 210] }, // So small and swift, hard to hit
   witch:       { hp: [75, 100, 130, 170] },
@@ -63,7 +63,6 @@ export const retreatHP = {
 
 // Special attacks and support abilities use these values in addition to
 // the profile above. Boulders deal only contusion, even after a field shift.
-export const efreetSidearm: Readonly<Pools> = [12, 8, 1, 1];
 export const catapult = { direct: 78, splash: 25, reload: 2 } as const;
 export const healing: Readonly<Pools> = [16, 15, 10, 5];
 export const HEALER_BONUS = 0.25;

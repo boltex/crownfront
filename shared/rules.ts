@@ -33,7 +33,9 @@ type Field = {
   readonly fallen: readonly Readonly<Cadaver>[];
   readonly pillars: readonly Readonly<Cell>[];
 };
-type Strike = { kind: "hit"; target: Piece; convertOnKill?: boolean; shoveOnHit?: boolean };
+type Strike =
+  | { kind: "hit"; target: Piece; convertOnKill?: boolean; shoveOnHit?: boolean }
+  | { kind: "blast"; end: Cell; targets: Piece[] };
 export type Decision = (Movement
   | { kind: "skip" }
   | Strike
@@ -48,7 +50,6 @@ export type Decision = (Movement
   | { kind: "loot"; body: Cell }
   | { kind: "steal"; king: Piece }
   | { kind: "sweep"; targets: Piece[] }
-  | { kind: "blast"; end: Cell; targets: Piece[] }
   | { kind: "launch"; center: Cell }
   | { kind: "reload" }
   | { kind: "lightning"; arcs: LightningArc[] }
@@ -143,7 +144,7 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
   wolf(actor, field) {
     const prey = nearestPrey(actor, field);
     if (!prey) return { kind: "hold" };
-    if (steps(actor, prey) === 1) return contactStrike(actor, prey);
+    if (steps(actor, prey) === 1) return contactStrike(actor, prey, field);
     const first = walk(actor, prey, field);
     if (first.kind !== "move") return first;
     // The second step can change direction or stop at contact, never bite.
@@ -178,7 +179,7 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
     if (step.kind === "move") return step;
 
     const enemy = nearest(actor, field.units.filter(u => u.side !== actor.side && steps(actor, u) === 1));
-    return enemy ? contactStrike(actor, enemy) : { kind: "hold" };
+    return enemy ? contactStrike(actor, enemy, field) : { kind: "hold" };
   },
 
   berserker(actor, field) {
@@ -187,11 +188,11 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
     if (steps(actor, enemy) > 1) return walk(actor, enemy, field);
 
     // A kill can expose a second target. Step towards the last foe struck.
-    return { ...contactStrike(actor, enemy), nextStep(fighter, current) {
+    return { ...contactStrike(actor, enemy, field), nextStep(fighter, current) {
       const second = nearestEnemy(fighter, current.units);
       if (!second || steps(fighter, second) > 1) return walk(fighter, enemy, current);
       return {
-        ...contactStrike(fighter, second),
+        ...contactStrike(fighter, second, current),
         nextStep: (unit, updated) => walk(unit, second, updated),
       };
     } };
@@ -221,7 +222,7 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
     // Replace broken armour, but never top up a surviving suit. Either way,
     // the Squire can prompt one contact strike on each visit.
     const enemy = nearestEnemy(ally, field.units);
-    const strike = !ally.asleep && enemy && steps(ally, enemy) === 1 ? contactStrike(ally, enemy) : undefined;
+    const strike = !ally.asleep && enemy && steps(ally, enemy) === 1 ? contactStrike(ally, enemy, field) : undefined;
     if (ally.armour && !strike) return { kind: "hold" };
     return { kind: "equip", target: ally, armour: stats.SQUIRE_ARMOUR, strike };
   },
@@ -268,15 +269,7 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
 
   efreet(actor, field) {
     if (lowHealth(actor)) return retreat(actor, field);
-    // This innate attack can start on an Automaton. Only the first target must be hostile.
-    const enemy = nearestEnemy(actor, field.units);
-    if (!enemy) return { kind: "hold" };
-    if (steps(actor, enemy) > 1) return walk(actor, enemy, field);
-
-    const behind = { x: 2 * enemy.x - actor.x, y: 2 * enemy.y - actor.y };
-    const end = inside(behind, field.settings) ? behind : { x: enemy.x, y: enemy.y };
-    const second = at(field.units, behind);
-    return { kind: "blast", end, targets: second ? [enemy, second] : [enemy] };
+    return melee(actor, field);
   },
 
   witch(actor, field) {
@@ -434,7 +427,7 @@ function nearestPrey(actor: Actor, field: Field) {
 function pounce(actor: Actor, field: Field, stepsLeft: number): Decision {
   const enemy = nearestPrey(actor, field);
   if (!enemy) return { kind: "hold" };
-  if (steps(actor, enemy) === 1) return contactStrike(actor, enemy);
+  if (steps(actor, enemy) === 1) return contactStrike(actor, enemy, field);
   if (!stepsLeft) return { kind: "hold" };
   const step = walk(actor, enemy, field);
   if (step.kind !== "move") return step;
@@ -473,10 +466,17 @@ export function promotion(actor: Piece, settings: FieldSize) {
 }
 
 /**
- * Build one hit after the caller checks reach. A Squire uses the fighter as
- * the attacker, preserving a Zombie's conversion or an Ogre's shove.
+ * Keep effects inherent to a single strike here so a Squire's warning
+ * triggers them too. A Samurai's sweep belongs to its full activation.
  */
-function contactStrike(actor: Actor, target: Actor): Strike {
+function contactStrike(actor: Actor, target: Actor, field: Field): Strike {
+  if (actor.role === "efreet") {
+    // The flaming sword always reaches one square past the enemy, friend or foe.
+    const behind = { x: 2 * target.x - actor.x, y: 2 * target.y - actor.y };
+    const end = inside(behind, field.settings) ? behind : { x: target.x, y: target.y };
+    const second = at(field.units, behind);
+    return { kind: "blast", end, targets: second ? [target, second] : [target] };
+  }
   const convertOnKill = actor.role === "zombie" && traits.convertible(target.role);
   const shove = actor.role === "ogre" && traits.shoveable(target.role);
   return { kind: "hit", target, convertOnKill, ...(shove && { shoveOnHit: true }) };
@@ -563,6 +563,8 @@ function tendWounds(actor: Actor, field: Field, strength: number, cost = 0): Dec
 function nearestEnemy(actor: Actor, units: readonly Actor[], reach = 1) {
   const enemies = units.filter(u => u.side !== actor.side);
   const closest = nearest(actor, enemies);
+  // A banner never changes the machine's target, even on a Squire's warning.
+  if (actor.role === "automaton") return closest;
   const radius = closest && steps(actor, closest) <= reach
     ? Math.min(reach, stats.FLAGBEARER_RANGE) : stats.FLAGBEARER_RANGE;
   return nearest(actor, enemies.filter(u => u.role === "flagbearer" && !u.asleep && steps(actor, u) <= radius)) ?? closest;
@@ -575,7 +577,7 @@ function nearestEnemy(actor: Actor, units: readonly Actor[], reach = 1) {
 function melee(actor: Actor, field: Field, reach = 1): Decision {
   const enemy = nearestEnemy(actor, field.units, reach);
   if (!enemy) return { kind: "hold" };
-  if (steps(actor, enemy) <= reach) return contactStrike(actor, enemy);
+  if (steps(actor, enemy) <= reach) return contactStrike(actor, enemy, field);
   return walk(actor, enemy, field);
 }
 
