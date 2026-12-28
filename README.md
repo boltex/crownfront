@@ -119,6 +119,12 @@ A rule can return a `nextStep` callback for follow-up actions within the same ac
 
 To add a role, register it in `RECRUITS` if it can be bought or directly in `ROLES` if it can only be summoned or transformed. Add its profile in `shared/stats.ts`, then its rule, traits, icon, Field Guide story and tests. A role that uses existing actions needs no new code in the turn loop.
 
+### Tuning combat
+
+Edit `shared/stats.ts` to change starting HP or damage. Both use the same channel order — laceration, contusion, fire, electricity. Damage is per hit on one target. A unit dies when **any** channel reaches zero or below. Check the separate retreat thresholds when lowering starting HP.
+
+Run `npm.cmd test` after a change. Combat tests use the configured profiles to check damage and set up lethal hits. Some tests also protect specific outcomes, such as a healthy King surviving one direct boulder. If an outcome changes, review the matchup before changing the test. Restart the practice server to play with the new values.
+
 ## Scope
 
 This is **single-player local practice**. The Node host listens on loopback. There are no accounts, saved campaigns or human matchmaking yet. The server stores wars in memory and checks deadlines on requests. A sleeping tab can miss one order before playback waits for the browser to return. The observation cutoff in the simulation has no effect on live battles.

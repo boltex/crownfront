@@ -6,8 +6,9 @@ import { DEFAULT_SETTINGS } from "../shared/settings.js";
 import { king, square } from "../shared/board.js";
 import { opening } from "../shared/game.js";
 import type { View } from "../shared/protocol.js";
-import { recruitDraw } from "./fixtures.js";
+import { afterHits, recruitDraw } from "./fixtures.js";
 import { afterEvent } from "../client/playback.js";
+import { profiles, SQUIRE_ARMOUR } from "../shared/stats.js";
 
 const timedSettings = { ...DEFAULT_SETTINGS, orderSeconds: 5 };
 const DEPLOY_MS = DEFAULT_SETTINGS.deploySeconds * 1000;
@@ -132,7 +133,7 @@ test("possession, ejection and rewind preserve both pieces without publishing th
     assert.deepEqual(third.events.map(e => e.kind), ["hold", "hold", "possess", "move", "eject", "hit"]);
     const free = third.units.find(u => u.id === ghost.id)!;
     assert.equal(square(free), "G3");
-    assert.equal(free.debug?.hp[0], debug ? 42 : undefined);
+    assert.deepEqual(free.debug?.hp, debug ? afterHits(profiles.ghost.hp, "zombie", "zombie", "zombie") : undefined);
     assert.equal(third.units.find(u => u.role === "zombie")!.side, "red");
     if (!debug) {
       assert.deepEqual(second.events.reduce(afterEvent, first.units), second.units);
@@ -164,11 +165,11 @@ test("a recruited Leprechaun can steal the last coin and rewind the transfer", (
   assert.deepEqual(act(g, order).battle, stolen);
 });
 
-test("a purchased Amazon uses the Python health pools and throws a replayable two-square javelin", () => {
+test("a purchased Amazon uses its starting health and throws a replayable two-square javelin", () => {
   const g = new Practice(true, 0, () => 0); // Red Knight on F1.
   const bought = act(g, { type: "buy", role: "amazon" }).battle;
   const amazon = bought.reserve.at(-1)!;
-  assert.deepEqual(amazon.debug?.hp, [110, 60, 80, 100]);
+  assert.deepEqual(amazon.debug?.hp, profiles.amazon.hp);
   assert.equal(bought.coins.gold, 9);
   act(g, { type: "place", id: amazon.id, to: { x: 3, y: 0 } });
   const opened = act(g, { type: "deploy" }).battle;
@@ -177,7 +178,7 @@ test("a purchased Amazon uses the Python health pools and throws a replayable tw
   assert.ok(throwEvent.kind === "hit");
   assert.equal(throwEvent.actor.id, amazon.id);
   assert.equal(square(throwEvent.target), "F1");
-  assert.deepEqual(after.units.find(u => u.id === throwEvent.target.id)?.debug?.hp, [154, 126, 99, 59]);
+  assert.deepEqual(after.units.find(u => u.id === throwEvent.target.id)?.debug?.hp, afterHits(profiles.knight.hp, "amazon"));
   assert.deepEqual(after.events.reduce(afterEvent, opened.units).map(square), after.units.map(square));
   assert.doesNotMatch(JSON.stringify(after.events), /"(hp|max|debug|armour)":/);
 });
@@ -192,12 +193,12 @@ test("a Witch can cast on the first turn and rewind restores both original forms
     const before = act(g, { type: "deploy" }).battle;
     const order = { type: "order", order: { x: 0, y: 3 } };
     const after = act(g, order).battle;
-    // The former Healer keeps 50 contusion HP, low enough for a lone Knight to flee.
+    // The former Healer keeps its contusion HP, low enough for a lone Knight to flee.
     assert.deepEqual(after.events.slice(2).map(e => e.kind), ["polymorph", "move", "move"]);
     const knight = after.units.find(u => u.role === "knight")!;
     assert.equal(knight.side, "gold");
     assert.equal(square(knight), "D2");
-    assert.deepEqual(knight.debug?.max, debug ? [80, 50, 90, 100] : undefined);
+    assert.deepEqual(knight.debug?.max, debug ? profiles.healer.hp : undefined);
     if (!debug) assert.deepEqual(after.events.reduce(afterEvent, before.units), after.units);
     assert.doesNotMatch(JSON.stringify(after.events), /"(hp|max|debug|roleState|slot)":/);
     assert.deepEqual(act(g, { type: "rewind" }).battle, before);
@@ -227,7 +228,7 @@ test("a Fairy can put a Knight to sleep after it acts and rewind the visible eff
     const bought = act(g, { type: "buy", role: "fairy" }).battle;
     const fairy = bought.reserve.at(-1)!;
     assert.equal(bought.coins.gold, 9);
-    assert.deepEqual(fairy.debug?.hp, debug ? [210, 90, 90, 210] : undefined);
+    assert.deepEqual(fairy.debug?.hp, debug ? profiles.fairy.hp : undefined);
     act(g, { type: "place", id: fairy.id, to: { x: 4, y: 0 } });
     act(g, { type: "deploy" });
     const order = { type: "order", order: { x: 0, y: 3 } };
@@ -286,7 +287,7 @@ test("a purchased Efreet fires from E1 through the Knight on F1 and rewinds clea
   const bought = act(g, { type: "buy", role: "efreet" }).battle;
   const efreet = bought.reserve.at(-1)!;
   assert.equal(bought.coins.gold, 9);
-  assert.deepEqual(efreet.debug?.hp, [120, 110, 200, 120]);
+  assert.deepEqual(efreet.debug?.hp, profiles.efreet.hp);
   act(g, { type: "place", id: efreet.id, to: { x: 4, y: 0 } });
   const before = act(g, { type: "deploy" }).battle;
   const order = { type: "order", order: { x: 0, y: 3 } };
@@ -306,7 +307,7 @@ test("a purchased Wizard can hit both armies in one replayable cast without reve
     const bought = act(g, { type: "buy", role: "wizard" }).battle;
     const wizard = bought.reserve.at(-1)!;
     assert.equal(bought.coins.gold, 9);
-    assert.deepEqual(wizard.debug?.hp, debug ? [60, 90, 170, 170] : undefined);
+    assert.deepEqual(wizard.debug?.hp, debug ? profiles.wizard.hp : undefined);
     act(g, { type: "place", id: wizard.id, to: { x: 3, y: 0 } });
     const guard = act(g, { type: "buy", role: "guard" }).battle.reserve.at(-1)!;
     act(g, { type: "place", id: guard.id, to: { x: 4, y: 1 } });
@@ -318,8 +319,9 @@ test("a purchased Wizard can hit both armies in one replayable cast without reve
     assert.deepEqual(bolt.hits.map(h => square(h.target)), ["F1", "E2"]);
     assert.doesNotMatch(JSON.stringify(bolt), /"(hp|max|slot|armour|debug|roleState)":/);
     if (debug) {
-      // Each also takes one electrical point from the other's contact strike.
-      assert.equal(after.units.find(u => u.id === guard.id)!.debug!.hp[3], 39);
+      // The allied Guard takes the chained bolt and the Knight’s contact strike.
+      assert.deepEqual(after.units.find(u => u.id === guard.id)!.debug!.hp,
+        afterHits(profiles.guard.hp, "wizard", "knight"));
     } else {
       assert.deepEqual(after.events.reduce(afterEvent, before.units), after.units);
     }
@@ -368,7 +370,7 @@ test("both armies can buy and privately place guards, pikemen and ghouls at one 
   for (const side of ["red", "gold"] as const) {
     const army = start.battle.units.filter(u => u.side === side && u.role !== "king");
     assert.deepEqual(army.map(u => u.role), roles);
-    assert.deepEqual(army.map(u => u.debug!.hp), [[210,210,70,60], [80,90,80,90], [90,90,90,90]]);
+    assert.deepEqual(army.map(u => u.debug!.hp), roles.map(role => profiles[role].hp));
     assert.equal(start.battle.coins[side], 7);
   }
   const order = { type: "order", order: { x: 0, y: 3 } };
@@ -392,15 +394,13 @@ test("both armies can privately deploy the support trio and rewind armour withou
       const army = start.battle.units.filter(u => u.side === side && u.role !== "king");
       assert.deepEqual(army.map(u => u.role), roles);
       assert.equal(start.battle.coins[side], 6);
-      if (debug) assert.deepEqual(army.map(u => u.debug!.hp), [
-        [200,200,200,200], [70,60,70,50], [90,90,90,90], [210,210,70,60],
-      ]);
+      if (debug) assert.deepEqual(army.map(u => u.debug!.hp), roles.map(role => profiles[role].hp));
     }
     const order = { type: "order", order: { x: 0, y: 3 } };
     const first = act(g, order).battle;
     assert.ok(first.events.some(e => e.kind === "equip" && e.actor.side === "gold"));
     const guard = first.units.find(u => u.role === "guard" && u.side === "gold")!;
-    assert.deepEqual(guard.debug?.armour, debug ? [20, 20] : undefined);
+    assert.deepEqual(guard.debug?.armour, debug ? [SQUIRE_ARMOUR, SQUIRE_ARMOUR] : undefined);
     if (!debug) assert.doesNotMatch(JSON.stringify(first), /"armour"|"hp"|"roleState"/);
     assert.deepEqual(act(g, { type: "rewind" }).battle, start.battle);
     assert.deepEqual(act(g, order).battle, first);
@@ -415,7 +415,7 @@ test("each wolf purchase adds two independent reserves for one coin, even on the
   assert.equal(v.battle.coins.gold, 0);
   assert.equal(wolves.length, 20);
   assert.equal(new Set(wolves.map(u => u.id)).size, 20);
-  assert.deepEqual(wolves[0]!.debug?.hp, [40, 60, 60, 60]);
+  assert.deepEqual(wolves[0]!.debug?.hp, profiles.wolf.hp);
   assert.equal(g.apply({ type: "buy", role: "wolf", version: v.version }, 0), 400);
   assert.equal(g.apply({ type: "place", id: wolves[0]!.id, to: v.battle.pillars[0], version: v.version }, 0), 400);
   act(g, { type: "place", id: wolves[0]!.id, to: { x: 4, y: 4 } });
@@ -548,8 +548,8 @@ test("royal sleep skips one command, then restores control and the full clock, i
     if (settings.orderSeconds) assert.equal(act(g, { type: "ready" }, 60000).remaining, WINDOW_MS);
     assert.deepEqual(act(g, { type: "rewind" }, 60000).battle, sleep.battle);
     assert.deepEqual(act(g, { type: "advance" }, 60000).battle, again.battle);
-    const strike = act(g, { type: "order", order: { x: 5, y: 0 } }, 60000);
-    assert.deepEqual(strike.battle.events.map(e => e.kind), ["hit", "hold", "sleep"]);
+    const move = act(g, { type: "order", order: { x: 4, y: 1 } }, 60000);
+    assert.deepEqual(move.battle.events.map(e => e.kind), ["move", "hold", "sleep"]);
   }
 });
 
@@ -638,7 +638,7 @@ test("normal responses omit health. Developer mode includes independent pools", 
   const v = act(g, { type: "order", order: { x: 1, y: 3 } });
   assert.doesNotMatch(JSON.stringify(v), /"(hp|max|debug|damage|rule|power|hitsTaken)":/);
   const debug = new Practice(true).view("", 0);
-  assert.deepEqual(king(debug.battle.reserve, "gold")!.debug?.max, [80,80,80,80]);
+  assert.deepEqual(king(debug.battle.reserve, "gold")!.debug?.max, profiles.king.hp);
   const pools = king(debug.battle.reserve, "gold")!.debug!;
   assert.notEqual(pools.max, pools.hp);
 });
