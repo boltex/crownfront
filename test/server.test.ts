@@ -62,7 +62,7 @@ test("the next deployment shows fixed enemies but hides returning pieces and rei
   const next = act(g, { type: "next" });
   assert.deepEqual(next.battle.units.map(u => [square(u), u.side, u.source]), [["G1", "red", "survivor"]]);
   assert.deepEqual(next.battle.events, []);
-  assert.deepEqual(next.battle.coins, { gold: 10 });
+  assert.deepEqual(next.battle.coins, { gold: 11 });
   assert.ok(next.battle.reserve.every(u => u.side === "gold"));
   assert.ok(!JSON.stringify(next).includes(red.id));
   const start = act(g, { type: "deploy" });
@@ -643,25 +643,46 @@ test("survivors stay fixed. Unspent money and unused reserves carry to the next 
   assert.equal(v.battle.front, -1);
   assert.equal(v.canRewind, false);
   assert.equal(v.placementRemaining, DEPLOY_MS);
-  assert.equal(v.battle.coins.gold, 8);
+  assert.equal(v.battle.coins.gold, 9);
   assert.equal(v.battle.reserve.length, 2);
   assert.equal(square(v.battle.units.find(u => u.id === veteran.id)!), "D2");
   for (const to of [null, { x: 1, y: 1 }]) {
     assert.equal(g.apply({ type: "place", id: veteran.id, to, version: v.version }, 301), 400);
   }
   assert.equal(g.apply({ type: "place", id: spare.id, to: { x: 3, y: 1 }, version: v.version }, 301), 400);
-  act(g, { type: "place", id: spare.id, to: { x: 3, y: 2 } }, 302);
-  assert.equal(act(g, { type: "buy", role: "healer" }, 303).battle.coins.gold, 7);
+  assert.equal(g.apply({ type: "place", id: spare.id, to: { x: 3, y: 2 }, version: v.version }, 301), 400);
+  act(g, { type: "place", id: spare.id, to: { x: 0, y: 2 } }, 302);
+  assert.equal(act(g, { type: "buy", role: "healer" }, 303).battle.coins.gold, 8);
 });
 
-test("an outnumbered practice king yields ground under pressure, then runs out of coast", () => {
+function advanceKnights(rows: number[]) {
   const g = new Practice(false, 0, () => 0, {
-    ...DEFAULT_SETTINGS, coast: 3, obstacles: 0, startingCoins: { gold: 2, red: 0 },
+    ...DEFAULT_SETTINGS, coast: 3, obstacles: 0, startingCoins: { gold: rows.length, red: 0 },
   });
-  for (const y of [3, 4]) {
+  for (const y of rows) {
     const id = act(g, { type: "buy", role: "knight" }).battle.reserve.at(-1)!.id;
     act(g, { type: "place", id, to: { x: 4, y } });
   }
+  return g;
+}
+
+test("the practice king spends its levy to stand against two Knights in the next battle", () => {
+  const g = advanceKnights([3, 4]);
+  const hold = { type: "order", order: { x: 0, y: 3 } };
+  act(g, { type: "deploy" });
+  for (let i = 0; i < 3; i++) act(g, hold);
+  const next = act(g, { type: "next" }).battle;
+  assert.equal(next.front, 2);
+  assert.equal(next.mobilization.red.levy, 2);
+  assert.ok(next.units.every(u => u.side === "gold"));
+  const start = act(g, { type: "deploy" }).battle;
+  assert.equal(start.coins.red, 1);
+  assert.equal(square(start.units.find(u => u.side === "red" && u.role === "knight")!), "H1");
+  for (let i = 0; i < 3; i++) assert.equal(act(g, hold).battle.result, undefined);
+});
+
+test("an outnumbered practice king yields ground under pressure, then runs out of coast", () => {
+  const g = advanceKnights([3, 4, 2, 5]);
   // The knights march to G. The second advance is clamped to one column.
   for (const [front, reason] of [[2, "withdrawal"], [3, "withdrawal"], [3, "sea"]] as const) {
     let { battle } = act(g, { type: "deploy" });
@@ -671,7 +692,11 @@ test("an outnumbered practice king yields ground under pressure, then runs out o
     while (!battle.result && battle.turn <= 3) battle = act(g, hold).battle;
     assert.equal(battle.front, front);
     assert.deepEqual(battle.result, { winner: "gold", reason, final: reason === "sea" });
-    if (reason === "withdrawal") act(g, { type: "next" });
+    if (reason === "withdrawal") {
+      const next = act(g, { type: "next" }).battle;
+      assert.equal(next.mobilization.red.columns, front === 2 ? 3 : 2);
+      assert.equal(next.mobilization.red.levy, front === 2 ? 2 : 1);
+    }
   }
 });
 

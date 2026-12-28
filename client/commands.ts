@@ -1,4 +1,4 @@
-import { at, deploymentSpace, friendlyHalf, inside } from "../shared/board.js";
+import { at, deploymentSpace, inDeploymentZone } from "../shared/board.js";
 import type { Cell, Order } from "../shared/board.js";
 import type { Command, View, VisibleUnit } from "../shared/protocol.js";
 
@@ -32,7 +32,7 @@ export class ReserveSelection {
 
 export function placementAt(battle: View["battle"], cell: Cell, selected: string):
     Extract<Command, { type: "place" }> | undefined {
-  if (!inside(cell, battle.settings) || !friendlyHalf(cell, "gold", battle.settings) || at(battle.pillars, cell)) return;
+  if (!inDeploymentZone(battle, "gold", cell) || at(battle.pillars, cell)) return;
   const occupant = at(battle.units, cell);
   if (occupant) {
     if (occupant.side !== "gold" || occupant.source === "survivor") return;

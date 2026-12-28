@@ -11,6 +11,12 @@ export type Role = typeof ROLES[number];
 export type Follower = typeof RECRUITS[number];
 export const recruitCount = (role: Follower) => role === "wolf" ? 2 : 1;
 export type Side = "gold" | "red";
+// All three values follow from public shifts of the front. Purchases stay private.
+export type Mobilization = Record<Side, {
+  columns: number;
+  levy: number;
+  deepestLoss: number;
+}>;
 export type Cell = { x: number; y: number };
 export type Cadaver = Cell & { coin?: true; identity?: { side: Side; role: Role } };
 export type Order = Cell | "withdraw";
@@ -131,19 +137,25 @@ export function cadaversAfter(fallen: Cadaver[], event: Event, update?: CadaverU
   return fallen;
 }
 
-type Board = { units: readonly Piece[]; pillars: readonly Cell[]; settings: FieldSize };
+type Field = { units: readonly Piece[]; pillars: readonly Cell[]; settings: FieldSize };
+type DeploymentBoard = Field & { mobilization: Mobilization };
+
+export function inDeploymentZone({ settings, mobilization }: DeploymentBoard, side: Side, cell: Cell) {
+  return inside(cell, settings) && Math.abs(cell.x - home(side, settings)) < mobilization[side].columns;
+}
 
 // Count only the visible part of the continent. Never fill the last free
 // square with a follower while the king is waiting in reserve.
-export function deploymentSpace({ units, pillars, settings }: Board, side: Side) {
-  const onSide = (c: Cell) => inside(c, settings) && friendlyHalf(c, side, settings);
+export function deploymentSpace(board: DeploymentBoard, side: Side) {
+  const { units, pillars, settings, mobilization } = board;
+  const onSide = (c: Cell) => inDeploymentZone(board, side, c);
   // A haunted pillar and its occupant use a single square.
   const emptyPillars = pillars.filter(p => onSide(p) && !at(units, p));
-  const free = settings.width / 2 * settings.height - units.filter(onSide).length - emptyPillars.length;
+  const free = mobilization[side].columns * settings.height - units.filter(onSide).length - emptyPillars.length;
   return free - (king(units, side) ? 0 : 1);
 }
 
-export function legal({ units, pillars, settings }: Board, side: Side, order: Order): boolean {
+export function legal({ units, pillars, settings }: Field, side: Side, order: Order): boolean {
   const k = king(units, side);
   if (!k || automaticKing(k)) return false;
   if (order === "withdraw") return k.x === home(side, settings);

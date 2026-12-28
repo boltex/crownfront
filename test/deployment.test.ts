@@ -3,7 +3,35 @@ import { test } from "node:test";
 import { placementAt, ReserveSelection } from "../client/commands.js";
 import { Practice } from "../server/practice.js";
 import { at } from "../shared/board.js";
+import { DEFAULT_SETTINGS } from "../shared/settings.js";
 import type { Command } from "../shared/protocol.js";
+
+test("a one-column retreat reserves the last square for the king and leaves extra recruits in reserve", () => {
+  const game = new Practice(false, 0, () => 0, { ...DEFAULT_SETTINGS, obstacles: 0, height: 5 });
+  function send(command: Command) {
+    assert.equal(game.apply({ ...command, version: game.view("", 0).version }, 0), 200);
+    return game.view("", 0).battle;
+  }
+  send({ type: "deploy" });
+  send({ type: "order", order: "withdraw" });
+  const next = send({ type: "next" });
+  const king = next.reserve[0]!;
+  assert.ok(placementAt(next, { x: 1, y: 0 }, king.id));
+  assert.equal(placementAt(next, { x: 2, y: 0 }, king.id), undefined);
+  for (let i = 0; i < 9; i++) {
+    const id = send({ type: "buy", role: "elf" }).reserve.at(-1)!.id;
+    send({ type: "place", id, to: { x: i % 2, y: Math.floor(i / 2) } });
+  }
+  const full = send({ type: "buy", role: "wolf" });
+  const id = full.reserve.at(-1)!.id;
+  const last = { x: 1, y: 4 };
+  assert.equal(placementAt(full, last, id), undefined);
+  assert.ok(placementAt(full, last, king.id));
+  assert.equal(game.apply({ type: "place", id, to: last, version: game.view("", 0).version }, 0), 400);
+  const start = game.view("", DEFAULT_SETTINGS.deploySeconds * 1000).battle;
+  assert.equal(at(start.units, last)?.id, king.id);
+  assert.equal(start.reserve.filter(u => u.side === "gold" && u.role === "wolf").length, 2);
+});
 
 test("selection continues left across purchases and pieces picked up from the field", () => {
   const game = new Practice();

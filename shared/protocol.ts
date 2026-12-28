@@ -1,4 +1,4 @@
-import type { Cell, Deployment, Event, Follower, Order, Piece, Result, Side } from "./board.js";
+import type { Cell, Deployment, Event, Follower, Mobilization, Order, Piece, Result, Side } from "./board.js";
 
 import type { WarSettings } from "./settings.js";
 
@@ -23,6 +23,7 @@ export type View = {
   version: number;
   battle: {
     settings: WarSettings;
+    mobilization: Mobilization;
     units: VisibleUnit[];
     reserve: VisibleUnit[];
     coins: { gold: number; red?: number };

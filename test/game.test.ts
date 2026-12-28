@@ -295,6 +295,10 @@ test("withdrawal stops the queue, shifts survivors, banks the winner's straggler
     assert.deepEqual(n.reserve.map(u => u.id).sort(), ["gold0","gold2","red0"]);
     assert.ok(![...n.units, ...n.reserve].some(u => u.id === "red1"));
     const fresh = nextBattle(n);
+    assert.equal(fresh.mobilization[winner].columns, 1);
+    assert.equal(fresh.mobilization[loser].columns, 4);
+    assert.equal(fresh.coins[loser], b.coins[loser] + 3);
+    assert.equal(fresh.coins[winner], b.coins[winner]);
     assert.equal(fresh.units.length, 2);
     assert.equal(new Set(fresh.units.map(square)).size, 2);
     assert.deepEqual(fresh.reserve.map(u => u.id).sort(), ["gold0","gold2","red0"]);
@@ -309,6 +313,57 @@ test("withdrawal stops the queue, shifts survivors, banks the winner's straggler
   }
 });
 
+test("a counterattack opens the slide plus one column but each homeland column pays a levy just once", () => {
+  let battle = opening({ ...DEFAULT_SETTINGS, obstacles: 0 });
+  function shift(gain: number, gold: number, red: number) {
+    const loser = gain > 0 ? "red" : "gold";
+    const winner = other(loser);
+    deployKing(battle, loser);
+    deployKing(battle, winner);
+    Object.assign(king(battle.units, loser)!, { x: loser === "gold" ? 0 : WIDTH - 1, y: 3 });
+    // Move the leading king to the required depth before the opposing withdrawal.
+    king(battle.units, winner)!.x = WIDTH / 2 + gain - Number(gain > 0);
+    king(battle.units, winner)!.y = 0;
+    const before = structuredClone(battle);
+    const end = resolve(battle, { ...hold(battle), [loser]: "withdraw" });
+    const next = nextBattle(end);
+    assert.deepEqual(battle, before);
+    assert.deepEqual(end.coins, before.coins);
+    assert.equal(next.front, before.front + gain);
+    assert.equal(next.mobilization[winner].columns, 1);
+    assert.equal(next.mobilization[loser].columns, 1 + Math.abs(gain));
+    assert.deepEqual(next.coins, { gold, red });
+    battle = next;
+  }
+  shift(3, 10, 13);  // 0 to +3
+  shift(-2, 10, 13); // +3 to +1, still in Red territory
+  shift(2, 10, 13);  // previously levied ground
+  shift(-5, 12, 13); // +3 to −2, only two new Gold columns
+  shift(5, 12, 13);
+  shift(1, 12, 14);  // +3 to +4
+  assert.equal(opening().mobilization.red.deepestLoss, 0);
+});
+
+test("both camps can recruit and return reserves, the winner only at the rear", () => {
+  for (const side of ["gold", "red"] as const) {
+    const b = flank(unit(side, "knight", side === "gold" ? 7 : 2, 2));
+    const spare = buy(b, side, "healer")!;
+    const loser = other(side);
+    const next = nextBattle(resolve(b, { ...hold(b), [loser]: "withdraw" }));
+    const cell = (depth: number, y: number) => ({ x: side === "gold" ? depth : WIDTH - 1 - depth, y });
+    const recruit = buy(next, side, "monk")!;
+    assert.ok(!place(next, side, spare.id, cell(1, 0)));
+    assert.ok(!place(next, side, recruit.id, cell(1, 1)));
+    assert.ok(place(next, side, spare.id, cell(0, 0)));
+    assert.ok(place(next, side, recruit.id, cell(0, 1)));
+    assert.ok(!place(next, side, recruit.id, cell(1, 1)));
+    assert.ok(place(next, side, recruit.id, null));
+    const defender = buy(next, loser, "guard")!;
+    assert.ok(!place(next, loser, defender.id, cell(5, 0)));
+    assert.ok(place(next, loser, defender.id, cell(6, 0)));
+  }
+});
+
 test("the minimum advance is one, and the first withdrawal wins priority even if both kings retreat", () => {
   const b = flank();
   assert.equal(advance(b, "red"), -1);
@@ -316,6 +371,29 @@ test("the minimum advance is one, and the first withdrawal wins priority even if
   const n = resolve(b, { gold: "withdraw", red: "withdraw" });
   assert.equal(n.front, -1);
   assert.equal(n.result?.winner, "red");
+});
+
+test("a full opening advance reaches the coast and lets the defender deploy across midfield", () => {
+  for (const winner of ["gold", "red"] as const) {
+    const loser = other(winner);
+    const lead = unit(winner, "knight", winner === "gold" ? 9 : 0, 3);
+    const b = flank(lead);
+    const end = resolve(b, { ...hold(b), [loser]: "withdraw" });
+    assert.equal(end.front, winner === "gold" ? 5 : -5);
+    const next = nextBattle(end);
+    assert.equal(next.mobilization[winner].columns, 1);
+    assert.equal(next.mobilization[loser].columns, 6);
+    assert.equal(next.coins[loser], b.coins[loser] + 5);
+    const guard = buy(next, loser, "guard")!;
+    const x = winner === "gold" ? 4 : 5;
+    assert.ok(!place(next, loser, guard.id, { x, y: 3 })); // The Knight holds this square.
+    assert.ok(!place(next, loser, guard.id, { x: winner === "gold" ? 3 : 6, y: 2 }));
+    assert.ok(place(next, loser, guard.id, { x, y: 2 }));
+    deployKing(next, winner);
+    deployKing(next, loser);
+    assert.deepEqual(resolve(next, { ...hold(next), [loser]: "withdraw" }).result,
+      { winner, reason: "sea", final: true });
+  }
 });
 
 test("reaching either coast allows a last stand. The next retreat into the sea loses the war", () => {
@@ -327,6 +405,8 @@ test("reaching either coast allows a last stand. The next retreat into the sea l
     assert.equal(n.front, direction * COAST);
     assert.equal(n.result?.final, false);
     const fresh = nextBattle(n);
+    assert.equal(fresh.mobilization[side].columns, 2);
+    assert.equal(fresh.mobilization[side].levy, 1);
     deployKing(fresh, "gold");
     deployKing(fresh, "red");
     const k = king(fresh.units, side)!;
@@ -765,8 +845,9 @@ test("raised skeletons follow the same survivor and reserve rules as other follo
   assert.equal(square(fixed), "A4");
   assert.ok(!place(next, "gold", fixed.id, null));
   assert.ok(!place(next, "gold", banked.id, { x: 1, y: 3 })); // The caster survived on B4.
-  assert.ok(place(next, "gold", banked.id, { x: 2, y: 3 }));
-  assert.deepEqual(next.coins, b.coins);
+  assert.ok(!place(next, "gold", banked.id, { x: 2, y: 3 }));
+  assert.ok(place(next, "gold", banked.id, { x: 0, y: 2 }));
+  assert.deepEqual(next.coins, { gold: b.coins.gold, red: b.coins.red + 1 });
 });
 
 test("mercenaries retreat even in company, but fight at exactly the courage threshold", () => {
@@ -1301,7 +1382,7 @@ test("a field shift can bring a Barbarian to the edge and a banked Berserker kee
   const returned = next.reserve.find(u => u.id === veteran.id)!;
   assert.equal(returned.role, "berserker");
   assert.deepEqual(returned.hp, survivor.hp);
-  assert.ok(place(next, "gold", returned.id, { x: 1, y: 1 }));
+  assert.ok(place(next, "gold", returned.id, { x: 0, y: 1 }));
 });
 
 test("a Sorcerer's extra march transforms the same piece before its ordinary slot", () => {
@@ -1829,9 +1910,9 @@ test("an incoming boulder allows a king to dodge or a Priest to revive it before
 
 test("withdrawal shifts a pending shot through deployment and a newly deployed piece can be hit", () => {
   const b = flank();
-  b.boulders = [{ x: 5, y: 3 }];
+  b.boulders = [{ x: 1, y: 0 }];
   const end = resolve(b, { ...hold(b), red: "withdraw" });
-  assert.deepEqual(end.boulders, [{ x: 4, y: 3 }]);
+  assert.deepEqual(end.boulders, [{ x: 0, y: 0 }]);
   assert.deepEqual(end.events.reduce(bouldersAfter, b.boulders), end.boulders);
   const fresh = nextBattle(end);
   deployKing(fresh, "gold");

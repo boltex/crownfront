@@ -1,5 +1,5 @@
 import {
-  at, atSea, automaticKing, bouldersAfter, deploymentSpace, fallenAfter, FOLLOWER_COST, inside, king, legal, owner,
+  at, atSea, automaticKing, bouldersAfter, deploymentSpace, fallenAfter, FOLLOWER_COST, inDeploymentZone, inside, king, legal, owner,
   pillarsAfter, recruitCount, RECRUITS, ROLES, same, square, steps
 } from "../shared/board.js";
 import type { Cell, Order, Role } from "../shared/board.js";
@@ -280,9 +280,10 @@ function drawBoard() {
     const active = commander && u === commander;
     const pillar = at(pillars, cell);
     const placement = deploying ? placementAt(battle, cell, selection.id) : undefined;
+    const outsideZone = deploying && !inDeploymentZone(battle, "gold", cell);
     const choice = !playing && !deploying && !battle.result && legal(view.battle, "gold", cell);
     button.className = ["cell", (cell.x + cell.y) % 2 ? "dark" : "",
-      deploying && cell.x >= width / 2 ? "enemyHalf" : "",
+      outsideZone ? "outside-zone" : "",
       pillar && !u ? "blocked" : placement?.to ? "available" : placement ? "returnable" : "",
       active ? "selected" : choice ? u ? "attack" : "choice" : "",
       !playing && queued && queued !== "withdraw" && same(queued, cell) ? "queued" : ""].join(" ");
@@ -290,7 +291,7 @@ function drawBoard() {
     const info = (pillar ? " · Pillar" : "") + (u ? " · " + identity + (deploying ? " · " + u.source : "") : "");
     const label = location + info + (u?.asleep ? " · Asleep" : "") + (u?.possessed ? " · Possessed" : "") +
       (count ? " · " + count + " fallen" : "") +
-      (placement?.to === null ? " · Return to reserve" : "") +
+      (outsideZone ? " · Outside deployment zone" : placement?.to === null ? " · Return to reserve" : "") +
       (choice ? active ? " · Hold" : u ? " · Strike" : " · Step" : "");
     button.title = placement?.to ? "" : label;
     const shadow = at(boulders, cell) ? " · Centre of a shadow"
@@ -424,14 +425,17 @@ function deployment() {
   const ready = reserve.find(u => u.id === selection.id);
   el("purse").innerHTML = icon("coin") + coins.gold + (coins.gold === 1 ? " coin" : " coins");
   for (const offer of el("offers").querySelectorAll("button")) offer.disabled = coins.gold < FOLLOWER_COST;
-  const lastFile = String.fromCharCode(64 + view.battle.settings.width / 2);
+  const { columns, levy } = view.battle.mobilization.gold;
+  const zone = columns === 1 ? "column A" : "columns A–" + String.fromCharCode(64 + columns);
   const full = deploymentSpace(view.battle, "gold") === 0;
   const instruction = full && !king(draft, "gold") ? "The last open square is reserved for your king."
-    : full ? "Your half is full. Extra recruits stay in reserve."
-      : ready ? "Place your piece in A–" + lastFile + " or choose another reserve icon."
-        : coins.gold >= FOLLOWER_COST ? "Buy a follower or begin battle." : "Your reserve is empty.";
+    : full ? "Deployment zone full. Extra recruits stay in reserve."
+      : ready ? "Deploy in " + zone + "."
+        : coins.gold >= FOLLOWER_COST ? "Recruit for " + zone + " or begin battle." : "Your reserve is empty.";
   const fixed = draft.some(u => u.side === "gold" && u.source === "survivor");
-  el("hint").textContent = instruction + " Tap a placed piece to pick it up." +
+  const placed = draft.some(u => u.side === "gold" && u.source !== "survivor");
+  el("hint").textContent = (levy ? "Homeland levy +" + levy + ". " : "") + instruction +
+    (placed ? " Tap a placed piece to pick it up." : "") +
     (fixed ? " Survivors (◆) stay put." : "");
   actionButton(icon("swords") + " Begin battle", () => {
     sounds.unlock();
@@ -663,6 +667,11 @@ async function send(command: Command | { type: "new"; settings: WarSettings } | 
     placementDeadline = view.placementRemaining === null ? null : now + view.placementRemaining;
     updateClock();
     const sameDeployment = previous?.deploying && previous.id === view.id && view.deploying;
+    if (view.deploying && !sameDeployment && view.battle.round > 1) {
+      cells[cursorIndex]!.button.tabIndex = -1;
+      const { width, height } = view.battle.settings;
+      cursorIndex = width * Math.floor((height - 1) / 2);
+    }
     selection.update(view.deploying ? view.battle.reserve : [], sameDeployment ? previous.battle.reserve : undefined);
     if (previous?.id === view.id && previous.battle.round === view.battle.round &&
       previous.battle.turn + 1 === view.battle.turn) {

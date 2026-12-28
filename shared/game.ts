@@ -1,8 +1,8 @@
-import { at, atSea, automaticKing, bouldersAfter, cadaversAfter, deploymentSpace, FOLLOWER_COST, friendlyHalf, home, inside, king, legal,
+import { at, atSea, automaticKing, bouldersAfter, cadaversAfter, deploymentSpace, FOLLOWER_COST, home, inDeploymentZone, inside, king, legal,
   other, owner, pillarsAfter, recruitCount, RECRUITS, same } from "./board.js";
 import { DEFAULT_SETTINGS, fieldCells, openingPillars } from "./settings.js";
 import type { WarSettings } from "./settings.js";
-import type { Cadaver, Cell, Deployment, Event, Order, Piece, Result, Role, Side } from "./board.js";
+import type { Cadaver, Cell, Deployment, Event, Mobilization, Order, Piece, Result, Role, Side } from "./board.js";
 import type { Pools } from "./protocol.js";
 import { boulderDamage, FED_GHOUL_HP, followOrder, promotion, rules } from "./rules.js";
 import type { Decision, RoleState } from "./rules.js";
@@ -24,6 +24,7 @@ export type Unit = Piece & {
 
 export type Battle = {
   settings: WarSettings;
+  mobilization: Mobilization;
   units: Unit[];
   reserve: Unit[];
   coins: Record<Side, number>;
@@ -139,6 +140,10 @@ function createUnit(side: Side, role: Role, slot: number, round: number, coin = 
 
 export function opening(settings: WarSettings = DEFAULT_SETTINGS): Battle {
   return {
+    mobilization: {
+      gold: { columns: settings.width / 2, levy: 0, deepestLoss: 0 },
+      red: { columns: settings.width / 2, levy: 0, deepestLoss: 0 },
+    },
     units: [], reserve: [createUnit("gold", "king", 0, 1), createUnit("red", "king", 0, 1)],
     settings, coins: { ...settings.startingCoins }, fallen: [], pillars: openingPillars(settings), boulders: [],
     first: "gold", round: 1, turn: 1, front: 0, events: [],
@@ -177,7 +182,7 @@ export function place(b: Battle, side: Side, id: string, to: Cell | null): boole
     b.reserve.push(u);
     return true;
   }
-  if (!inside(to, b.settings) || !friendlyHalf(to, side, b.settings) || at(b.pillars, to)) return false;
+  if (!inDeploymentZone(b, side, to) || at(b.pillars, to)) return false;
   const { x, y } = to;
   const other = at(b.units, to);
   if (other && (!active || other.side !== side || other.source === "survivor")) return false;
@@ -196,7 +201,7 @@ export function place(b: Battle, side: Side, id: string, to: Cell | null): boole
 }
 
 export const freeCells = (b: Battle, side: Side) =>
-  fieldCells(b.settings).filter(c => friendlyHalf(c, side, b.settings) && !at(b.units, c) && !at(b.pillars, c));
+  fieldCells(b.settings).filter(c => inDeploymentZone(b, side, c) && !at(b.units, c) && !at(b.pillars, c));
 
 export function deployKing(b: Battle, side: Side) {
   if (king(b.units, side)) return;
@@ -219,9 +224,10 @@ export function nextBattle(previous: Battle): Battle {
     u.x = u.y = -1;
     restore(u);
   }
-  const { settings } = previous;
-  const coins = { gold: previous.coins.gold + settings.income.gold, red: previous.coins.red + settings.income.red };
-  return { settings, units, reserve, coins, fallen: [...previous.fallen], pillars: [...previous.pillars],
+  const { settings, mobilization } = previous;
+  const budget = (side: Side) => previous.coins[side] + settings.income[side] + mobilization[side].levy;
+  const coins = { gold: budget("gold"), red: budget("red") };
+  return { settings, mobilization, units, reserve, coins, fallen: [...previous.fallen], pillars: [...previous.pillars],
     boulders: [...previous.boulders],
     front: previous.front, first: previous.first, round: previous.round + 1, turn: 1, events: [] };
 }
@@ -288,6 +294,21 @@ function eject(b: Battle, host: Unit) {
   record(b, { kind: "eject", actor, ghost: { ...piece(ghost), source: ghost.source }, banked: !cell });
 }
 
+// Both armies get a rear column. The defender adds the actual slide, even
+// beyond midfield. Only newly lost homeland counts toward the levy.
+function mobilize(b: Battle, front: number): Mobilization {
+  const gain = front - b.front;
+  const loser = gain > 0 ? "red" : "gold";
+  function camp(side: Side) {
+    const direction = side === "gold" ? -1 : 1;
+    const previous = Math.max(b.mobilization[side].deepestLoss, direction * b.front);
+    const deepestLoss = Math.max(previous, direction * front);
+    const columns = side === loser ? 1 + Math.abs(gain) : 1;
+    return { columns, levy: deepestLoss - previous, deepestLoss };
+  }
+  return { gold: camp("gold"), red: camp("red") };
+}
+
 function withdraw(b: Battle, actor: Unit) {
   // A possessed King has crossed the captor's rear edge. Capture ends
   // the war immediately, even on the coast or on the final controlled action.
@@ -323,6 +344,7 @@ function withdraw(b: Battle, actor: Unit) {
   const { coast } = b.settings;
   const front = Math.max(-coast, Math.min(coast, b.front + advance(b, winner)));
   const gain = front - b.front;
+  b.mobilization = mobilize(b, front);
   b.front = front;
   const banked: Piece[] = [];
   const lost: Unit[] = [];
@@ -335,19 +357,17 @@ function withdraw(b: Battle, actor: Unit) {
       banked.push(piece(u));
       b.reserve.push(u);
     } else {
-    lost.push(u);
+      lost.push(u);
     }
     return false;
   });
   const shift = { kind: "shift", gain, banked, lost: lost.map(piece) } as const;
-  // A dense army can advance past its own king and leave its entire new
-  // deployment zone occupied. Send one rear follower along with the king.
+  // A dense army can advance past its king and fill the new rear column.
+  // Reserve one follower on that column, preferring the king's own side.
   const pillars = pillarsAfter(b.pillars, shift);
   if (deploymentSpace({ ...b, pillars }, winner) < 0) {
-    const rear = home(winner, b.settings);
-    const [escort] = b.units.filter(u => friendlyHalf(u, winner, b.settings) && !at(pillars, u))
-      .sort((a, c) => Number(c.side === winner) - Number(a.side === winner) ||
-        Math.abs(a.x - rear) - Math.abs(c.x - rear));
+    const rear = b.units.filter(u => inDeploymentZone(b, winner, u) && !at(pillars, u));
+    const escort = rear.find(u => u.side === winner) ?? rear[0];
     if (escort) {
       banked.push({ ...piece(escort), x: escort.x + gain });
       b.units.splice(b.units.indexOf(escort), 1);
