@@ -1890,8 +1890,43 @@ test("sleep follows survivors through a shift and clears on return from reserve"
   assert.equal(end.reserve.find(u => u.id === rear.id)?.asleep, true);
 });
 
+test("a new Catapult needs two crewed activations to load every boulder, including the first", () => {
+  const b = flank();
+  const engine = buy(b, "gold", "catapult")!;
+  assert.ok(place(b, "gold", engine.id, { x: 0, y: 1 }));
+  const first = resolve(b, hold(b));
+  const second = resolve(first, hold(first));
+  const third = resolve(second, hold(second));
+  const fourth = resolve(third, { ...hold(third), red: { x: 8, y: 6 } });
+  const fifth = resolve(fourth, hold(fourth));
+  const sixth = resolve(fifth, hold(fifth));
+  const turns = [first, second, third, fourth, fifth, sixth];
+  assert.deepEqual(turns.map(t => t.events.at(-1)?.kind),
+    ["reload", "reload", "launch", "reload", "reload", "launch"]);
+  assert.deepEqual(turns.map(t => t.boulders.length), [0, 0, 1, 0, 0, 1]);
+});
+
+test("returning Catapults start unloaded while survivors keep their loading progress", () => {
+  const b = flank();
+  const rear = buy(b, "gold", "catapult")!;
+  const front = buy(b, "gold", "catapult")!;
+  assert.ok(place(b, "gold", rear.id, { x: 0, y: 1 }));
+  assert.ok(place(b, "gold", front.id, { x: 1, y: 1 }));
+  const loading = resolve(b, hold(b));
+  const next = nextBattle(resolve(loading, { ...hold(loading), red: "withdraw" }));
+  assert.ok(place(next, "gold", king(next.reserve, "gold")!.id, { x: 0, y: 2 }));
+  assert.ok(place(next, "gold", rear.id, { x: 0, y: 3 }));
+  deployKing(next, "red");
+  const first = resolve(next, hold(next));
+  const second = resolve(first, hold(first));
+  const third = resolve(second, { ...hold(second), red: { x: 8, y: 3 } });
+  const shots = (turn: Battle) => turn.events.flatMap(e => e.kind === "launch" ? [e.actor.id] : []);
+  assert.deepEqual([shots(first), shots(second), shots(third)], [[], [front.id], [rear.id]]);
+});
+
 test("a Catapult can aim between enemies and prefers a direct hit on equal coverage", () => {
   const engine = unit("gold", "catapult", 1, 3);
+  engine.roleState = { reload: 0 };
   const b = flank(engine, unit("red", "knight", 5, 2), unit("red", "knight", 7, 4, 2));
   king(b.units, "gold")!.y = 3;
   const shot = rules.catapult(engine, b);
@@ -1910,6 +1945,7 @@ test("a shot outlives a wrecked Catapult and follows neither king nor launcher",
   assert.deepEqual(engine.hp, [40, 80, 40, 80]);
   assert.equal(engine.coin, undefined);
   assert.ok(place(b, "gold", engine.id, { x: 4, y: 3 }));
+  engine.roleState = { reload: 0 };
   engine.hp[0] = 25;
   const launched = resolve(b, hold(b));
   assert.deepEqual(launched.events.map(e => e.kind), ["hold", "hold", "launch", "hit"]);
@@ -1998,6 +2034,7 @@ test("an off-field landing still splashes the edge and consumes the shot", () =>
 
 test("a Catapult needs at least one awake neighbour of an eligible allied race", () => {
   const engine = unit("gold", "catapult", 3, 3);
+  engine.roleState = { reload: 0 };
   for (const role of ROLES) {
     const helper = unit("gold", role, 4, 4, 2);
     const b = position(engine, helper, unit("red", "king", 9, 6));
@@ -2033,15 +2070,13 @@ test("neighbouring Catapults and enemies cannot operate an unattended Catapult",
   assert.deepEqual(n.boulders, []);
 });
 
-test("a king can crew diagonally, step away mid-reload and return to finish cranking", () => {
+test("a king can crew diagonally, step away during the first load and return to finish cranking", () => {
   const b = flank(unit("gold", "catapult", 2, 2));
   const crew = { x: 1, y: 1 };
   const first = resolve(b, { gold: crew, red: hold(b).red });
-  assert.deepEqual(first.events.map(e => e.kind), ["move", "hold", "launch"]);
-  const second = resolve(first, { ...hold(first), red: { x: 8, y: 6 } });
-  assert.deepEqual(second.events.map(e => e.kind), ["move", "hold", "impact", "reload"]);
-  const paused = resolve(second, { ...hold(second), gold: { x: 0, y: 0 } });
-  assert.deepEqual(paused.events.map(e => e.kind), ["move", "hold"]);
+  assert.deepEqual(first.events.map(e => e.kind), ["move", "hold", "reload"]);
+  const paused = resolve(first, { ...hold(first), gold: { x: 0, y: 0 } });
+  assert.deepEqual(paused.events.map(e => e.kind), ["hold", "move"]);
   assert.equal(paused.units.find(u => u.role === "catapult")!.roleState?.reload, 1);
   const resumed = resolve(paused, { ...hold(paused), gold: crew });
   assert.equal(resumed.events.at(-1)?.kind, "reload");
@@ -2049,7 +2084,9 @@ test("a king can crew diagonally, step away mid-reload and return to finish cran
 });
 
 test("a Catapult rechecks its crew after earlier actions and an airborne boulder still lands", () => {
-  const b = flank(unit("gold", "catapult", 2, 3), unit("gold", "knight", 3, 3, 2));
+  const engine = unit("gold", "catapult", 2, 3);
+  engine.roleState = { reload: 0 };
+  const b = flank(engine, unit("gold", "knight", 3, 3, 2));
   const first = resolve(b, hold(b));
   assert.deepEqual(first.events.slice(2).map(e => e.kind), ["launch", "move"]);
   const second = resolve(first, { ...hold(first), red: { x: 8, y: 6 } });

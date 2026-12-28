@@ -254,14 +254,21 @@ test("Catapult warnings survive private deployment and replay and disappear on r
   const bought = act(g, { type: "buy", role: "catapult" }).battle;
   assert.equal(bought.coins.gold, 9);
   act(g, { type: "place", id: bought.reserve.at(-1)!.id, to: { x: 1, y: 3 } });
-  const before = act(g, { type: "deploy" }).battle;
+  act(g, { type: "deploy" });
   const order = { type: "order", order: { x: 0, y: 3 } };
+  const loading = act(g, order).battle;
+  const before = act(g, order).battle;
+  for (const turn of [loading, before]) {
+    assert.ok(turn.events.some(e => e.kind === "reload"));
+    assert.deepEqual(turn.boulders, []);
+  }
   const fired = act(g, order).battle;
-  assert.deepEqual(fired.boulders, [{ x: 5, y: 0 }]);
+  // The Knight has moved twice by the time the Catapult takes aim.
+  assert.deepEqual(fired.boulders, [{ x: 3, y: 2 }]);
   assert.deepEqual(act(g, { type: "rewind" }).battle, before);
   assert.deepEqual(act(g, order).battle, fired);
   const end = act(g, { type: "order", order: "withdraw" }).battle;
-  assert.deepEqual(end.boulders, [{ x: 6, y: 0 }]);
+  assert.deepEqual(end.boulders, [{ x: 6, y: 2 }]);
   const placement = act(g, { type: "next" }).battle;
   assert.deepEqual(placement.boulders, end.boulders);
   assert.deepEqual(placement.events, []);

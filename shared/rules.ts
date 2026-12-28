@@ -257,7 +257,9 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
     const crew = field.units.some(u =>
       u.side === actor.side && !u.asleep && steps(actor, u) === 1 && traits.canCrewCatapult(u.role));
     if (!crew) return { kind: "skip" };
-    const reload = actor.roleState?.reload ?? 0;
+    // Recruits and returning reserves have no progress. A survivor keeps
+    // its remaining load time, including zero when ready to fire.
+    const reload = actor.roleState?.reload ?? stats.catapult.reload;
     if (reload > 0) return { kind: "reload", nextState: { reload: reload - 1 } };
     const center = aimCatapult(actor, field);
     if (!center) return { kind: "hold" };
