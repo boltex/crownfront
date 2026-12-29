@@ -53,11 +53,17 @@ export const SORCERER_RANGE = 2;
 export const NECROMANCER_RANGE = 2;
 export const BEAST_POUNCE_STEPS = 2;
 
-// Health thresholds stay fixed as healing fatigue lowers a unit's maxima.
+// Use starting HP so healing fatigue never lowers a retreat threshold.
+function halfStartingHP(role: Role): Readonly<Pools> {
+  const [cut, bruise, fire, shock] = profiles[role].hp;
+  return [cut / 2, bruise / 2, fire / 2, shock / 2];
+}
+
 export const retreatHP = {
   standard: [55, 55, 35, 35],
-  priest: [35, 25, 60, 25],
-  sorcerer: [25, 35, 65, 65],
+  healer: halfStartingHP("healer"),
+  priest: halfStartingHP("priest"),
+  sorcerer: halfStartingHP("sorcerer"),
   beast: 70,
 } as const;
 

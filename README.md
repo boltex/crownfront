@@ -121,7 +121,9 @@ To add a role, register it in `RECRUITS` if it can be bought or directly in `ROL
 
 ### Tuning combat
 
-Edit `shared/stats.ts` to change starting HP or damage. Both use the same channel order — laceration, contusion, fire, electricity. Damage is per hit on one target. A unit dies when **any** channel reaches zero or below. Check the separate retreat thresholds when lowering starting HP.
+Edit `shared/stats.ts` to change starting HP or damage. Both use the same channel order — laceration, contusion, fire, electricity. Damage is per hit on one target. A unit dies when **any** channel reaches zero or below. Check the fixed retreat thresholds when lowering starting HP. The Healer, Priest and Sorcerer automatically retreat below half of any starting pool, even as healing fatigue reduces their maximum HP.
+
+A Healer who stays to heal gives a wounded friendly King priority on any of the eight adjacent squares. Otherwise the Healer seeks the nearest eligible patient. Each awake friendly Healer adjacent to the acting Healer adds 25% of the base heal.
 
 Each Squire can prompt one contact strike using the assisted fighter’s damage profile. Two Squires can prompt the same awake fighter twice in a turn if an enemy is still adjacent each time. The fighter keeps its regular activation, and armour never stacks. The Efreet’s flaming sword always carries through to the next square, friend or foe. The Samurai saves its sweep for a full activation.
 

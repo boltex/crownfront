@@ -199,6 +199,7 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
   },
 
   healer(actor, field) {
+    if (lowHealth(actor, stats.retreatHP.healer)) return retreat(actor, field);
     const helpers = field.units.filter(u =>
       u.side === actor.side && u.role === "healer" && !u.asleep && steps(actor, u) === 1);
     return tendWounds(actor, field, 1 + helpers.length * stats.HEALER_BONUS);
@@ -543,13 +544,18 @@ function nearestEscort(actor: Actor, units: readonly Actor[]) {
 }
 
 /**
- * Healers and Shamans seek the nearest wounded ally of a different role.
+ * Both seek the nearest wounded ally of a different role. Only Healers
+ * give a wounded King at contact priority over a closer patient.
  * Without a patient they escort an ally. Strength multiplies the base heal.
  * Shamans pay the cost from each health channel only when they heal at contact.
  */
 function tendWounds(actor: Actor, field: Field, strength: number, cost = 0): Decision {
-  const patient = nearest(actor, field.units.filter(u =>
-    u.side === actor.side && u.role !== actor.role && traits.healable(u.role) && wounded(u)));
+  const patients = field.units.filter(u =>
+    u.side === actor.side && u.role !== actor.role && traits.healable(u.role) && wounded(u));
+  const adjacentKing = actor.role === "healer"
+    ? patients.find(u => u.role === "king" && steps(actor, u) === 1)
+    : undefined;
+  const patient = adjacentKing ?? nearest(actor, patients);
   const target = patient ?? nearestEscort(actor, field.units.filter(u => traits.healable(u.role)));
   if (!target) return retreat(actor, field);
   if (steps(actor, target) > 1) return walk(actor, target, field);

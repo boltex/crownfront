@@ -2505,6 +2505,50 @@ test("a Samurai completes its sweep and steps onto the fallen king's square", ()
   assert.equal(n.units.filter(u => u.side === "red").length, 0);
 });
 
+test("only the Healer gives a wounded King at diagonal contact priority over a closer patient", () => {
+  for (const role of ["healer", "shaman"] as const) {
+    const caster = unit("gold", role, 1, 1);
+    const guard = unit("gold", "guard", 1, 2, 2);
+    const b = flank(caster, guard);
+    const crown = king(b.units, "gold")!;
+    guard.hp[0]--;
+    crown.hp[3]--;
+    const action = rules[role](caster, b);
+    assert.equal(action.kind, "heal");
+    assert.equal(action.target.id, role === "healer" ? crown.id : guard.id);
+  }
+});
+
+test("a healthy adjacent King or a distant wounded King cannot distract a Healer from a nearby patient", () => {
+  const healer = unit("gold", "healer", 1, 1);
+  const guard = unit("gold", "guard", 2, 2, 2);
+  const b = flank(healer, guard);
+  const crown = king(b.units, "gold")!;
+  guard.hp[1]--;
+  for (const adjacent of [true, false]) {
+    crown.y = adjacent ? 1 : 3;
+    crown.hp[0] = crown.max[0] - (adjacent ? 0 : 1);
+    const action = rules.healer(healer, b);
+    assert.equal(action.kind, "heal");
+    assert.equal(action.target.id, guard.id);
+  }
+});
+
+test("a Healer retreats before treating the King only below half of any starting pool, even after fatigue", () => {
+  for (const channel of [0, 1, 2, 3] as const) {
+    const healer = unit("gold", "healer", 1, 1);
+    const b = flank(healer);
+    king(b.units, "gold")!.hp[0]--;
+    healer.max[channel] -= 4;
+    healer.hp[channel] = Math.ceil(profiles.healer.hp[channel] / 2);
+    assert.equal(rules.healer(healer, b).kind, "heal");
+    healer.hp[channel]--;
+    assert.deepEqual(rules.healer(healer, b), { kind: "move", to: { x: 0, y: 1 } });
+    healer.x = 0;
+    assert.equal(rules.healer(healer, b).kind, "withdraw");
+  }
+});
+
 test("only healers next to the acting healer on the same side boost a heal, with one fatigue cost", () => {
   const b = flank(unit("gold", "healer", 1, 1), unit("gold", "healer", 2, 2, 2),
     unit("gold", "healer", 5, 5, 3), unit("red", "healer", 2, 1));
