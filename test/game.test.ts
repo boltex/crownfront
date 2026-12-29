@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { afterEvent, describe } from "../client/playback.js";
-import { DEFAULT_SETTINGS } from "../shared/settings.js";
+import { DEFAULT_SETTINGS, stalemateLimit } from "../shared/settings.js";
 import { automaticKing, bouldersAfter, deploymentSpace, fallenAfter, inside, king, legal, other, pillarsAfter, ROLES, square } from "../shared/board.js";
 import type { Cell, Role, Side } from "../shared/board.js";
 import { aiOrder, deployAI } from "../server/ai.js";
@@ -79,14 +79,135 @@ test("fresh followers with allies and targets never retreat on their first actio
   }
 });
 
-test("only unoccupied neighbours, adjacent enemies and the king's square are legal", () => {
+test("a king can hold, step or swap only within one square", () => {
   const u = formation();
   assert.ok(legal(u, "gold", { x: 1, y: 3 }));
   assert.ok(legal(u, "gold", { x: 0, y: 2 }));
-  assert.ok(!legal(u, "gold", { x: 2, y: 4 }));
+  assert.ok(legal(u, "gold", { x: 2, y: 4 }));
   assert.ok(!legal(u, "gold", { x: 3, y: 3 }));
   assert.ok(!legal(u, "gold", { x: 1.5, y: 3 }));
   assert.ok(!legal(u, "gold", "withdraw"));
+});
+
+test("a king can escape a full ring of supporters in any direction, with both pieces in one replay event", () => {
+  const b = position(unit("gold", "king", 1, 3), unit("red", "king", 9, 3));
+  for (let x = 0; x <= 2; x++) for (let y = 2; y <= 4; y++) {
+    if (x !== 1 || y !== 3) b.units.push(unit("gold", b.units.length % 2 ? "healer" : "shaman", x, y, b.units.length - 1));
+  }
+  for (const ally of b.units.slice(2)) {
+    const n = resolve(b, { ...hold(b), gold: publicCell(ally) });
+    const swap = n.events[0]!;
+    assert.equal(swap.kind, "swap");
+    assert.equal(swap.ally.id, ally.id);
+    assert.match(describe(swap), /traded places/);
+    const frame = afterEvent(b.units.map(visible), swap);
+    assert.equal(square(king(frame, "gold")!), square(ally));
+    assert.equal(square(frame.find(u => u.id === ally.id)!), "B4");
+    assert.deepEqual(n.events.reduce(afterEvent, b.units.map(visible)), n.units.map(visible));
+    assert.deepEqual(actorIds(n), initiative(b).map(u => u.id));
+    assert.equal(legal(n, "gold", "withdraw"), ally.x === 0);
+  }
+});
+
+test("the second king hits the ally who made way, and that ally fights from the king's old square", () => {
+  const knight = unit("gold", "knight", 2, 2);
+  const b = position(unit("gold", "king", 3, 3), unit("red", "king", 4, 3), knight);
+  const n = resolve(b, { gold: publicCell(knight), red: { x: 3, y: 3 } });
+  assert.deepEqual(n.events.map(e => e.kind), ["swap", "hit", "hit"]);
+  assert.deepEqual(n.units.find(u => u.id === knight.id)!.hp, afterHits(knight.hp, "king"));
+  assert.deepEqual(king(n.units, "red")!.hp, afterHits(profiles.king.hp, "knight"));
+  assert.deepEqual(king(n.units, "gold")!.hp, profiles.king.hp);
+});
+
+test("an allied Catapult or Ghost in a pillar blocks a swap, but an enemy Catapult can be struck", () => {
+  const engine = unit("gold", "catapult", 1, 0);
+  const ghost = unit("gold", "ghost", 1, 1, 2);
+  const b = flank(engine, ghost);
+  assert.ok(legal(b, "gold", ghost));
+  b.pillars = [publicCell(ghost)];
+  for (const ally of [engine, ghost]) {
+    assert.ok(!legal(b, "gold", ally));
+    assert.throws(() => resolve(b, { ...hold(b), gold: publicCell(ally) }), /Illegal order/);
+  }
+  engine.side = "red";
+  assert.equal(resolve(b, { ...hold(b), gold: publicCell(engine) }).events[0]!.kind, "hit");
+});
+
+test("a swap can promote a Barbarian before its slot without waking it", () => {
+  const ally = unit("gold", "barbarian", 8, 2);
+  ally.asleep = true;
+  const b = position(unit("gold", "king", 9, 3), unit("red", "king", 6, 5), ally);
+  const n = resolve(b, { ...hold(b), gold: publicCell(ally) });
+  assert.deepEqual(n.events.map(e => e.kind), ["swap", "transform", "hold", "wake"]);
+  assert.equal(n.units.find(u => u.id === ally.id)!.role, "berserker");
+  assert.deepEqual(n.events.reduce(afterEvent, b.units.map(visible)), n.units.map(visible));
+});
+
+test("repeated royal swaps inside a support formation draw the war on the twelfth quiet turn", () => {
+  let b = flank(unit("gold", "healer", 1, 0), unit("gold", "shaman", 1, 1, 2),
+    unit("red", "healer", 8, 6), unit("red", "shaman", 8, 5, 2));
+  for (let turn = 1; turn <= 12; turn++) {
+    assert.equal(b.result, undefined);
+    const ally = b.units.find(u => u.side === "gold" && u.role === "healer")!;
+    b = resolve(b, { ...hold(b), gold: publicCell(ally) });
+    assert.equal(b.inactiveTurns, turn);
+    assert.equal(b.events.filter(e => e.kind === "swap").length, 1);
+  }
+  assert.deepEqual(b.result, { winner: null, reason: "stalemate", final: true });
+  assert.throws(() => nextBattle(b));
+});
+
+test("sleep and two Leprechauns trading the same coin cannot keep a war going forever", () => {
+  let b = flank(unit("red", "fairy", 1, 1, 2), unit("red", "leprechaun", 0, 1),
+    unit("gold", "leprechaun", 8, 6));
+  b.coins = { gold: 1, red: 1 };
+  let slept = false;
+  for (let turn = 1; turn <= 12; turn++) {
+    b = resolve(b, hold(b));
+    assert.equal(b.events.filter(e => e.kind === "steal").length, 2);
+    slept ||= b.events.some(e => e.kind === "wake");
+    assert.equal(b.inactiveTurns, turn);
+  }
+  assert.ok(slept);
+  assert.equal(b.result?.reason, "stalemate");
+});
+
+test("the last follower can avert a stalemate, and the next quiet turn starts a fresh count", () => {
+  const b = position(unit("gold", "king", 0, 0), unit("red", "king", 8, 6), unit("gold", "knight", 7, 6));
+  b.inactiveTurns = stalemateLimit(b.settings) - 1;
+  const n = resolve(b, hold(b));
+  assert.equal(n.events.at(-1)!.kind, "hit");
+  assert.equal(n.result, undefined);
+  assert.equal(n.inactiveTurns, 0);
+  const quiet = resolve(n, { ...hold(n), red: { x: 9, y: 6 } });
+  assert.equal(quiet.inactiveTurns, 1);
+});
+
+test("a retreat or a cadaver action resets inactivity even without combat", () => {
+  for (const [role, action] of [["priest", "revive"], ["ghoul", "devour"],
+    ["necromancer", "raise"], ["leprechaun", "loot"], ["mercenary", "withdraw"]] as const) {
+    const actor = unit("gold", role, 0, 2);
+    if (role === "ghoul" || role === "mercenary") actor.hp[0] = 1;
+    const b = flank(actor);
+    b.fallen = [{ x: 1, y: 2, coin: true, identity: { side: "gold", role: "knight" } }];
+    b.inactiveTurns = stalemateLimit(b.settings) - 1;
+    const next = resolve(b, hold(b));
+    assert.equal(next.events.at(-1)!.kind, action);
+    assert.equal(next.inactiveTurns, 0);
+    assert.equal(next.result, undefined);
+  }
+});
+
+test("a missed boulder, healing and a bonus activation count as one quiet turn, a splash hit resets it", () => {
+  const b = flank(unit("gold", "sorcerer", 1, 0), unit("gold", "healer", 1, 1, 2));
+  king(b.units, "gold")!.hp[0]--;
+  b.boulders = [{ x: 5, y: 3 }];
+  b.inactiveTurns = 4;
+  const n = resolve(b, hold(b));
+  assert.deepEqual(n.events.map(e => e.kind), ["hold", "hold", "impact", "cast", "heal", "hold"]);
+  assert.equal(n.inactiveTurns, 5);
+  n.boulders = [{ x: 8, y: 6 }];
+  assert.equal(resolve(n, hold(n)).inactiveTurns, 0);
 });
 
 test("kings first, stable slots alternate, surplus pieces finish, then the lead flips", () => {
@@ -239,6 +360,7 @@ test("a king revived and slain again in the same turn leaves just one body", () 
 
 test("a later retaliation can draw the war and a last Priest can still decide it", () => {
   const b = flank(unit("gold", "knight", 8, 6), unit("red", "knight", 1, 0));
+  b.inactiveTurns = stalemateLimit(b.settings) - 1;
   for (const u of b.units) if (u.role === "king") u.hp[0] = damage("knight")[0];
   const draw = resolve(b, hold(b));
   assert.deepEqual(draw.result, { winner: null, reason: "draw", final: true });

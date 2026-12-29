@@ -25,6 +25,20 @@ test("a default war starts both armies with twelve coins before recruitment", ()
   assert.deepEqual(opening().coins, { gold: 12, red: 12 });
 });
 
+test("stalemate allows two turns beyond the longer dimension and at least twelve turns", () => {
+  for (const [width, height, limit] of [[6, 5, 12], [10, 7, 12], [24, 7, 26], [8, 16, 18]] as const) {
+    let b = opening({ ...DEFAULT_SETTINGS, width, height });
+    deployKing(b, "gold");
+    deployKing(b, "red");
+    const orders = { gold: king(b.units, "gold")!, red: king(b.units, "red")! };
+    for (let i = 0; i < limit; i++) {
+      assert.equal(b.result, undefined);
+      b = resolve(b, orders);
+    }
+    assert.equal(b.result?.reason, "stalemate");
+  }
+});
+
 test("settings validate both purses, dimensions and clocks before creating a war", () => {
   assert.ok(isWarSettings(DEFAULT_SETTINGS));
   assert.ok(isWarSettings(custom));

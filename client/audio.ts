@@ -73,6 +73,11 @@ export function synthesize(cue: Cue, durationMs: number) {
       layer(0, .17, .095, 0);
       tap(.115, 260, .18);
       break;
+    case "swap":
+      layer(0, .2, .1, 0);
+      tap(.06, 220, .16);
+      tap(.19, 330, .18);
+      break;
     case "paws":
       tap(.015, 210, .13);
       tap(.075, 180, .105);

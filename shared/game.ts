@@ -1,10 +1,10 @@
-import { automaticKing, king, legal, other, owner, same } from "./board.js";
+import { automaticKing, breaksStalemate, king, legal, other, owner, same } from "./board.js";
 import type { Cadaver, Cell, Deployment, Event, Mobilization, Order, Piece, Result, Side } from "./board.js";
 import { applyDecision, landBoulder, wake } from "./effects.js";
 import type { Pools } from "./protocol.js";
 import { followOrder, rules } from "./rules.js";
 import type { RoleState } from "./rules.js";
-import type { WarSettings } from "./settings.js";
+import { stalemateLimit, type WarSettings } from "./settings.js";
 
 // Keep the existing engine API for practice games, simulations and tests.
 export { advance, buy, deployKing, freeCells, nextBattle, opening, place, restore } from "./deployment.js";
@@ -33,6 +33,7 @@ export type Battle = {
   boulders: Cell[];
   first: Side;
   turn: number;
+  inactiveTurns: number;
   round: number;
   front: number;
   events: Event[];
@@ -120,6 +121,12 @@ export function resolve(start: Battle, orders: Record<Side, Order>): Battle {
     const red = king(battle.units, "red");
     if (!gold && !red) battle.result = { winner: null, reason: "draw", final: true };
     else if (!gold || !red) battle.result = { winner: gold ? "gold" : "red", reason: "regicide", final: true };
+  }
+  // Count complete turns, never individual activations. A late hit still
+  // saves the turn, and a royal outcome always takes precedence.
+  battle.inactiveTurns = battle.events.some(breaksStalemate) ? 0 : start.inactiveTurns + 1;
+  if (!battle.result && battle.inactiveTurns >= stalemateLimit(battle.settings)) {
+    battle.result = { winner: null, reason: "stalemate", final: true };
   }
   battle.first = other(start.first);
   battle.turn++;

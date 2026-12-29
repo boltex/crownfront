@@ -7,17 +7,23 @@ import { king, square } from "../shared/board.js";
 import { opening } from "../shared/game.js";
 import type { View } from "../shared/protocol.js";
 import { afterHits, recruitDraw } from "./fixtures.js";
+import { kingOrder } from "../client/commands.js";
 import { afterEvent } from "../client/playback.js";
 import { profiles, SQUIRE_ARMOUR } from "../shared/stats.js";
 
-const timedSettings = { ...DEFAULT_SETTINGS, orderSeconds: 5 };
+const untimedSettings = { ...DEFAULT_SETTINGS, orderSeconds: 0 };
 const DEPLOY_MS = DEFAULT_SETTINGS.deploySeconds * 1000;
-const WINDOW_MS = timedSettings.orderSeconds * 1000;
+const WINDOW_MS = 5000;
 const COAST = DEFAULT_SETTINGS.coast;
 const budget = DEFAULT_SETTINGS.startingCoins;
 
 // Select an exact opening purchase count for scripted Red formations.
 const spendDraw = (count: number) => (count - 0.5) / budget.red;
+
+// Scripted turns resolve immediately, independently of the default command timer.
+function untimedPractice(debug = false, random = Math.random) {
+  return new Practice(debug, 0, random, untimedSettings);
+}
 
 function act(g: Practice, input: object, now = 0) {
   const { version } = g.view("", now);
@@ -59,7 +65,7 @@ test("different enemy purchases and placements give identical private views unti
 });
 
 test("the next deployment shows fixed enemies but hides returning pieces and reinforcements", () => {
-  const g = new Practice(true, 0, () => 0);
+  const g = untimedPractice(true, () => 0);
   const first = act(g, { type: "deploy" });
   const red = king(first.battle.units, "red")!;
   const end = act(g, { type: "order", order: "withdraw" });
@@ -100,7 +106,7 @@ test("the shop spends a single war budget, allows an all-Healer army and never s
 });
 
 test("a purchased Ghost drifts into a pillar, replays and rewinds without moving the stone", () => {
-  const g = new Practice(false, 0, () => 0); // Red Knight on F1.
+  const g = untimedPractice(false, () => 0); // Red Knight on F1.
   const bought = act(g, { type: "buy", role: "ghost" }).battle;
   const ghost = bought.reserve.at(-1)!;
   assert.equal(bought.coins.gold, budget.gold - 1);
@@ -120,7 +126,7 @@ test("a purchased Ghost drifts into a pillar, replays and rewinds without moving
 test("possession, ejection and rewind preserve both pieces without publishing the hidden Ghost", () => {
   for (const debug of [false, true]) {
     const draws = [0, recruitDraw("zombie")];
-    const g = new Practice(debug, 0, () => draws.shift() ?? 0);
+    const g = untimedPractice(debug, () => draws.shift() ?? 0);
     const ghost = act(g, { type: "buy", role: "ghost" }).battle.reserve.at(-1)!;
     act(g, { type: "place", id: ghost.id, to: { x: 3, y: 0 } });
     act(g, { type: "deploy" });
@@ -152,7 +158,7 @@ test("possession, ejection and rewind preserve both pieces without publishing th
 test("a recruited Leprechaun can steal the last coin and rewind the transfer", () => {
   const draws = [0, recruitDraw("healer")];
   const g = new Practice(false, 0, () => draws.shift() ?? 0, {
-    ...DEFAULT_SETTINGS, obstacles: 0, startingCoins: { gold: 1, red: 2 },
+    ...untimedSettings, obstacles: 0, startingCoins: { gold: 1, red: 2 },
   });
   const recruit = act(g, { type: "buy", role: "leprechaun" }).battle.reserve.at(-1)!;
   act(g, { type: "place", id: recruit.id, to: { x: 4, y: 3 } });
@@ -170,7 +176,7 @@ test("a recruited Leprechaun can steal the last coin and rewind the transfer", (
 });
 
 test("a purchased Amazon uses its starting health and throws a replayable two-square javelin", () => {
-  const g = new Practice(true, 0, () => 0); // Red Knight on F1.
+  const g = untimedPractice(true, () => 0); // Red Knight on F1.
   const bought = act(g, { type: "buy", role: "amazon" }).battle;
   const amazon = bought.reserve.at(-1)!;
   assert.deepEqual(amazon.debug?.hp, profiles.amazon.hp);
@@ -189,7 +195,7 @@ test("a purchased Amazon uses its starting health and throws a replayable two-sq
 
 test("a Witch can cast on the first turn and rewind restores both original forms without exposing stats", () => {
   for (const debug of [false, true]) {
-    const g = new Practice(debug, 0, () => 0); // Red Knight on F1.
+    const g = untimedPractice(debug, () => 0); // Red Knight on F1.
     for (const [role, x] of [["witch", 3], ["healer", 4]] as const) {
       const { id } = act(g, { type: "buy", role }).battle.reserve.at(-1)!;
       act(g, { type: "place", id, to: { x, y: 0 } });
@@ -213,7 +219,7 @@ test("a Witch can cast on the first turn and rewind restores both original forms
 test("a Knight turned into a Fairy wakes and casts in its original slot, including after rewind", () => {
   // Red Witch at G1, Knight at F1, Gold Fairy at E1.
   const draws = [spendDraw(2), recruitDraw("witch"), recruitDraw("knight"), .04, 0];
-  const g = new Practice(false, 0, () => draws.shift() ?? 0);
+  const g = untimedPractice(false, () => draws.shift() ?? 0);
   const { id } = act(g, { type: "buy", role: "fairy" }).battle.reserve.at(-1)!;
   act(g, { type: "place", id, to: { x: 4, y: 0 } });
   const before = act(g, { type: "deploy" }).battle;
@@ -228,7 +234,7 @@ test("a Knight turned into a Fairy wakes and casts in its original slot, includi
 
 test("a Fairy can put a Knight to sleep after it acts and rewind the visible effect", () => {
   for (const debug of [false, true]) {
-    const g = new Practice(debug, 0, () => 0); // Red Knight on F1.
+    const g = untimedPractice(debug, () => 0); // Red Knight on F1.
     const bought = act(g, { type: "buy", role: "fairy" }).battle;
     const fairy = bought.reserve.at(-1)!;
     assert.equal(bought.coins.gold, budget.gold - 1);
@@ -255,7 +261,7 @@ test("a Fairy can put a Knight to sleep after it acts and rewind the visible eff
 });
 
 test("Catapult warnings survive private deployment and replay and disappear on rewind to before launch", () => {
-  const g = new Practice(false, 0, () => 0);
+  const g = untimedPractice(false, () => 0);
   const bought = act(g, { type: "buy", role: "catapult" }).battle;
   assert.equal(bought.coins.gold, budget.gold - 1);
   act(g, { type: "place", id: bought.reserve.at(-1)!.id, to: { x: 1, y: 3 } });
@@ -287,7 +293,7 @@ test("Catapult warnings survive private deployment and replay and disappear on r
 });
 
 test("a purchased Efreet fires from E1 through the Knight on F1 and rewinds cleanly", () => {
-  const g = new Practice(true, 0, () => 0);
+  const g = untimedPractice(true, () => 0);
   const bought = act(g, { type: "buy", role: "efreet" }).battle;
   const efreet = bought.reserve.at(-1)!;
   assert.equal(bought.coins.gold, budget.gold - 1);
@@ -307,7 +313,7 @@ test("a purchased Efreet fires from E1 through the Knight on F1 and rewinds clea
 
 test("a purchased Wizard can hit both armies in one replayable cast without revealing health", () => {
   for (const debug of [false, true]) {
-    const g = new Practice(debug, 0, () => 0); // Red Knight on F1.
+    const g = untimedPractice(debug, () => 0); // Red Knight on F1.
     const bought = act(g, { type: "buy", role: "wizard" }).battle;
     const wizard = bought.reserve.at(-1)!;
     assert.equal(bought.coins.gold, budget.gold - 1);
@@ -336,7 +342,7 @@ test("a purchased Wizard can hit both armies in one replayable cast without reve
 
 test("a purchased Barbarian changes icon on arrival, rewinds and replays without revealing health", () => {
   const g = new Practice(false, 0, () => 0, {
-    ...DEFAULT_SETTINGS, width: 6, height: 5, obstacles: 0, startingCoins: { gold: 1, red: 0 },
+    ...untimedSettings, width: 6, height: 5, obstacles: 0, startingCoins: { gold: 1, red: 0 },
   });
   const bought = act(g, { type: "buy", role: "barbarian" }).battle;
   assert.equal(bought.coins.gold, 0);
@@ -362,7 +368,7 @@ test("a purchased Barbarian changes icon on arrival, rewinds and replays without
 test("both armies can buy and privately place guards, pikemen and ghouls at one coin each", () => {
   const roles = ["guard", "pikemen", "ghoul"] as const;
   const draws = [spendDraw(roles.length), ...roles.map(recruitDraw)];
-  const g = new Practice(true, 0, () => draws.shift() ?? 0);
+  const g = untimedPractice(true, () => draws.shift() ?? 0);
   for (const [y, role] of roles.entries()) {
     const purchase = act(g, { type: "buy", role });
     const id = purchase.battle.reserve.at(-1)!.id;
@@ -387,7 +393,7 @@ test("both armies can privately deploy the support trio and rewind armour withou
   const roles = ["shaman", "squire", "flagbearer", "guard"] as const;
   for (const debug of [false, true]) {
     const draws = [spendDraw(roles.length), ...roles.map(recruitDraw)];
-    const g = new Practice(debug, 0, () => draws.shift() ?? .99);
+    const g = untimedPractice(debug, () => draws.shift() ?? .99);
     for (const [i, role] of roles.entries()) {
       const id = act(g, { type: "buy", role }).battle.reserve.at(-1)!.id;
       const setup = act(g, { type: "place", id, to: { x: 3 + i % 2, y: 2 + Math.floor(i / 2) } });
@@ -429,7 +435,7 @@ test("each wolf purchase adds two independent reserves for one coin, even on the
 });
 
 test("a pillar cannot be ordered onto, and rewind restores terrain and all first-batch recruits", () => {
-  const g = new Practice();
+  const g = untimedPractice();
   placeKing(g, 1, 5);
   for (const [y, role] of ["mercenary", "elf", "samurai", "zombie", "wolf"].entries()) {
     const v = act(g, { type: "buy", role });
@@ -447,7 +453,7 @@ test("practice can recruit a necromancer and rewind a raise without disclosing c
   // Reproduce the original encounter with knights at H5 and G2, archer H6 and healer I3.
   const draws = [spendDraw(4), recruitDraw("knight"), recruitDraw("knight"), recruitDraw("archer"),
     recruitDraw("healer"), 20.5/33, 6.5/32, 23.5/31, 11.5/30];
-  const g = new Practice(false, 0, () => draws.shift()!);
+  const g = untimedPractice(false, () => draws.shift()!);
   for (const [role, x, y] of [["knight", 4, 1], ["necromancer", 3, 3]] as const) {
     const id = act(g, { type: "buy", role }).battle.reserve.at(-1)!.id;
     act(g, { type: "place", id, to: { x, y } });
@@ -491,8 +497,51 @@ test("deployment rejects forgery, enemy squares and overlaps, and supports swapp
   assert.equal(benched.battle.coins.gold, budget.gold - 1);
 });
 
+test("stalemate is public, ends the war, and can be rewound to choose a withdrawal instead", () => {
+  const g = new Practice(false, 0, () => 0, { ...untimedSettings, startingCoins: { gold: 0, red: 0 } });
+  const start = act(g, { type: "deploy" });
+  const hold = { type: "order", order: king(start.battle.units, "gold")! };
+  assert.equal(start.battle.inactiveTurns, 0);
+  for (let count = 1; count < 12; count++) {
+    const v = act(g, hold);
+    assert.equal(v.battle.inactiveTurns, count);
+    assert.equal(v.battle.result, undefined);
+  }
+  const end = act(g, hold);
+  assert.equal(end.battle.inactiveTurns, 12);
+  assert.deepEqual(end.battle.result, { winner: null, reason: "stalemate", final: true });
+  assert.equal(g.apply({ type: "next", version: end.version }, 0), 400);
+  assert.equal(act(g, { type: "rewind" }).battle.inactiveTurns, 11);
+  const withdrawal = act(g, { type: "order", order: "withdraw" });
+  assert.equal(withdrawal.battle.result?.reason, "withdrawal");
+  assert.equal(withdrawal.battle.inactiveTurns, 0);
+  assert.equal(act(g, { type: "next" }).battle.inactiveTurns, 0);
+});
+
+test("a default arrow swap waits five seconds, replays as one action and rewinds both pieces", () => {
+  const g = new Practice(false, 0, () => 0);
+  placeKing(g);
+  const ally = act(g, { type: "buy", role: "healer" }).battle.reserve.at(-1)!;
+  act(g, { type: "place", id: ally.id, to: { x: 0, y: 3 } });
+  const start = act(g, { type: "deploy" });
+  assert.equal(start.remaining, WINDOW_MS);
+  const before = start.battle;
+  const order = kingOrder(king(before.units, "gold")!, "ArrowLeft", "ArrowLeft", new Set());
+  assert.deepEqual(order, { x: 0, y: 3 });
+  const pending = act(g, { type: "order", order });
+  assert.deepEqual(pending.queued, order);
+  assert.deepEqual(pending.battle, before);
+  const after = g.view("", WINDOW_MS).battle;
+  assert.equal(after.events[0]!.kind, "swap");
+  assert.equal(square(king(after.units, "gold")!), "A4");
+  assert.equal(square(after.units.find(u => u.id === ally.id)!), "B4");
+  assert.deepEqual(after.events.reduce(afterEvent, before.units), after.units);
+  assert.doesNotMatch(JSON.stringify(after.events[0]), /"hp"|"slot"|"max"/);
+  assert.deepEqual(act(g, { type: "rewind" }, WINDOW_MS).battle, before);
+});
+
 test("placement expiry deploys only the missing king, closest to home, without resetting purchases", () => {
-  const g = new Practice(false, 500, Math.random, timedSettings);
+  const g = new Practice(false, 500, Math.random);
   const end = 500 + DEPLOY_MS;
   const v = act(g, { type: "buy", role: "knight" }, 800);
   act(g, { type: "place", id: v.battle.reserve.at(-1)!.id, to: { x: 0, y: 3 } }, 1000);
@@ -526,7 +575,7 @@ test("AFK placement, a full rear file and a manually placed king all end with on
 });
 
 test("royal sleep skips one command, then restores control and the full clock, including after rewind", () => {
-  for (const settings of [DEFAULT_SETTINGS, timedSettings]) {
+  for (const settings of [untimedSettings, DEFAULT_SETTINGS]) {
     const draws = [0, recruitDraw("fairy")];
     const g = new Practice(false, 0, () => draws.shift() ?? 0, settings);
     placeKing(g, 4, 0);
@@ -558,7 +607,7 @@ test("royal sleep skips one command, then restores control and the full clock, i
 });
 
 test("a Ghost borrows the King during playback without taking away the next command window", () => {
-  for (const settings of [DEFAULT_SETTINGS, timedSettings]) {
+  for (const settings of [untimedSettings, DEFAULT_SETTINGS]) {
     const draws = [0, recruitDraw("ghost")];
     const g = new Practice(false, 0, () => draws.shift() ?? 0, settings);
     placeKing(g, 4, 0);
@@ -582,7 +631,7 @@ test("a Ghost borrows the King during playback without taking away the next comm
 test("an enemy Knight and Ghost can capture the player King in the same order, then rewind", () => {
   const draws = [spendDraw(2), recruitDraw("knight"), recruitDraw("ghost"), .6, .15];
   const g = new Practice(false, 0, () => draws.shift() ?? 0,
-    { ...DEFAULT_SETTINGS, width: 6, height: 5, obstacles: 0 });
+    { ...untimedSettings, width: 6, height: 5, obstacles: 0 });
   placeKing(g, 2, 4);
   act(g, { type: "deploy" });
   for (const x of [3, 4]) act(g, { type: "order", order: { x, y: 4 } });
@@ -598,7 +647,7 @@ test("an enemy Knight and Ghost can capture the player King in the same order, t
 });
 
 test("last valid order wins. Playback takes none of the next five seconds", () => {
-  const g = new Practice(false, 0, () => 0, timedSettings);
+  const g = new Practice(false, 0, () => 0);
   placeKing(g);
   act(g, { type: "deploy" });
   const order = { type: "order", order: { x: 0, y: 2 } };
@@ -622,7 +671,7 @@ test("last valid order wins. Playback takes none of the next five seconds", () =
 });
 
 test("rewind restores initiative, reserves, coins and pools for an untimed branch", () => {
-  const g = new Practice(true, 0, Math.random, timedSettings);
+  const g = new Practice(true, 0, Math.random);
   act(g, { type: "buy", role: "archer" });
   const before = act(g, { type: "deploy" });
   act(g, { type: "order", order: "withdraw" }, 300);
@@ -637,7 +686,7 @@ test("rewind restores initiative, reserves, coins and pools for an untimed branc
 });
 
 test("normal responses omit health. Developer mode includes independent pools", () => {
-  const g = new Practice();
+  const g = untimedPractice();
   act(g, { type: "deploy" });
   const v = act(g, { type: "order", order: { x: 1, y: 3 } });
   assert.doesNotMatch(JSON.stringify(v), /"(hp|max|debug|damage|rule|power|hitsTaken)":/);
@@ -648,7 +697,7 @@ test("normal responses omit health. Developer mode includes independent pools", 
 });
 
 test("survivors stay fixed. Unspent money and unused reserves carry to the next battle", () => {
-  const g = new Practice();
+  const g = untimedPractice();
   const veteran = act(g, { type: "buy", role: "knight" }).battle.reserve.at(-1)!;
   act(g, { type: "place", id: veteran.id, to: { x: 2, y: 1 } });
   const spare = act(g, { type: "buy", role: "healer" }).battle.reserve.at(-1)!;
@@ -673,7 +722,7 @@ test("survivors stay fixed. Unspent money and unused reserves carry to the next 
 
 function advanceKnights(rows: number[]) {
   const g = new Practice(false, 0, () => 0, {
-    ...DEFAULT_SETTINGS, coast: 3, obstacles: 0, startingCoins: { gold: rows.length, red: 0 },
+    ...untimedSettings, coast: 3, obstacles: 0, startingCoins: { gold: rows.length, red: 0 },
   });
   for (const y of rows) {
     const id = act(g, { type: "buy", role: "knight" }).battle.reserve.at(-1)!.id;
@@ -717,7 +766,7 @@ test("an outnumbered practice king yields ground under pressure, then runs out o
 });
 
 test("repeated retreats reach the coast, then lose at sea, without a deployment dead end", () => {
-  const g = new Practice();
+  const g = untimedPractice();
   for (let i = 0; i <= COAST; i++) {
     act(g, { type: "deploy" });
     const v = act(g, { type: "order", order: "withdraw" });
@@ -758,7 +807,7 @@ test("HTTP serves only published assets and rejects malformed, oversized and dup
     method: "POST", headers: { "content-type": "application/json" }, body,
   });
   const base = root + "/api/practice";
-  const settings = { ...DEFAULT_SETTINGS, width: 8, height: 5, coast: 0, deploySeconds: 0,
+  const settings = { ...untimedSettings, width: 8, height: 5, coast: 0, deploySeconds: 0,
     obstacles: 7, startingCoins: { gold: 17, red: 0 } };
   for (const invalid of ["bad", "[]", "null", '{"settings":{}}', JSON.stringify({ settings: { ...settings, width: 9 } })]) {
     assert.equal((await post(base, invalid)).status, 400);
@@ -788,5 +837,8 @@ test("HTTP serves only published assets and rejects malformed, oversized and dup
   assert.equal((await post(url, body)).status, 200);
   const stale = await post(url, body);
   assert.equal(stale.status, 409);
-  assert.equal((await stale.json() as View).battle.turn, 2);
+  const pending = await stale.json() as View;
+  assert.equal(pending.battle.turn, 1);
+  assert.deepEqual(pending.queued, { x: 1, y: 3 });
+  assert.equal(pending.battle.settings.orderSeconds, 5);
 });

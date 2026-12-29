@@ -224,6 +224,18 @@ export function applyDecision(battle: Battle, unit: Unit, decision: Decision, ac
       return;
     }
 
+    case "swap": {
+      // Keep both units in their original slots. The ally still acts later.
+      const ally = battle.units.find(u => u.id === decision.ally.id)!;
+      record(battle, { kind, actor, ally: piece(ally) });
+      unit.x = ally.x;
+      unit.y = ally.y;
+      ally.x = actor.x;
+      ally.y = actor.y;
+      checkPromotion(battle, ally);
+      return;
+    }
+
     case "move": {
       const { x, y } = decision.to;
       record(battle, { kind, actor, to: { x, y } });

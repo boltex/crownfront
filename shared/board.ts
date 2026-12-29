@@ -26,7 +26,7 @@ export type Deployment = "survivor" | "reserve" | "recruit" | "raised" | "conver
 export type Result =
   | { winner: Side; reason: "capture"; final: true }
   | { winner: Side; reason: "regicide" | "withdrawal" | "sea"; final: boolean }
-  | { winner: null; reason: "draw"; final: true };
+  | { winner: null; reason: "draw" | "stalemate"; final: true };
 export type Action =
   | { kind: "hold" | "withdraw"; actor: Piece }
   | { kind: "wake"; actor: Piece; cause?: "polymorph" | "hit" }
@@ -35,6 +35,7 @@ export type Action =
   | { kind: "eject"; actor: Piece; ghost: Piece & { source: Deployment }; banked: boolean }
   | { kind: "polymorph"; actor: Piece; ally: Piece; enemy: Piece }
   | { kind: "move"; actor: Piece; to: Cell }
+  | { kind: "swap"; actor: Piece; ally: Piece }
   | { kind: "hit"; actor: Piece; target: Piece; lethal?: boolean; pushedTo?: Cell }
   | { kind: "heal" | "cast" | "equip"; actor: Piece; target: Piece; lethal?: boolean };
 export type Event = Action
@@ -54,6 +55,25 @@ export type Event = Action
   | { kind: "blast"; actor: Piece; end: Cell; hits: { target: Piece; lethal: boolean }[] }
   | { kind: "lightning"; actor: Piece; hits: (LightningArc & { lethal: boolean })[] }
   | { kind: "shift"; gain: number; banked: Piece[]; lost: Piece[] };
+
+// Use the recorded result of an action, including bonus actions. Repeating a
+// spell or passing the same coin between kings can otherwise run forever.
+export function breaksStalemate(event: Event): boolean {
+  if ("hits" in event) return event.hits.length > 0;
+  switch (event.kind) {
+    case "hit":
+    case "convert":
+    case "withdraw":
+    case "capture":
+    case "revive":
+    case "raise":
+    case "devour":
+    case "loot":
+      return true;
+    case "eject": return event.banked;
+    default: return false;
+  }
+}
 
 export const other = (side: Side) => side === "gold" ? "red" : "gold";
 export const home = (side: Side, size: FieldSize) => side === "gold" ? 0 : size.width - 1;
@@ -155,11 +175,17 @@ export function deploymentSpace(board: DeploymentBoard, side: Side) {
   return free - (king(units, side) ? 0 : 1);
 }
 
+// A Ghost can stand inside a pillar, but the King cannot take its place.
+export function canMakeWay(unit: Piece, side: Side, pillars: readonly Cell[]) {
+  return unit.side === side && unit.role !== "king" && unit.role !== "catapult" && !at(pillars, unit);
+}
+
 export function legal({ units, pillars, settings }: Field, side: Side, order: Order): boolean {
   const k = king(units, side);
   if (!k || automaticKing(k)) return false;
   if (order === "withdraw") return k.x === home(side, settings);
   if (!inside(order, settings) || steps(k, order) > 1) return false;
   const target = at(units, order);
-  return target ? same(k, order) || target.side !== side : !at(pillars, order);
+  if (!target) return !at(pillars, order);
+  return same(k, order) || target.side !== side || canMakeWay(target, side, pillars);
 }

@@ -7,7 +7,7 @@ import { DEFAULT_SETTINGS } from "../shared/settings.js";
 import type { Command } from "../shared/protocol.js";
 
 test("a one-column retreat reserves the last square for the king and leaves extra recruits in reserve", () => {
-  const game = new Practice(false, 0, () => 0, { ...DEFAULT_SETTINGS, obstacles: 0, height: 5 });
+  const game = new Practice(false, 0, () => 0, { ...DEFAULT_SETTINGS, orderSeconds: 0, obstacles: 0, height: 5 });
   function send(command: Command) {
     assert.equal(game.apply({ ...command, version: game.view("", 0).version }, 0), 200);
     return game.view("", 0).battle;

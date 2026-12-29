@@ -27,7 +27,7 @@ for (let i = 0; i < 1000; i++) {
   while (!state.result && state.turn <= 100) {
     state = resolve(state, { gold: king(state.units, "gold")!, red: aiOrder(state, "red") });
   }
-  const key = !state.result ? "still playing at 100" : state.result.reason === "draw" ? "draw"
+  const key = !state.result ? "still playing at 100" : state.result.winner === null ? state.result.reason
     : state.result.reason + " · " + state.result.winner;
   totals[key] = (totals[key] ?? 0) + 1;
 }

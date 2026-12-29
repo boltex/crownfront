@@ -1,4 +1,4 @@
-import { at, automaticKing, FOLLOWER_COST, home, king, legal, other, recruitCount, RECRUITS, same, steps } from "../shared/board.js";
+import { at, automaticKing, canMakeWay, FOLLOWER_COST, home, king, legal, other, recruitCount, RECRUITS, same, steps } from "../shared/board.js";
 import type { Cell, Order, Side } from "../shared/board.js";
 import { buy, deployKing, freeCells, place } from "../shared/game.js";
 import type { Battle, Unit } from "../shared/game.js";
@@ -55,7 +55,8 @@ export function aiOrder(battle: Battle, side: Side): Order {
   // Striking leaves the king on its own square. Dodge only when doing so
   // reduces the combined damage from all visible landing zones.
   const danger = (cell: Cell) => battle.boulders.reduce((sum, center) => sum + boulderDamage(center, cell), 0);
-  const risk = danger(at(battle.units, order) ? k : order);
+  const occupant = at(battle.units, order);
+  const risk = danger(occupant && occupant.side !== side ? k : order);
   if (!risk) return order;
   const rear = home(side, battle.settings);
   const safer = fieldCells(battle.settings).filter(c => steps(k, c) <= 1 && legal(battle, side, c) &&
@@ -67,7 +68,9 @@ export function aiOrder(battle: Battle, side: Side): Order {
 function normalOrder(battle: Battle, k: Unit): Order {
   const side = k.side;
   if (shouldRetreat(battle, k)) {
-    const step = retreat(k, battle);
+    // Only a commanded King can move through a friendly formation.
+    const blockers = battle.units.filter(u => !canMakeWay(u, side, battle.pillars));
+    const step = retreat(k, { ...battle, units: blockers });
     if (step.kind === "withdraw") return "withdraw";
     if (step.kind === "move") return step.to;
   }

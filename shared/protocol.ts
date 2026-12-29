@@ -31,6 +31,7 @@ export type View = {
     pillars: Cell[];
     boulders: Cell[];
     turn: number;
+    inactiveTurns: number;
     round: number;
     front: number;
     first: Side;

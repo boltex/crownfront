@@ -68,7 +68,12 @@
       <div class="score">
         <div class="team gold"><svg aria-hidden="true"><use href="/icons.svg#king"/></svg><div>Gold<small>You</small></div></div>
         <div class="track">
-          <span id="front">Front · Even</span><div id="meter"></div>
+          <span id="front">Front · Even</span>
+          <div id="meter">
+            <i class="loss"></i>
+            <b id="inactivity" role="meter" aria-label="Turns without progress" aria-valuemin="0"></b>
+            <i class="gain"></i>
+          </div>
         </div>
         <div class="team red"><div>Red<small>Opponent</small></div><svg aria-hidden="true"><use href="/icons.svg#king"/></svg></div>
       </div>

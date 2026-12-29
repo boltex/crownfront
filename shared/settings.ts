@@ -1,6 +1,7 @@
 import type { Cell, Side } from "./board.js";
 
 export type FieldSize = Readonly<{ width: number; height: number }>;
+export const stalemateLimit = ({ width, height }: FieldSize) => Math.max(12, width + 2, height + 2);
 type Purses = Readonly<Record<Side, number>>;
 
 // These rules belong to one war, including every deployment and rewind.
@@ -18,7 +19,7 @@ export type WarSettings = FieldSize & Readonly<{
 export const DEFAULT_SETTINGS: WarSettings = {
   width: 10, height: 7, coast: 5, obstacles: 2,
   startingCoins: { gold: 12, red: 12 }, income: { gold: 0, red: 0 },
-  deploySeconds: 45, orderSeconds: 0, actionMs: 400,
+  deploySeconds: 45, orderSeconds: 5, actionMs: 400,
 };
 
 export const limits = {

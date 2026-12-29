@@ -118,6 +118,24 @@ test("the king weighs active fighters, ignoring support, reserves and a narrow n
   assert.deepEqual(aiOrder(b, "red"), { x: 9, y: 3 }); // No nearby threat.
 });
 
+test("the practice king can retreat through its own ranks but detours around a Catapult", () => {
+  for (const role of ["healer", "catapult"] as const) {
+    const b = opening();
+    deployKing(b, "gold");
+    const k = king(b.reserve, "red")!;
+    assert.ok(place(b, "red", k.id, { x: 8, y: 3 }));
+    const ally = buy(b, "red", role)!;
+    assert.ok(place(b, "red", ally.id, { x: 9, y: 3 }));
+    k.hp[0] = 25;
+    const order = aiOrder(b, "red");
+    assert.ok(order !== "withdraw" && order.x === 9);
+    const next = resolve(b, { gold: king(b.units, "gold")!, red: order });
+    assert.equal(next.events[1]!.kind, role === "healer" ? "swap" : "move");
+    // The displaced Healer acts from the old royal square and saves the King a retreat.
+    assert.deepEqual(aiOrder(next, "red"), role === "healer" ? { x: 9, y: 3 } : "withdraw");
+  }
+});
+
 test("a surviving king detours toward home and fights if there is no escape", () => {
   const b = opening();
   const k = king(b.reserve, "red")!;

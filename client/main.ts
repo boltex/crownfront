@@ -1,10 +1,10 @@
 import {
-  at, atSea, automaticKing, bouldersAfter, deploymentSpace, fallenAfter, FOLLOWER_COST, inDeploymentZone, inside, king, legal, owner,
+  at, atSea, automaticKing, bouldersAfter, breaksStalemate, deploymentSpace, fallenAfter, FOLLOWER_COST, inDeploymentZone, inside, king, legal, owner,
   pillarsAfter, recruitCount, RECRUITS, ROLES, same, square, steps
 } from "../shared/board.js";
 import type { Cell, Order, Role } from "../shared/board.js";
 import type { Command, View, VisibleUnit } from "../shared/protocol.js";
-import { fieldCells } from "../shared/settings.js";
+import { fieldCells, stalemateLimit } from "../shared/settings.js";
 import type { WarSettings } from "../shared/settings.js";
 import { setupForm } from "./setup.js";
 import { KingKeys, placementAt, ReserveSelection } from "./commands.js";
@@ -282,17 +282,18 @@ function drawBoard() {
     const placement = deploying ? placementAt(battle, cell, selection.id) : undefined;
     const outsideZone = deploying && !inDeploymentZone(battle, "gold", cell);
     const choice = !playing && !deploying && !battle.result && legal(view.battle, "gold", cell);
+    const swap = choice && !active && u?.side === "gold";
     button.className = ["cell", (cell.x + cell.y) % 2 ? "dark" : "",
       outsideZone ? "outside-zone" : "",
       pillar && !u ? "blocked" : placement?.to ? "available" : placement ? "returnable" : "",
-      active ? "selected" : choice ? u ? "attack" : "choice" : "",
+      active ? "selected" : swap ? "swap" : choice ? u ? "attack" : "choice" : "",
       !playing && queued && queued !== "withdraw" && same(queued, cell) ? "queued" : ""].join(" ");
     const identity = u?.role === "king" && u.possessed ? owner(u) + " king fighting for " + u.side : u?.side + " " + u?.role;
     const info = (pillar ? " · Pillar" : "") + (u ? " · " + identity + (deploying ? " · " + u.source : "") : "");
     const label = location + info + (u?.asleep ? " · Asleep" : "") + (u?.possessed ? " · Possessed" : "") +
       (count ? " · " + count + " fallen" : "") +
       (outsideZone ? " · Outside deployment zone" : placement?.to === null ? " · Return to reserve" : "") +
-      (choice ? active ? " · Hold" : u ? " · Strike" : " · Step" : "");
+      (choice ? active ? " · Hold" : swap ? " · Swap with king" : u ? " · Strike" : " · Step" : "");
     button.title = placement?.to ? "" : label;
     const shadow = at(boulders, cell) ? " · Centre of a shadow"
       : boulders.some(c => steps(c, cell) === 1) ? " · In shadow" : "";
@@ -452,7 +453,8 @@ function orderLabel(order: Order | null) {
   if (order === "withdraw") return atSea(view.battle.front, "gold", view.battle.settings) ? "Surrender" : "Withdraw";
   const k = king(draft, "gold")!;
   if (!order || same(k, order)) return "Hold";
-  return (at(draft, order) ? "Strike " : "Step to ") + square(order);
+  const target = at(draft, order);
+  return (!target ? "Step to " : target.side === k.side ? "Swap with " : "Strike ") + square(order);
 }
 
 function report(heading: string, lines: string[]) {
@@ -473,11 +475,12 @@ function battlePanel() {
   const { result } = battle;
   const k = king(draft, "gold");
   if (result) {
-    el("phase").textContent = result.reason === "draw" ? "The war ends in a draw"
+    el("phase").textContent = result.winner === null ? "The war ends in a draw"
       : title(result.winner) + " wins the " + (result.final ? "war" : "battle");
     const loser = result.winner === "gold" ? "The Red king" : "Your king";
     el("hint").textContent = {
       draw: "Both kings were dead at the end of the turn.",
+      stalemate: "Stalemate after " + battle.inactiveTurns + " consecutive turns without progress.",
       regicide: loser + " was still fallen at the end of the turn.",
       capture: loser + " was led off the field by a Ghost. Victory by capture.",
       sea: loser + " went into the sea. There was no land left to retreat to.",
@@ -502,7 +505,7 @@ function battlePanel() {
     const lead = title(battle.first) + " acts first. ";
     const controls = (remaining === null ? "Press two arrows within 0.2 seconds for a diagonal. "
       : "Each light lasts one second. ") +
-      "Use arrows, the number pad or a marked square to step or strike. Press 5 or tap your king to hold.";
+      "Use arrows, the number pad or a marked square to step, swap with an ally or strike. Press 5 or tap your king to hold.";
     el("hint").textContent = lead + controls +
       (atSea(battle.front, "gold", battle.settings) ? " The sea is behind you. Retreating loses the war."
         : !withdraw.hidden ? " Use the left arrow to withdraw to reserve." : "");
@@ -511,12 +514,25 @@ function battlePanel() {
   else if (k) describeUnit(k);
 }
 
+function showInactivity(turns: number) {
+  const gem = el("inactivity");
+  const limit = stalemateLimit(view.battle.settings);
+  const lastChance = turns === limit - 1;
+  gem.classList.toggle("last-chance", lastChance);
+  gem.style.setProperty("--quiet", String(turns / limit));
+  gem.setAttribute("aria-valuemax", String(limit));
+  gem.setAttribute("aria-valuenow", String(turns));
+  gem.title = lastChance ? "One turn left to prevent a stalemate"
+    : turns + " of " + limit + " turns without progress before a stalemate";
+  gem.setAttribute("aria-valuetext", gem.title);
+}
+
 function render() {
   automaticAt = null;
   const { front, round, turn, result } = view.battle;
   const { coast } = view.battle.settings;
   el("front").textContent = !coast ? "Last stand" : front ? `Front · ${front > 0 ? "Gold" : "Red"} +${Math.abs(front)} / ${coast}` : "Front · Even";
-  el("meter").innerHTML = '<i class="loss"></i><b></b><i class="gain"></i>';
+  showInactivity(view.battle.inactiveTurns);
   el("meter").style.setProperty("--loss", Math.max(0, -front) / (coast || 1) * 100 + "%");
   el("meter").style.setProperty("--gain", Math.max(0, front) / (coast || 1) * 100 + "%");
   el("round").textContent = "Battle " + pad(round);
@@ -554,6 +570,7 @@ async function playback(start: View["battle"], events: View["battle"]["events"],
   let atBoundary = false;
   playing = true;
   document.body.classList.add("playing");
+  showInactivity(start.inactiveTurns);
   draft = start.units;
   fallen = start.fallen;
   pillars = start.pillars;
@@ -600,6 +617,7 @@ async function playback(start: View["battle"], events: View["battle"]["events"],
       const duration = eventDuration(event, replay, start.settings.actionMs);
       sounds.play(event, duration);
       await animateEvent(event, controller.signal, duration);
+      if (breaksStalemate(event)) showInactivity(0);
       draft = afterEvent(draft, event);
       fallen = fallenAfter(fallen, event);
       pillars = pillarsAfter(pillars, event);

@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { readFileSync } from "node:fs";
 import { DEFAULT_SETTINGS, isWarSettings } from "../shared/settings.js";
 import { Practice } from "./practice.js";
 
@@ -21,6 +21,12 @@ const files = new Map<string, [string, string]>([
 ]);
 
 export function createApp() {
+  // Keep the browser and the loaded rules on the same build, even if a
+  // later test run recompiles the client while this server is still running.
+  const assets = new Map([...files].map(([path, [file, type]]) => {
+    const content = readFileSync(new URL("../../" + file, import.meta.url));
+    return [path, { content, type }] as const;
+  }));
   const sessions = new Map<string, { game: Practice; seen: number }>();
   return createServer(async (req, res) => {
     const path = req.url ?? "/";
@@ -32,11 +38,10 @@ export function createApp() {
       res.end(JSON.stringify(data));
     }
     try {
-      const asset = files.get(path);
+      const asset = assets.get(path);
       if (req.method === "GET" && asset) {
-        const content = await readFile(new URL("../../" + asset[0], import.meta.url));
-        res.writeHead(200, { "Content-Type": asset[1] + "; charset=utf-8" });
-        res.end(content);
+        res.writeHead(200, { "Content-Type": asset.type + "; charset=utf-8" });
+        res.end(asset.content);
         return;
       }
       let input: unknown;

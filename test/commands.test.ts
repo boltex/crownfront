@@ -41,7 +41,7 @@ test("only the completed untimed direction can move, strike or withdraw", t => {
   input.keyDown(edge, press("ArrowUp"), false);
   t.mock.timers.tick(200);
   assert.deepEqual(sent, []); // Off-board diagonal must never surrender.
-  input.keyDown(edge, press("ArrowRight"), false); // Ally blocks a straight step.
+  input.keyDown(edge, press("ArrowRight"), false); // Do not swap before the diagonal is complete.
   input.keyDown(edge, press("ArrowDown"), false);
   t.mock.timers.tick(200);
   input.keyDown(edge, press("ArrowLeft"), false);
@@ -95,10 +95,11 @@ test("arrows combine in either order and each command starts at the king", () =>
   assert.equal(kingOrder(king, "Tab", "Tab", keys), null);
 });
 
-test("keyboard choices follow normal strike, blocked square and withdrawal rules", () => {
+test("keyboard choices follow normal swap, strike, blocked square and withdrawal rules", () => {
   const target = { ...king, id: "another", x: 2, role: "knight" } as const;
   const order = kingOrder(king, "ArrowRight", "ArrowRight", keys)!;
-  assert.ok(!legal({ units: [king, target], pillars: [], settings: DEFAULT_SETTINGS }, "gold", order));
+  assert.ok(legal({ units: [king, target], pillars: [], settings: DEFAULT_SETTINGS }, "gold", order));
+  assert.ok(!legal({ units: [king, { ...target, role: "catapult" }], pillars: [], settings: DEFAULT_SETTINGS }, "gold", order));
   assert.ok(legal({ units: [king, { ...target, side: "red" }], pillars: [], settings: DEFAULT_SETTINGS }, "gold", order));
   const edge = { ...king, x: 0 };
   assert.equal(kingOrder(edge, "ArrowLeft", "ArrowLeft", keys), "withdraw");

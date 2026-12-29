@@ -35,7 +35,7 @@ export function opening(settings: WarSettings = DEFAULT_SETTINGS): Battle {
     },
     units: [], reserve: [createUnit("gold", "king", 0, 1), createUnit("red", "king", 0, 1)],
     settings, coins: { ...settings.startingCoins }, fallen: [], pillars: openingPillars(settings), boulders: [],
-    first: "gold", round: 1, turn: 1, front: 0, events: [],
+    first: "gold", round: 1, turn: 1, inactiveTurns: 0, front: 0, events: [],
   };
 }
 
@@ -118,7 +118,7 @@ export function nextBattle(previous: Battle): Battle {
   const coins = { gold: budget("gold"), red: budget("red") };
   return { settings, mobilization, units, reserve, coins, fallen: [...previous.fallen], pillars: [...previous.pillars],
     boulders: [...previous.boulders],
-    front: previous.front, first: previous.first, round: previous.round + 1, turn: 1, events: [] };
+    front: previous.front, first: previous.first, round: previous.round + 1, turn: 1, inactiveTurns: 0, events: [] };
 }
 
 export function advance({ units, settings }: Battle, winner: Side): number {

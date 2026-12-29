@@ -58,7 +58,24 @@ small { color: #d0d7ca; margin-top: 5px; font-size: 10px }
 #meter i { height: 5px; background: #061818ad; flex: 1; border-bottom: 1px solid #e2dcc033 }
 #meter .gain { background: linear-gradient(to right, var(--brass) var(--gain), #061818ad var(--gain)) }
 #meter .loss { background: linear-gradient(to left, var(--red) var(--loss), #061818ad var(--loss)) }
-#meter b { width: 10px; height: 10px; border: 1px solid #e3ca8e; transform: rotate(45deg); margin: 0 3px; background: #9e8355 }
+#meter b {
+  --quiet: 0;
+  --amber: color-mix(in srgb, #9e8355, #ffbd36 min(100%, var(--quiet) * 200%));
+  --rust: max(0%, var(--quiet) * 200% - 100%);
+  width: 10px; height: 10px; margin: 0 3px; border: 1px solid #e3ca8e;
+  background-color: color-mix(in srgb, var(--amber), #ff3226 var(--rust));
+  border-color: color-mix(in srgb, #e3ca8e, #ffd6c2 var(--rust));
+  transform: rotate(45deg) scale(calc(1 + var(--quiet) * .4));
+  box-shadow: 0 0 calc(var(--quiet) * 10px) calc(var(--quiet) * 2px) rgb(255 76 14 / var(--quiet));
+}
+@media (prefers-reduced-motion: no-preference) {
+  #meter b { transition: background-color .25s, border-color .25s, box-shadow .25s, transform .25s }
+  #meter b.last-chance { animation: stalemate-pulse 1s ease-in-out infinite }
+}
+@keyframes stalemate-pulse {
+  0%, 100% { box-shadow: 0 0 4px 1px #ff4c0e80 }
+  50% { box-shadow: 0 0 13px 4px #ff4c0e }
+}
 .frame {
   position: relative; padding: 3%; border: 2px solid #b09666; border-radius: 6px;
   background: linear-gradient(135deg, #473c29, #201f18 50%, #433623);
@@ -135,6 +152,12 @@ small { color: #d0d7ca; margin-top: 5px; font-size: 10px }
 .cell[tabindex="-1"]:focus-visible:not(.queued) { outline: none }
 .cell.choice::before { content: ""; position: relative; z-index: 1; width: 23%; height: 23%; background: #184c42aa; border-radius: 50%; box-shadow: 0 0 0 2px #f8f2c655 }
 .cell.attack { box-shadow: inset 0 0 0 4px #b83221; background-color: #e77f5c }
+.cell.swap { box-shadow: inset 0 0 0 2px #22695f; background-color: #9ebc9d }
+.cell.swap::after {
+  content: "⇄"; position: absolute; bottom: 2%; left: 2%; width: 28%; aspect-ratio: 1;
+  display: grid; place-items: center; border-radius: 50%; color: #fffad6; background: #184c42;
+  font: bold min(15px, 20cqw / var(--columns))/1 "Segoe UI Symbol", sans-serif;
+}
 .cell.queued { outline: 4px solid #fff2aa; outline-offset: -4px; background-color: #68b583 }
 #pieces, #paths { pointer-events: none }
 .piece, .fallen, .pillar {

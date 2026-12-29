@@ -10,6 +10,7 @@ const to = { x: 1, y: 2 };
 const events: Event[] = [
   { kind: "hold", actor },
   { kind: "move", actor, to },
+  { kind: "swap", actor, ally: { ...target, side: actor.side } },
   { kind: "move", actor: target, to },
   { kind: "move", actor: { ...actor, role: "wolf" }, to },
   { kind: "move", actor: { ...actor, role: "fairy" }, to },

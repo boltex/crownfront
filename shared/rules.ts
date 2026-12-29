@@ -37,6 +37,7 @@ type Strike =
   | { kind: "hit"; target: Piece; convertOnKill?: boolean; shoveOnHit?: boolean }
   | { kind: "blast"; end: Cell; targets: Piece[] };
 export type Decision = (Movement
+  | { kind: "swap"; ally: Piece }
   | { kind: "skip" }
   | Strike
   | { kind: "heal"; target: Piece; strength: number; cost?: number }
@@ -66,8 +67,9 @@ export function followOrder(actor: Piece, order: Order, units: readonly Piece[])
   if (order === "withdraw") return { kind: "withdraw" };
   const target = at(units, order);
   if (!target) return { kind: "move", to: order };
-  if (target.side === actor.side) return { kind: "hold" };
-  return { kind: "hit", target };
+  if (target.side !== actor.side) return { kind: "hit", target };
+  if (target.id === actor.id) return { kind: "hold" };
+  return { kind: "swap", ally: target };
 }
 
 // Every autonomous role needs an explicit rule, including summons that cannot be bought.

@@ -64,6 +64,7 @@ export function describe(event: Event) {
     case "capture": return title(event.actor.side) + " captured the " + title(owner(event.actor)) +
       " king at " + square(event.actor) + ".";
     case "move": return name + " → " + square(event.to);
+    case "swap": return name + " traded places with the " + event.ally.role + " at " + square(event.ally) + ".";
     case "possess": return name + " possessed the " + event.target.role + " at " + square(event.target) + ".";
     case "eject": return "A Ghost left the " + event.actor.role + " at " + square(event.actor) +
       (event.banked ? " and returned to reserve." : " and emerged at " + square(event.ghost) + ".");
@@ -134,6 +135,11 @@ export function afterEvent(units: VisibleUnit[], event: Event): VisibleUnit[] {
     return awake;
   });
   if ("to" in event) return units.map(u => u.id === event.actor.id ? { ...u, ...event.to } : u);
+  if (event.kind === "swap") return units.map(u => {
+    if (u.id === event.actor.id) return { ...u, x: event.ally.x, y: event.ally.y };
+    if (u.id === event.ally.id) return { ...u, x: event.actor.x, y: event.actor.y };
+    return u;
+  });
   if (event.kind === "polymorph") return units.map(u => {
     if (u.id === event.ally.id) return { ...u, role: event.enemy.role };
     if (u.id === event.enemy.id) return { ...u, role: event.ally.role };
@@ -290,7 +296,20 @@ export async function animateEvent(event: Event, signal: AbortSignal, duration: 
     const actor = token(event.actor);
     actor.classList.add("acting");
     const move = "to" in event || event.kind === "withdraw";
-    if (event.kind === "possess" && !reduced) {
+    if (event.kind === "swap") {
+      // Pass on opposite sides of the midpoint in a single action.
+      const dx = event.ally.x - event.actor.x;
+      const dy = event.ally.y - event.actor.y;
+      const bend = .36 / Math.hypot(dx, dy);
+      for (const sign of [1, -1]) {
+        const piece = sign === 1 ? actor : token(event.ally);
+        animate(piece, reduced ? [{ opacity: 1 }, { opacity: .5 }, { opacity: 1 }] : [
+          { transform: "none" },
+          { transform: translate(sign * (dx / 2 - dy * bend), sign * (dy / 2 + dx * bend)) + " scale(.9)" },
+          { transform: translate(sign * dx, sign * dy) },
+        ]);
+      }
+    } else if (event.kind === "possess" && !reduced) {
       const flight = translate(event.target.x - event.actor.x, event.target.y - event.actor.y);
       animate(actor, [{ transform: "none" }, { transform: flight + " scale(.5)", opacity: .85, offset: .75 },
         { transform: flight + " scale(.1)", opacity: 0 }]);
