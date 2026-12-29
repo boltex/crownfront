@@ -54,7 +54,7 @@ export class Practice {
   private play(order: Order) {
     this.history.push(this.battle);
     if (this.history.length > 100) this.history.shift();
-    const red = this.opponent.order(this.battle, "red", this.random);
+    const red = this.opponent.order(this.battle, "red", this.random, this.history.map(b => b.events));
     this.battle = resolve(this.battle, { gold: order, red });
     this.version++;
     this.queued = null;

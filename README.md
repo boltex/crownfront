@@ -56,6 +56,8 @@ After a battle, **Quick rematch** starts a fresh war with the same settings and 
 
 **Practice opponent.** Red spends a random amount from one coin up to its remaining budget when it can recruit. It picks random followers and deploys them and returning reserves on open squares. Its king starts at the centre of its rear column (J4 by default) or the closest available square. It strikes an adjacent enemy, including diagonally, favouring your king. It tries to retreat when badly wounded or when your fighters close in with a clear numerical advantage. If the way home is blocked, it fights back. It looks for a safer square when a boulder is incoming. With no threat or target, it holds.
 
+**Experimental Smart King.** Start the server with `npm.cmd start -- --smart` to try the new King. The usual `npm.cmd start` keeps Easy. Both recruit and deploy the same way. Smart considers possible replies to each order and plays out the entire turn before choosing. It can swap allies into combat, seek a way home and fight on at the coast. It never chooses to jump into the sea.
+
 During deployment, use arrows to navigate and Enter to select a square. In battle, every order starts from your king. Hold one arrow and press another for a diagonal, or use the number pad with Num Lock on or off. **Space** or **5** selects Hold. Pressing **Enter** with no selection confirms Hold.
 
 - **Unlimited turns** wait for confirmation. Take as long as you like to revise your choice.
@@ -110,6 +112,8 @@ The player view omits health, damage values and advance previews of army behavio
 | `shared/effects.ts`    | Applying decisions to the live board and recording replay events                                     |
 | `server/opponent.ts`   | Common opponent interface and private deployment for practice and Arena                             |
 | `server/ai.ts`         | Easy opponent's deployment and king orders for either side                                          |
+| `server/smart.ts`      | One-turn King search and evaluation of possible outcomes                                             |
+| `server/forecast.ts`   | Estimates of enemy condition based on public events                                                   |
 | `tools/arena/`         | Complete computer wars, reproducible seeds, traces and summary statistics                            |
 | `shared/protocol.ts`   | Protocol types, action timing and public snapshots                                                   |
 | `server/`              | Local HTTP host, deployment validation, timer, history and developer sessions                        |
@@ -130,14 +134,20 @@ To add a role, register it in `RECRUITS` if it can be bought or directly in `ROL
 
 ### Crownfront Arena
 
-Run computer opponents against each other from the project root. Arena uses the practice game's rules without starting a server or waiting on clocks and playback. Gold opens the first turn. The same Easy opponent plays both sides, each with an independent stream of random choices.
+Run computer opponents against each other from the project root. Arena uses the practice game's rules without starting a server or waiting on clocks and playback. Gold opens the first turn. Both sides default to Easy, each with an independent stream of random choices.
 
 ```powershell
 npm.cmd run arena
 npm.cmd run arena -- --wars 1000 --seed 120
 npm.cmd run arena -- --trace --seed 120
 npm.cmd --silent run arena -- --wars 20 --json
+npm.cmd run arena -- --wars 10 --seed 120 --gold smart --red easy
+npm.cmd run arena -- --wars 10 --seed 120 --gold easy --red smart
 ```
+
+Use the same seeds with the opponents reversed to compare King decisions on identical opening boards. Smart uses no random draws for King orders. Later deployments can diverge as the wars unfold. Include the same `--gold` and `--red` options when tracing a seed.
+
+Smart weighs the average outcome of likely replies (65%) and the worst outcome (35%). It knows its own army and estimates enemy wounds from up to 100 turns of public events in the current battle. It can misjudge returning survivors, healing and old cadavers. It never sees your queued order. Searching a full turn per pair of orders makes Smart tournaments slower than Easy ones.
 
 Each war gets a consecutive seed, starting at 120 by default. With the same code and settings, rerun any seed using `--trace` to see each battle's deployed armies in activation order, remaining coins, reserves, king orders and front shifts. Orders describe the intended square before either king acts.
 

@@ -1,4 +1,4 @@
-import type { Order, Side } from "../shared/board.js";
+import type { Event, Order, Side } from "../shared/board.js";
 import { deployKing } from "../shared/game.js";
 import type { Battle } from "../shared/game.js";
 
@@ -7,7 +7,9 @@ import type { Battle } from "../shared/game.js";
 export interface Opponent {
   name: string;
   deploy(battle: Battle, side: Side, random: () => number): void;
-  order(battle: Readonly<Battle>, side: Side, random: () => number): Order;
+  // Public playback up to the current position, oldest first. Rewind and
+  // redeployment also rewind or reset this history.
+  order(battle: Readonly<Battle>, side: Side, random: () => number, history?: readonly Event[][]): Order;
 }
 
 // Each camp plans against the same fixed survivors. The other camp's purchases,

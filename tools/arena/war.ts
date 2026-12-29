@@ -1,7 +1,7 @@
 import { easy } from "../../server/ai.js";
 import { deployOpponent } from "../../server/opponent.js";
 import type { Opponent } from "../../server/opponent.js";
-import type { Order, Result, Side } from "../../shared/board.js";
+import type { Event, Order, Result, Side } from "../../shared/board.js";
 import { nextBattle, opening, resolve } from "../../shared/game.js";
 import type { Battle } from "../../shared/game.js";
 import type { WarSettings } from "../../shared/settings.js";
@@ -51,10 +51,13 @@ export function playWar({ seed, settings, opponents = { gold: easy, red: easy },
     deployOpponent(battle, "gold", opponents.gold, gold);
     deployOpponent(battle, "red", opponents.red, red);
     onDeployment?.(battle);
+    const history: Event[][] = [];
     do {
+      history.push(battle.events);
+      if (history.length > 100) history.shift();
       const orders = {
-        gold: opponents.gold.order(battle, "gold", gold),
-        red: opponents.red.order(battle, "red", red),
+        gold: opponents.gold.order(battle, "gold", gold, history),
+        red: opponents.red.order(battle, "red", red, history),
       };
       const before = battle;
       battle = resolve(before, orders);

@@ -1,5 +1,6 @@
 import { parseArgs } from "node:util";
 import { easy } from "../../server/ai.js";
+import { smart } from "../../server/smart.js";
 import { at, automaticKing, king, same, square } from "../../shared/board.js";
 import type { Order, Side } from "../../shared/board.js";
 import type { Battle } from "../../shared/game.js";
@@ -7,9 +8,11 @@ import { runArena } from "./tournament.js";
 import { defaultMaxTurns, maxSeed } from "./war.js";
 import type { WarOptions } from "./war.js";
 
-const usage = `Crownfront Arena  |  Easy vs Easy
+const usage = `Crownfront Arena
 
 npm run arena -- [options]
+  --gold NAME     Gold opponent: easy or smart (default easy)
+  --red NAME      Red opponent: easy or smart (default easy)
   --wars N        Run N complete wars (default 100, or 1 with --trace)
   --seed N        First war seed (default 120, range 0..${maxSeed})
   --max-turns N   Stop observing each war after N total turns (default ${defaultMaxTurns})
@@ -58,9 +61,9 @@ const trace: Pick<WarOptions, "onDeployment" | "onTurn"> = {
   },
 };
 
-function printSummary(r: ReturnType<typeof runArena>, limit: number) {
+function printSummary(r: ReturnType<typeof runArena>, limit: number, gold: string, red: string) {
   const last = r.seed + r.wars - 1;
-  console.log(`\nCrownfront Arena  |  ${easy.name} vs ${easy.name}  |  Seeds ${r.seed} to ${last}`);
+  console.log(`\nCrownfront Arena  |  Gold ${gold} vs Red ${red}  |  Seeds ${r.seed} to ${last}`);
   console.log(`${r.completed} of ${r.wars} wars completed  |  ${r.unfinished.length} unfinished (limit ${limit} turns)\n`);
   const percent = (n: number) => r.completed ? (100 * n / r.completed).toFixed(1) + "%" : "-";
   const row = (label: string, n: number) => console.log(label.padEnd(14) + String(n).padStart(7) + percent(n).padStart(10));
@@ -77,8 +80,15 @@ function printSummary(r: ReturnType<typeof runArena>, limit: number) {
   if (r.unfinished.length) console.log("Unfinished seeds: " + r.unfinished.join(", "));
 }
 
+function opponent(name = "easy") {
+  if (name === "easy") return easy;
+  if (name === "smart") return smart;
+  throw new Error("Choose easy or smart for each opponent");
+}
+
 function main() {
   const { values } = parseArgs({ options: {
+    gold: { type: "string" }, red: { type: "string" },
     wars: { type: "string" }, seed: { type: "string" }, "max-turns": { type: "string" },
     trace: { type: "boolean" }, json: { type: "boolean" }, help: { type: "boolean" },
   } });
@@ -88,9 +98,11 @@ function main() {
   const maxTurns = numberOption("max-turns", values["max-turns"], defaultMaxTurns);
   if (values.trace && (wars !== 1 || values.json)) throw new Error("--trace requires one war and text output");
   if (seed + wars - 1 > maxSeed) throw new Error("Last seed must be at most " + maxSeed);
-  const report = runArena({ seed, maxTurns, ...(values.trace ? trace : {}) }, wars);
-  if (values.json) console.log(JSON.stringify({ maxTurns, ...report }, null, 2));
-  else printSummary(report, maxTurns);
+  const gold = opponent(values.gold);
+  const red = opponent(values.red);
+  const report = runArena({ seed, maxTurns, opponents: { gold, red }, ...(values.trace ? trace : {}) }, wars);
+  if (values.json) console.log(JSON.stringify({ gold: gold.name, red: red.name, maxTurns, ...report }, null, 2));
+  else printSummary(report, maxTurns, gold.name, red.name);
 }
 
 try {

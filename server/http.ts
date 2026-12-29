@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { DEFAULT_SETTINGS, isWarSettings } from "../shared/settings.js";
 import { Practice } from "./practice.js";
+import { easy } from "./ai.js";
+import type { Opponent } from "./opponent.js";
 
 const files = new Map<string, [string, string]>([
   ["/", ["client/index.html", "text/html"]],
@@ -20,7 +22,7 @@ const files = new Map<string, [string, string]>([
   ["/shared/protocol.js", ["dist/shared/protocol.js", "text/javascript"]],
 ]);
 
-export function createApp() {
+export function createApp(opponent: Opponent = easy) {
   // Keep the browser and the loaded rules on the same build, even if a
   // later test run recompiles the client while this server is still running.
   const assets = new Map([...files].map(([path, [file, type]]) => {
@@ -67,7 +69,7 @@ export function createApp() {
           if (now - session.seen > 30 * 60_000) sessions.delete(key);
         }
         if (sessions.size >= 64) sessions.delete(sessions.keys().next().value!);
-        const game = new Practice(path.endsWith("?debug=1"), now, Math.random, settings);
+        const game = new Practice(path.endsWith("?debug=1"), now, Math.random, settings, opponent);
         sessions.set(id, { game, seen: now });
         return reply(201, game.view(id, now));
       }
