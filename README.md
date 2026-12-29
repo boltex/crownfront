@@ -66,7 +66,7 @@ During deployment, use arrows to navigate and Enter to select a square. In battl
 
 ## The war between the seas
 
-When a king falls, the remaining pieces finish the turn. A Priest can still bring the king back. If both kings are alive at the end of the turn, the battle continues. A lone surviving king wins the war. If both kings are dead, the war ends in a draw.
+When a king falls, the remaining pieces finish the turn. A Priest who can revive the fallen king gives him priority over other bodies on adjacent squares, including diagonals. The king’s square must be unoccupied. If both kings are alive at the end of the turn, the battle continues. A lone surviving king wins the war. If both kings are dead, the war ends in a draw.
 
 **Capture** wins the war immediately when a possessed king leaves the field through the opposing army’s rear edge. Reaching the last column still leaves a chance to escape.
 

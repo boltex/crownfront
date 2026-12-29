@@ -316,7 +316,7 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
 
   ghoul(actor, field) {
     if (actor.hp.some(hp => hp < stats.FED_GHOUL_HP)) {
-      const body = nearestBody(actor, field);
+      const body = bodiesByDistance(actor, field)[0];
       if (body) {
         if (steps(actor, body) <= 1) return { kind: "devour", body };
         // Fight an immediate threat rather than turning away for a distant meal.
@@ -329,7 +329,7 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
   },
 
   necromancer(actor, field) {
-    const body = nearestBody(actor, field);
+    const body = bodiesByDistance(actor, field)[0];
     if (body) {
       if (steps(actor, body) <= stats.NECROMANCER_RANGE) return { kind: "raise", body };
       return walk(actor, body, field);
@@ -340,8 +340,10 @@ export const rules: Record<Exclude<Role, "king">, Rule> = {
 
   priest(actor, field) {
     if (lowHealth(actor, stats.retreatHP.priest)) return retreat(actor, field);
-    const body = nearestBody(actor, field, c => c.identity?.side === actor.side &&
+    const bodies = bodiesByDistance(actor, field, c => c.identity?.side === actor.side &&
       traits.revivable(c.identity.role));
+    // The King takes priority only if the Priest can revive him right now.
+    const body = bodies.find(c => c.identity?.role === "king" && steps(actor, c) === 1) ?? bodies[0];
     if (body?.identity) {
       if (steps(actor, body) === 1) {
         return { kind: "revive", body, role: body.identity.role, costFraction: stats.priest.costFraction };
@@ -483,16 +485,16 @@ function contactStrike(actor: Actor, target: Actor, field: Field): Strike {
 }
 
 /**
- * Find the closest exposed body on the field, favouring the oldest on a tie.
+ * List exposed bodies from nearest to farthest, oldest first on a tie.
  * A Ghoul can also eat a body under its own feet. A Necromancer needs a free
  * square for the Skeleton. Each role checks its own range after choosing.
  */
-function nearestBody(actor: Actor, field: Field, eligible: (body: Cadaver) => boolean = () => true) {
+function bodiesByDistance(actor: Actor, field: Field, eligible: (body: Cadaver) => boolean = () => true) {
   return field.fallen.filter(c => {
     if (!eligible(c) || !inside(c, field.settings) || at(field.pillars, c)) return false;
     const occupant = at(field.units, c);
     return !occupant || (actor.role === "ghoul" && occupant.id === actor.id);
-  }).sort((a, b) => distanceSquared(actor, a) - distanceSquared(actor, b))[0];
+  }).sort((a, b) => distanceSquared(actor, a) - distanceSquared(actor, b));
 }
 
 /**

@@ -203,21 +203,26 @@ test("healing earlier can avert regicide, healing later cannot revive the king",
   assert.equal(resolve({ ...b, first: "red" }, hold(b)).result?.reason, "regicide");
 });
 
-test("a later Priest revives the fallen king and the next turn accepts its order", () => {
+test("a Priest saves a diagonally adjacent King over closer and stacked bodies and the King can act next turn", () => {
   const red = unit("red", "king", 5, 3);
   red.hp[0] = damage("king")[0];
   const b = position(unit("gold", "king", 4, 3), red, unit("red", "priest", 6, 4));
+  b.fallen = [
+    { x: 5, y: 4, identity: { side: "red", role: "wolf" } },
+    { x: 5, y: 3, identity: { side: "red", role: "knight" } },
+  ];
   const n = resolve(b, { gold: red, red: b.units[0]! });
   assert.deepEqual(n.events.map(e => e.kind), ["hit", "kingFall", "revive"]);
   assert.equal(n.result, undefined);
-  assert.equal(n.fallen.length, 0);
+  assert.deepEqual(n.fallen, b.fallen);
   const saved = king(n.units, "red")!;
+  assert.equal(square(saved), square(red));
   assert.equal(saved.slot, 0);
   assert.deepEqual(saved.hp, Array(4).fill(revival.revivedHP));
   assert.deepEqual(saved.max, profiles.king.hp);
   assert.deepEqual(n.units.find(u => u.role === "priest")!.hp, profiles.priest.hp.map(hp => Math.floor(hp * (1 - revival.costFraction))));
   assert.deepEqual(n.events.reduce(afterEvent, b.units.map(visible)), n.units.map(visible));
-  assert.deepEqual(n.events.reduce(fallenAfter, [] as Cell[]), []);
+  assert.deepEqual(n.events.reduce(fallenAfter, b.fallen.map(publicCell)), n.fallen.map(publicCell));
   assert.equal(actorIds(resolve(n, { ...hold(n), red: { x: 6, y: 3 } }))[0], saved.id);
 });
 
@@ -631,6 +636,21 @@ test("a Priest approaches the nearest eligible, uncovered friendly cadaver", () 
   assert.deepEqual(rules.priest(priest, b), { kind: "move", to: { x: 4, y: 3 } });
   b.fallen.pop();
   assert.deepEqual(rules.priest(priest, b), { kind: "hold" });
+});
+
+test("a covered, distant or enemy King never takes priority over an exposed friendly body", () => {
+  const priest = unit("gold", "priest", 3, 3);
+  const b = position(priest, unit("red", "guard", 4, 3));
+  const wolf = { x: 2, y: 2, identity: { side: "gold", role: "wolf" } } as const;
+  for (const body of [
+    { x: 4, y: 3, identity: { side: "gold", role: "king" } },
+    { x: 5, y: 3, identity: { side: "gold", role: "king" } },
+    { x: 3, y: 2, identity: { side: "red", role: "king" } },
+  ] as const) {
+    b.fallen = [body, wolf];
+    const choice = rules.priest(priest, b);
+    assert.ok(choice.kind === "revive" && choice.body === wolf);
+  }
 });
 
 test("an idle Priest follows the closest revivable ally, including support roles, and stops beside it", () => {
