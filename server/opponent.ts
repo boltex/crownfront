@@ -7,6 +7,8 @@ import type { Battle } from "../shared/game.js";
 export interface Opponent {
   name: string;
   deploy(battle: Battle, side: Side, random: () => number): void;
+  // A separate policy can take over when the front has shifted.
+  reinforce?(battle: Battle, side: Side, random: () => number): void;
   // Public playback up to the current position, oldest first. Rewind and
   // redeployment also rewind or reset this history.
   order(battle: Readonly<Battle>, side: Side, random: () => number, history?: readonly Event[][]): Order;
@@ -21,7 +23,8 @@ export function deployOpponent(battle: Battle, side: Side, opponent: Opponent, r
     reserve: battle.reserve.filter(u => u.side === side),
     coins: { gold: 0, red: 0, [side]: battle.coins[side] },
   });
-  opponent.deploy(draft, side, random);
+  if (draft.round > 1 && opponent.reinforce) opponent.reinforce(draft, side, random);
+  else opponent.deploy(draft, side, random);
   deployKing(draft, side);
   battle.units.push(...draft.units.filter(u => u.side === side && u.source !== "survivor"));
   battle.reserve = [...battle.reserve.filter(u => u.side !== side), ...draft.reserve];

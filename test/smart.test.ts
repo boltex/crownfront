@@ -22,7 +22,7 @@ function noRandom(): never {
   throw new Error("King orders must leave the deployment stream untouched");
 }
 
-test("Smart inherits Easy deployments and chooses legal orders without changing the live position", () => {
+test("Smart inherits Easy openings and chooses legal orders without changing the live position", () => {
   assert.equal(smart.deploy, easy.deploy);
   playWar({ seed: 120, opponents: { gold: smart, red: smart }, maxTurns: 3,
     onTurn(before, orders) {

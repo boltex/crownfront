@@ -1,6 +1,7 @@
 import { parseArgs } from "node:util";
 import { easy } from "../../server/ai.js";
 import { openings, withOpening } from "../../server/openings.js";
+import { withReinforcements } from "../../server/reinforcements.js";
 import { smart } from "../../server/smart.js";
 import { at, automaticKing, king, same, square } from "../../shared/board.js";
 import type { Order, Side } from "../../shared/board.js";
@@ -17,6 +18,8 @@ npm run arena -- [options]
   --openings      List opening names, purchases and squares
   --gold-opening ID   Choose a formation or mix for Gold's first deployment
   --red-opening ID    Choose a formation or mix for Red's first deployment
+  --gold-reinforcements NAME   Override Gold's later deployments: random or smart
+  --red-reinforcements NAME    Override Red's later deployments: random or smart
   --compare-openings  Try every opening on each side against random deployment
   --wars N        Run N complete wars (default 100, or 1 with --trace)
   --seed N        First war seed (default 120, range 0..${maxSeed})
@@ -96,6 +99,7 @@ function main() {
   const { values } = parseArgs({ options: {
     gold: { type: "string" }, red: { type: "string" },
     "gold-opening": { type: "string" }, "red-opening": { type: "string" },
+    "gold-reinforcements": { type: "string" }, "red-reinforcements": { type: "string" },
     openings: { type: "boolean" }, "compare-openings": { type: "boolean" },
     wars: { type: "string" }, seed: { type: "string" }, "max-turns": { type: "string" },
     trace: { type: "boolean" }, json: { type: "boolean" }, help: { type: "boolean" },
@@ -115,8 +119,12 @@ function main() {
   const maxTurns = numberOption("max-turns", values["max-turns"], defaultMaxTurns);
   if (values.trace && (wars !== 1 || values.json)) throw new Error("--trace requires one war and text output");
   if (seed + wars - 1 > maxSeed) throw new Error("Last seed must be at most " + maxSeed);
-  const gold = withOpening(opponent(values.gold), values["gold-opening"]);
-  const red = withOpening(opponent(values.red), values["red-opening"]);
+  function camp(side: Side) {
+    const chosen = withReinforcements(opponent(values[side]), values[`${side}-reinforcements` as const]);
+    return withOpening(chosen, values[`${side}-opening` as const]);
+  }
+  const gold = camp("gold");
+  const red = camp("red");
   if (compare) {
     if (values.trace || values["gold-opening"] || values["red-opening"]) {
       throw new Error("--compare-openings cannot be combined with a fixed opening or --trace");
