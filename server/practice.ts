@@ -2,12 +2,17 @@ import { automaticKing, inside, king, legal } from "../shared/board.js";
 import type { Order } from "../shared/board.js";
 import { buy, deployKing, initiative, nextBattle, opening, place, resolve } from "../shared/game.js";
 import { easy } from "./ai.js";
+import { withOpening } from "./openings.js";
+import { smart } from "./smart.js";
 import { deployOpponent } from "./opponent.js";
 import type { Opponent } from "./opponent.js";
 import type { Battle, Unit } from "../shared/game.js";
 import { DEFAULT_SETTINGS } from "../shared/settings.js";
 import type { WarSettings } from "../shared/settings.js";
-import type { View, VisibleUnit } from "../shared/protocol.js";
+import type { Difficulty, View, VisibleUnit } from "../shared/protocol.js";
+
+// Mix draws at deployment, so each war gets its own private opening.
+const opponents = { easy, hard: withOpening(smart, "mix") };
 
 function record(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
@@ -29,10 +34,14 @@ export class Practice {
   private queued: Order | null = null;
   private awaitingPlayback = false;
   private readonly debug: boolean;
+  private readonly opponent: Opponent;
+  private readonly difficulty: Difficulty;
 
   constructor(debug = false, now = 0, private readonly random = Math.random, settings: WarSettings = DEFAULT_SETTINGS,
-    private readonly opponent: Opponent = easy) {
+    opponent: keyof typeof opponents | Opponent = "easy") {
     this.debug = debug;
+    this.opponent = typeof opponent === "string" ? opponents[opponent] : opponent;
+    this.difficulty = typeof opponent === "string" ? opponent : "custom";
     this.battle = opening(settings);
     this.placementEnds = this.deploy(now);
   }
@@ -106,7 +115,7 @@ export class Practice {
       return unit;
     };
     return {
-      id, version: this.version, deploying,
+      id, version: this.version, deploying, difficulty: this.difficulty,
       placementRemaining: this.placementEnds === null || this.placementEnds === Infinity ? null : this.placementEnds - now,
       canRewind: this.history.length > 0,
       remaining: this.deadline === null ? null : this.deadline - now,

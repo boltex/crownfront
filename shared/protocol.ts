@@ -3,6 +3,8 @@ import type { Cell, Deployment, Event, Follower, Mobilization, Order, Piece, Res
 import type { WarSettings } from "./settings.js";
 
 export const SHIFT_MS = 500;
+// Practice opponents are a session choice, separate from the rules of the war.
+export type Difficulty = "easy" | "hard" | "custom";
 export type Pools = [number, number, number, number];
 export type Command =
   | { type: "buy"; role: Follower }
@@ -22,6 +24,7 @@ export type VisibleUnit = Piece & {
 };
 export type View = {
   id: string;
+  difficulty: Difficulty;
   version: number;
   battle: {
     settings: WarSettings;

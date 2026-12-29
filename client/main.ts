@@ -3,7 +3,7 @@ import {
   pillarsAfter, recruitCount, RECRUITS, ROLES, same, square, steps
 } from "../shared/board.js";
 import type { Cell, Order, Role } from "../shared/board.js";
-import type { Command, View, VisibleUnit } from "../shared/protocol.js";
+import type { Command, Difficulty, View, VisibleUnit } from "../shared/protocol.js";
 import { fieldCells, stalemateLimit } from "../shared/settings.js";
 import type { WarSettings } from "../shared/settings.js";
 import { setupForm } from "./setup.js";
@@ -588,7 +588,7 @@ function battlePanel() {
     }[result.reason];
     if (result.final) actionButton("New war", showSetup);
     else actionButton("Deploy next battle", () => void send({ type: "next" }));
-    actionButton("Quick rematch", () => void send({ type: "new", settings: battle.settings }), false);
+    actionButton("Quick rematch", () => void send({ type: "new", settings: battle.settings, difficulty: view.difficulty }), false);
   } else if (k && automaticKing(k)) {
     el("phase").textContent = "Your king is asleep";
     el("hint").textContent = "Your king will miss this action and wake up.";
@@ -748,7 +748,7 @@ function showSetup() {
   window.scrollTo(0, 0);
 }
 
-async function send(command: Command | { type: "new"; settings: WarSettings } | "refresh") {
+async function send(command: Command | { type: "new"; settings: WarSettings; difficulty: Difficulty } | "refresh") {
   if (playing) return;
   const isOrder = typeof command === "object" && command.type === "order";
   if (isOrder && deadline !== null && performance.now() >= deadline) return;
@@ -770,7 +770,7 @@ async function send(command: Command | { type: "new"; settings: WarSettings } | 
     const url = "/api/practice" + (creating ? (debug ? "?debug=1" : "") : "/" + view.id);
     const response = await fetch(url, command === "refresh" ? {} : {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(creating ? { settings: command.settings } : { version: view.version, ...command }),
+      body: JSON.stringify(creating ? { settings: command.settings, difficulty: command.difficulty } : { version: view.version, ...command }),
     });
     if (response.status === 404) throw new Error("This practice session expired. Start a new war.");
     if (!response.ok && response.status !== 409) throw new Error("Order declined. Try again.");
@@ -780,6 +780,7 @@ async function send(command: Command | { type: "new"; settings: WarSettings } | 
     if (view.deploying || !royal || !automaticKing(royal)) automaticPaused = false;
     if (creating) {
       buildField(view.battle.settings);
+      el("rival").textContent = view.difficulty + " AI";
       el("setup").hidden = true;
       el("game").hidden = button("reset").hidden = false;
       el("alert").textContent = "";
@@ -883,4 +884,4 @@ el("help").onclick = () => {
 };
 soundControl();
 scenery();
-setupForm(settings => void send({ type: "new", settings }));
+setupForm((settings, difficulty) => void send({ type: "new", settings, difficulty }));

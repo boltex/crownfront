@@ -32,6 +32,15 @@
         <svg><use href="/icons.svg#waves"/></svg>
       </div>
       <div id="span" aria-live="polite"></div>
+      <fieldset id="difficulty" aria-describedby="difficulty-hint">
+        <legend>Opponent</legend>
+        <div class="levels">
+          <label><input type="radio" name="difficulty" value="easy" checked><span>Easy</span></label>
+          <label><input type="radio" name="difficulty" value="hard"><span>Hard</span></label>
+          <label hidden><input type="radio" name="difficulty" value="custom" disabled><span>Custom</span></label>
+        </div>
+        <p id="difficulty-hint" aria-live="polite"></p>
+      </fieldset>
     </section>
     <form id="settings" aria-label="War settings">
       <fieldset>
@@ -75,7 +84,7 @@
             <i class="gain"></i>
           </div>
         </div>
-        <div class="team red"><div>Red<small>Opponent</small></div><svg aria-hidden="true"><use href="/icons.svg#king"/></svg></div>
+        <div class="team red"><div>Red<small id="rival">Opponent</small></div><svg aria-hidden="true"><use href="/icons.svg#king"/></svg></div>
       </div>
       <div class="frame">
         <div id="clock" hidden role="progressbar" aria-label="Time left to order your king" aria-valuemin="0">

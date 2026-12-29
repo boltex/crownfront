@@ -1,7 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createApp } from "../server/http.js";
+import { withOpening } from "../server/openings.js";
 import { Practice } from "../server/practice.js";
+import { smart } from "../server/smart.js";
 import { DEFAULT_SETTINGS } from "../shared/settings.js";
 import { king, legal, square } from "../shared/board.js";
 import { opening } from "../shared/game.js";
@@ -45,6 +47,29 @@ function placeKnight(g: Practice) {
 }
 
 const holdAtHome = { type: "order", confirm: true, order: { x: 0, y: 3 } };
+
+test("Hard draws a private opening and keeps the Smart King and reinforcements across battles", () => {
+  const hard = new Practice(false, 0, () => 0, untimedSettings, "hard");
+  const other = new Practice(false, 0, () => 0.99, untimedSettings, "hard");
+  assert.deepEqual(hard.view("", 0), other.view("", 0));
+  const reference = new Practice(false, 0, () => 0, untimedSettings, withOpening(smart, "wall"));
+  function play(g: Practice) {
+    const knight = act(g, { type: "buy", role: "knight" }).battle.reserve.at(-1)!;
+    act(g, { type: "place", id: knight.id, to: { x: 4, y: 3 } });
+    const start = act(g, { type: "deploy" }).battle;
+    const first = act(g, holdAtHome).battle;
+    act(g, { type: "order", order: "withdraw", confirm: true });
+    act(g, { type: "next" });
+    const second = act(g, { type: "deploy" }).battle;
+    return { start, first, second };
+  }
+  const actual = play(hard);
+  assert.equal(actual.second.round, 2);
+  assert.equal(hard.view("", 0).difficulty, "hard");
+  assert.deepEqual(actual, play(reference));
+  const army = (v: View["battle"]) => v.units.filter(u => u.side === "red");
+  assert.notDeepEqual(army(actual.start), army(act(other, { type: "deploy" }).battle));
+});
 
 test("different enemy purchases and placements give identical private views until battle starts", () => {
   for (const debug of [false, true]) {
@@ -885,6 +910,43 @@ test("repeated retreats reach the coast, then lose at sea, without a deployment 
   assert.equal(v.battle.front, -COAST);
   assert.deepEqual(v.battle.result, { winner: "red", reason: "sea", final: true });
   assert.equal(g.apply({ type: "next", version: v.version }, 0), 400);
+});
+
+test("practice difficulty belongs to the war and command-line presets remain optional", async t => {
+  for (const preset of [undefined, smart]) {
+    const server = createApp(preset);
+    await new Promise<void>(done => server.listen(0, "127.0.0.1", done));
+    t.after(() => server.close());
+    const address = server.address();
+    assert.ok(address && typeof address === "object");
+    const root = "http://127.0.0.1:" + address.port;
+    const api = root + "/api/practice";
+    const create = (difficulty?: unknown) => fetch(api, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ settings: untimedSettings, difficulty }),
+    });
+    for (const path of ["/", "/?debug=1"]) {
+      const html = await (await fetch(root + path)).text();
+      assert.equal(html.includes('id="difficulty" data-preset'), !!preset);
+    }
+    for (const invalid of [null, false, "smart", "__proto__", ["hard"], { level: "easy" }]) {
+      assert.equal((await create(invalid)).status, 400);
+    }
+    assert.equal((await create("custom")).status, preset ? 201 : 400);
+    const initial = await (await create()).json() as View;
+    assert.equal(initial.difficulty, preset ? "custom" : "easy");
+    const hard = await (await create("hard")).json() as View;
+    const easy = await (await create("easy")).json() as View;
+    assert.deepEqual(hard.battle, easy.battle);
+    for (const [game, difficulty] of [[easy, "easy"], [hard, "hard"]] as const) {
+      const url = api + "/" + game.id;
+      assert.equal(game.difficulty, difficulty);
+      const started = await fetch(url, { method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ type: "deploy", version: 0 }) });
+      assert.equal((await started.json() as View).difficulty, difficulty);
+      assert.equal((await (await fetch(url)).json() as View).difficulty, difficulty);
+    }
+  }
 });
 
 test("HTTP serves only published assets and rejects malformed, oversized and duplicate orders", async t => {

@@ -3,7 +3,6 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { DEFAULT_SETTINGS, isWarSettings } from "../shared/settings.js";
 import { Practice } from "./practice.js";
-import { easy } from "./ai.js";
 import type { Opponent } from "./opponent.js";
 
 const files = new Map<string, [string, string]>([
@@ -22,11 +21,14 @@ const files = new Map<string, [string, string]>([
   ["/shared/protocol.js", ["dist/shared/protocol.js", "text/javascript"]],
 ]);
 
-export function createApp(opponent: Opponent = easy) {
+export function createApp(preset?: Opponent) {
   // Keep the browser and the loaded rules on the same build, even if a
   // later test run recompiles the client while this server is still running.
   const assets = new Map([...files].map(([path, [file, type]]) => {
-    const content = readFileSync(new URL("../../" + file, import.meta.url));
+    let content = readFileSync(new URL("../../" + file, import.meta.url));
+    if (preset && type === "text/html") {
+      content = Buffer.from(content.toString().replace('id="difficulty"', 'id="difficulty" data-preset'));
+    }
     return [path, { content, type }] as const;
   }));
   const sessions = new Map<string, { game: Practice; seen: number }>();
@@ -60,9 +62,13 @@ export function createApp(opponent: Opponent = easy) {
       if ((path === "/api/practice" || path === "/api/practice?debug=1") && req.method === "POST") {
         if (!input || typeof input !== "object" || Array.isArray(input)) return reply(400, { error: "Expected game options" });
         const settings = "settings" in input ? input.settings : DEFAULT_SETTINGS;
-        if (Object.keys(input).some(k => k !== "settings") || !isWarSettings(settings)) {
+        if (Object.keys(input).some(k => k !== "settings" && k !== "difficulty") || !isWarSettings(settings)) {
           return reply(400, { error: "Invalid war settings" });
         }
+        const difficulty = "difficulty" in input ? input.difficulty : preset ? "custom" : "easy";
+        const opponent = difficulty === "easy" || difficulty === "hard" ? difficulty
+          : difficulty === "custom" ? preset : undefined;
+        if (!opponent) return reply(400, { error: "Invalid opponent difficulty" });
         const id = randomUUID();
         const now = performance.now();
         for (const [key, session] of sessions) {

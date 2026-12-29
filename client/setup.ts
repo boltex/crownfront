@@ -1,6 +1,7 @@
 import { at } from "../shared/board.js";
 import { DEFAULT_SETTINGS, fieldCells, isWarSettings, limits, openingPillars, timing } from "../shared/settings.js";
 import type { WarSettings } from "../shared/settings.js";
+import type { Difficulty } from "../shared/protocol.js";
 
 const el = (id: string) => document.getElementById(id)!;
 const icon = (name: string) => '<svg aria-hidden="true"><use href="/icons.svg#' + name + '"/></svg>';
@@ -88,8 +89,23 @@ function preview(settings: WarSettings) {
   el("span").textContent = coast ? total + " columns coast to coast" : "Single battle · Withdrawal ends the war";
 }
 
-export function setupForm(start: (settings: WarSettings) => void) {
+export function setupForm(start: (settings: WarSettings, difficulty: Difficulty) => void) {
   const form = el("settings") as HTMLFormElement;
+  const levels = el("difficulty");
+  const preset = levels.querySelector<HTMLInputElement>('input[value="custom"]')!;
+  if (levels.hasAttribute("data-preset")) {
+    preset.disabled = false;
+    preset.closest("label")!.hidden = false;
+  }
+  const difficulty = () => levels.querySelector<HTMLInputElement>("input:checked")!.value as Difficulty;
+  function describeOpponent() {
+    el("difficulty-hint").textContent = {
+      easy: "Random recruits and a cautious King.",
+      hard: "Planned formations and a King who anticipates your moves.",
+      custom: "Uses the opponent configured at server startup.",
+    }[difficulty()];
+  }
+  levels.onchange = describeOpponent;
   const fields = {
     width: stepper(el("width"), "Field width", limits.width),
     height: stepper(el("height"), "Field height", limits.height),
@@ -118,6 +134,9 @@ export function setupForm(start: (settings: WarSettings) => void) {
     };
   }
   function reset() {
+    const initial = preset.disabled ? levels.querySelector<HTMLInputElement>('input[value="easy"]')! : preset;
+    initial.checked = true;
+    describeOpponent();
     for (const key of Object.keys(fields) as (keyof typeof fields)[]) fields[key].value = String(DEFAULT_SETTINGS[key]);
     startingCoins.reset();
     income.reset();
@@ -137,6 +156,6 @@ export function setupForm(start: (settings: WarSettings) => void) {
   form.onsubmit = event => {
     event.preventDefault();
     const settings = read();
-    if (isWarSettings(settings)) start(settings);
+    if (isWarSettings(settings)) start(settings, difficulty());
   };
 }

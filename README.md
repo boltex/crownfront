@@ -21,10 +21,11 @@ The server loads the client and game rules together at startup. After editing th
 
 ## Set up a war
 
-Change the field to preview its size, starting pillars and distance between the seas. The crowns mark the automatic starting squares. You can place your king anywhere in your half during the opening deployment.
+Choose **Easy** or **Hard** under the field preview. Both use the same rules and the budgets you set. Change the field to preview its size, starting pillars and distance between the seas. The crowns mark the automatic starting squares. You can place your king anywhere in your half during the opening deployment.
 
 | Setting                 | Default    | Choices                                                                         |
 | ----------------------- | ---------- | ------------------------------------------------------------------------------- |
+| Opponent                | Easy       | Easy or Hard. A command-line preset adds Custom.                                 |
 | Field size              | 10 × 7     | Even widths from 6 to 24, heights from 5 to 16                                  |
 | Coast distance per side | 5          | 0–64 columns. At zero, the first royal withdrawal ends the war.                 |
 | Obstacles               | 2          | 0–20 pillars. Pairs mirror each other, with an odd extra pillar on Gold's side. |
@@ -34,7 +35,7 @@ Change the field to preview its size, starting pillars and distance between the 
 | King commands           | 5 seconds  | 2, 3, 5, 8, 10 or 15 seconds, or unlimited                                      |
 | Action duration         | 400 ms     | 100–800 ms in 100 ms steps                                                      |
 
-Both coin settings start linked. Click a chain to change Gold and Red independently. Linking again copies Gold’s amount to Red. Settings apply for the whole war. **New war** returns to setup with the last choices. **Restore defaults** resets all eight settings.
+Both coin settings start linked. Click a chain to change Gold and Red independently. Linking again copies Gold’s amount to Red. Settings apply for the whole war. **New war** returns to setup with the last choices. **Restore defaults** resets the eight war settings and selects Easy, or Custom if you started the server with opponent options.
 
 ## Play your first battle with the defaults
 
@@ -51,7 +52,7 @@ Both coin settings start linked. Click a chain to change Gold and Red independen
 6. **Experiment.** During playback, **Pause after action** stops at the next action boundary; **Next action** advances one action, and **Resume playback** continues. In untimed play, **Replay turn** shows the same sequence at half speed. **Skip playback** goes straight to the outcome, even while paused. **Rewind turn** takes you back one turn so you can try another choice, even after defeat. You can undo up to 100 turns within the current battle.
 7. **Try the clock.** In **New war**, choose a time under **King commands**. Each light along the top of the board represents one second. Your latest valid order stands when the lights go out. Without an order, your king holds. The next countdown starts when playback finishes or you skip it. Rewind switches that battle to untimed play. The next battle uses the original setting.
 
-After a battle, **Quick rematch** starts a fresh war with the same settings and a newly randomized opponent.
+After a battle, **Quick rematch** starts a fresh war with the same settings and difficulty. Easy recruits again and Hard draws another opening, which can repeat by chance.
 
 **Make way for your King!** Only a king can order a swap. Choose an adjacent ally, including diagonally, by tapping or using the usual movement keys. The ally keeps its activation and acts from the king’s old square. If the opposing king strikes that square after the swap, the ally takes the blow. A friendly Catapult or a Ghost inside a pillar cannot make way. The practice king can also swap while retreating.
 
@@ -59,11 +60,11 @@ After a battle, **Quick rematch** starts a fresh war with the same settings and 
 
 **Possession.** A Ghost makes an adjacent enemy take one immediate bonus action for the Ghost’s army. The Ghost then emerges and the host keeps its normal turn. A possessed king’s token changes sides during the bonus action while the crown keeps its original colour. You still choose your next order.
 
-**Practice opponent.** Red spends a random amount from one coin up to its remaining budget when it can recruit. It picks random followers and deploys them and returning reserves on open squares. Its king starts at the centre of its rear column (J4 by default) or the closest available square. It strikes an adjacent enemy, including diagonally, favouring your king. It tries to retreat when badly wounded or when your fighters close in with a clear numerical advantage. If the way home is blocked, it fights back. It looks for a safer square when a boulder is incoming. With no threat or target, it holds.
+**Easy.** Red spends a random amount from one coin up to its remaining budget when it can recruit. It picks random followers and deploys them and returning reserves on open squares. Its king starts at the centre of its rear column (J4 by default) or the closest available square. It strikes an adjacent enemy, including diagonally, favouring your king. It tries to retreat when badly wounded or when your fighters close in with a clear numerical advantage. If the way home is blocked, it fights back. It looks for a safer square when a boulder is incoming. With no threat or target, it holds.
 
-**Experimental Smart opponent.** Start the server with `npm.cmd start -- --smart` to try the Smart King and its reinforcements. The usual `npm.cmd start` keeps Easy. Smart considers possible replies to each order and plays out the entire turn before choosing. It can swap allies into combat, seek a way home and fight on at the coast. It never chooses to jump into the sea.
+**Hard.** Red draws one of the eight original opening formations, then uses the Smart King and Smart reinforcements. The King considers possible replies to each order and plays out the entire turn before choosing. It can swap allies into combat, seek a way home and fight on at the coast. It never chooses to jump into the sea. To try this opponent in Arena, use `--red smart --red-opening mix`.
 
-**Opening formations.** Add `--opening mix` to draw a hand-designed opening for each new war or rematch. For example, `npm.cmd start -- --smart --opening mix` combines a Smart King with a surprise formation. Use a name such as `--opening battery` to face the same opening repeatedly. Both Kings start the first battle with random recruitment and placement when no opening is specified.
+**Custom.** Launching the server with `--smart`, `--opening` or `--reinforcements` adds a preselected Custom option alongside Easy and Hard. For example, `npm.cmd start -- --smart` pairs the Smart King with random opening recruitment. Add `--opening mix` to draw a hand-designed opening for each new war or rematch, or use `--opening battery` to face the same opening repeatedly. Choosing Easy or Hard uses that level's usual behaviour for the new war.
 
 **Reinforcements.** From battle two, Smart places returning veterans first, saves more coins when ahead and spends as much as fits at the sea. It responds to visible survivors, exposed bones and incoming boulders. It compares three purchase plans by simulating two turns with both Kings holding. It assumes a missing enemy King returns near home and cannot see the opponent’s new placements, reserves or purse. Use `--smart --reinforcements random` for the Smart King with Easy recruitment, or `--reinforcements smart` for the reverse.
 
