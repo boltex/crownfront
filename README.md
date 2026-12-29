@@ -40,6 +40,11 @@ Both coin settings start linked. Click a chain to change Gold and Red independen
 
 1. **Recruit.** You lead Gold on the left. Your army starts in reserve. Two neutral pillars stand on the field. Your king is free and waits in the reserve below the board. You start with **12 coins** by default. Each purchase costs one coin. Hover over or focus a recruit to see its name. **Wolf ×2** gives you two wolves to place independently. You can buy any mix, including several of the same kind. Red pays from its own purse.
 2. **Deploy.** You have **45 seconds** before each battle. Choose a reserve icon or buy a follower, then click a free square in the highlighted zone. Gold starts with A–E on the default field. The selected icon follows your pointer over valid squares. Buying a pair selects the rightmost wolf first. After each placement, selection moves one icon left, wrapping to the right end of the reserve. You can choose another icon at any time. Click a piece you just placed to pick it up again for free. Survivors (◆) stay fixed. Pillars block placement and ordinary movement.
+
+   **Placement sets activation order.** Both Kings act first. Each army's surviving followers keep their relative order, followed by reinforcements in the order you place them. The numbers on your pieces show that sequence until battle begins. You can place the two Wolves at different points in the sequence.
+
+   **Drag** a movable piece to an open square or onto another movable ally to swap. Both keep their numbers. Drop outside the zone or press Escape to cancel. **Tap or click** to return a piece to reserve. Placing it again sends it to the end of the follower sequence. The King always keeps royal priority.
+
 3. **Begin battle** ends private deployment early. Both sides see each other’s new placements only when battle begins, whether you press the button or time runs out. Fixed survivors stay visible throughout. Any missing king takes the nearest open rear square, starting the search at A4 for Gold. Unplaced followers stay in reserve.
 4. **Command.** Tap a marked square to step, an adjacent enemy to strike, an ally marked **⇄** to swap places, or your king to select **Hold**. You can change the highlighted choice. Press **Enter** or tap the same square again to confirm.
 5. **Watch and listen.** Both kings commit their orders together. Most actions take 0.4 seconds by default and have a short sound cue. A fallen king gets a separate crown animation lasting twice your chosen action time. Use the speaker below the board to mute or restore effects. Gold opens the first turn. The lead alternates. The turn report shows what just happened. Discover the pieces through play. The **Field guide** contains stories from the kingdom.
@@ -76,9 +81,9 @@ During deployment, use arrows to navigate and Enter to select a square. In battl
 
 When a king falls, the remaining pieces finish the turn. A Priest who can revive the fallen king gives him priority over other bodies on adjacent squares, including diagonals. The king’s square must be unoccupied. If both kings are alive at the end of the turn, the battle continues. A lone surviving king wins the war. If both kings are dead, the war ends in a draw.
 
-**Stalemate.** The diamond above the board turns from brass through amber to red with each consecutive turn without progress. Its glow pulses when you have one turn left to prevent a draw, unless you prefer reduced motion. The war ends in a draw after 12 such turns on the default field. Larger fields allow two turns beyond the longer dimension, with a minimum of 12. Hover over the diamond to check the count.
+**Stalemate.** The meter above the board starts each battle as a grooved oval seal. It turns from brass through amber to red with each consecutive turn without progress. Its glow pulses when you have one turn left to prevent a draw, unless you prefer reduced motion. The war ends in a draw after 12 such turns on the default field. Larger fields allow two turns beyond the longer dimension, with a minimum of 12. Hover over the meter to check the count.
 
-**The first reset of the diamond unlocks withdrawal for both kings.** Starting with the next command, either king can withdraw from its home edge for the rest of that battle. Later quiet turns keep counting toward a draw. Each new battle starts with withdrawal locked again.
+**The first reset turns the seal into a diamond and unlocks withdrawal for both kings.** Starting with the next command, either king can withdraw from its home edge for the rest of that battle. Later quiet turns keep counting toward a draw while the diamond keeps its shape.
 
 Hits count, including hits absorbed by armour and boulders that land on a piece. So do conversions and using a cadaver to revive a unit, raise a Skeleton, feed a Ghoul or recover a coin. Movement, swaps, healing, spells alone and returning to reserve leave the count running. Even the last action of the turn can prevent a draw.
 
@@ -118,7 +123,7 @@ The player view omits health, damage values and advance previews of army behavio
 | `shared/effects.ts`    | Applying decisions to the live board and recording replay events                                     |
 | `server/opponent.ts`   | Common opponent interface and private deployment for practice and Arena                             |
 | `server/ai.ts`         | Easy opponent's deployment and king orders for either side                                          |
-| `server/openings.ts`   | First-battle purchase order, formation squares and adaptation to the field                           |
+| `server/openings.ts`   | First-battle placement order, formation squares and adaptation to the field                          |
 | `server/smart.ts`      | One-turn King search against simultaneous replies                                                    |
 | `server/reinforcements.ts` | Spending, recruitment and placement from battle two onward                                      |
 | `server/evaluation.ts` | Position scoring shared by the Smart King and reinforcement planner                                  |
@@ -185,6 +190,22 @@ npm.cmd run arena -- --compare-openings --wars 10
 `--openings` lists purchases and squares from Gold's perspective on the default field. Red rotates the pattern by half a turn. The rear files stay near home and the front files follow midfield. If a square is blocked or falls outside the deployment zone, the piece takes the nearest free square. Buying stops when the next purchase is unaffordable or cannot fit, including both Wolves in a pair.
 
 `--compare-openings` tests every formation against random deployment, using the same seeds for each candidate in each seat. Ten wars per side gives 160 wars across eight openings. Both Kings default to Easy. Use `--gold smart --red smart` to change both. The table compares first-battle wins and whole-war wins among completed wars. Different formations also spend different amounts, so the results reflect both placement and spending. Two fixed formations with the same King policies repeat their opening battle exactly across seeds. Subsequent reinforcements can vary.
+
+### Opening variations
+
+Arena can test four changes to each formation separately. `order` moves a purchase to the first follower slot, `position` exchanges two starting squares, `unit` replaces one recruit and `budget` adds or removes the last purchase. The original eight remain the only choices in `mix`. You can replay an experiment by its ID in Arena or practice.
+
+```powershell
+npm.cmd run arena -- --variations all --wars 100 --seed 120 --max-turns 5000
+npm.cmd run arena -- --variations vanguard --wars 10
+npm.cmd run arena -- --trace --seed 136 --gold-opening vanguard-order
+npm.cmd start -- --opening battery-budget
+```
+
+1. **Screening.** The original and each variation face all eight original formations, twice in each seat. That gives 32 wars per candidate. The two seeds can change later recruitment even when the first battle repeats. A war win earns one point and a draw earns half. The highest scoring variation with a complete schedule advances. Ties follow the order listed above.
+2. **Validation.** The finalist and its original each face random armies in both seats on the next `--wars` seeds (100 by default). With the default starting seed, screening uses 120–135 and validation starts at 136. Better, worse and tied compare outcomes for the same seed and seat. An unfinished war skips that pair and prevents a verdict. Use `--json` to inspect individual fixtures, first battles and comebacks.
+
+**Promising** means the variation outscored its original in both stages. Small gains can come from chance. Check different seeds and King policies before changing the opening book. Both Kings default to Easy. Using Smart on both sides takes considerably longer.
 
 ### Tuning combat
 

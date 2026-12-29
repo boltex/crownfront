@@ -44,6 +44,17 @@ export function placementAt(battle: View["battle"], cell: Cell, selected: string
   }
 }
 
+// Moving an already deployed piece costs no additional space, even if
+// the only empty square is being kept for a King still in reserve.
+export function dropAt(battle: View["battle"], from: VisibleUnit, to: Cell):
+    Extract<Command, { type: "place" }> | undefined {
+  if (from.side !== "gold" || from.source === "survivor" || same(from, to)) return;
+  if (!inDeploymentZone(battle, "gold", to) || at(battle.pillars, to)) return;
+  const other = at(battle.units, to);
+  if (other && (other.side !== "gold" || other.source === "survivor")) return;
+  return { type: "place", id: from.id, to };
+}
+
 const directions = new Map([
   ["ArrowLeft", 4], ["ArrowRight", 6], ["ArrowUp", 8], ["ArrowDown", 2],
   ["Home", 7], ["PageUp", 9], ["End", 1], ["PageDown", 3], ["Clear", 5], [" ", 5],

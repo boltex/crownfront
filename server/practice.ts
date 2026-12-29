@@ -1,6 +1,6 @@
 import { automaticKing, inside, king, legal } from "../shared/board.js";
 import type { Order } from "../shared/board.js";
-import { buy, deployKing, nextBattle, opening, place, resolve } from "../shared/game.js";
+import { buy, deployKing, initiative, nextBattle, opening, place, resolve } from "../shared/game.js";
 import { easy } from "./ai.js";
 import { deployOpponent } from "./opponent.js";
 import type { Opponent } from "./opponent.js";
@@ -84,9 +84,19 @@ export class Practice {
     // neither the board nor the developer panel can reveal a new placement.
     const field = deploying ? units.filter(u => u.side === "gold" || u.source === "survivor") : units;
     const tray = deploying ? reserve.filter(u => u.side === "gold") : reserve;
+    // Read the real queue, but count only our fielded followers. Missing
+    // slots from deaths and reserves must not leave gaps in the preview.
+    const ranks = new Map<Unit, number>();
+    if (deploying) {
+      for (const u of initiative({ ...this.battle, units: field })) {
+        if (u.side === "gold" && u.role !== "king") ranks.set(u, ranks.size + 1);
+      }
+    }
     const visible = (u: Unit): VisibleUnit => {
       const { id, side, role, x, y, source } = u;
       const unit: VisibleUnit = { id, side, role, x, y, source };
+      const rank = ranks.get(u);
+      if (rank !== undefined) unit.activation = rank;
       if (u.asleep) unit.asleep = true;
       if (u.possession) unit.possessed = true;
       if (this.debug) {

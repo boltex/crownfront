@@ -74,6 +74,35 @@ test("different enemy purchases and placements give identical private views unti
   }
 });
 
+test("placement sets the queue, dragging preserves it and redeploying appends to it", () => {
+  const g = untimedPractice(false, () => 0);
+  const monk = act(g, { type: "buy", role: "monk" }).battle.reserve.at(-1)!;
+  const [first, second] = act(g, { type: "buy", role: "wolf" }).battle.reserve.slice(-2);
+  function ranks(v: View) {
+    assert.ok(v.battle.reserve.every(u => !("activation" in u)));
+    return v.battle.units.filter(u => u.activation).sort((a, b) => a.activation! - b.activation!)
+      .map(u => [u.id, u.activation]);
+  }
+  const place = (id: string, y: number | null) =>
+    ranks(act(g, { type: "place", id, to: y === null ? null : { x: 3, y } }));
+  assert.deepEqual(place(second!.id, 1), [[second!.id, 1]]);
+  assert.deepEqual(place(monk.id, 0), [[second!.id, 1], [monk.id, 2]]);
+  const all = [[second!.id, 1], [monk.id, 2], [first!.id, 3]];
+  assert.deepEqual(place(first!.id, 2), all);
+  assert.deepEqual(ranks(placeKing(g)), all);
+  assert.deepEqual(place(monk.id, 3), all); // Move onto an empty square.
+  assert.deepEqual(place(monk.id, 1), all); // Swap with the first actor.
+  assert.deepEqual(place(monk.id, null), [[second!.id, 1], [first!.id, 2]]);
+  assert.deepEqual(place(monk.id, 0), [[second!.id, 1], [first!.id, 2], [monk.id, 3]]);
+  const extra = act(g, { type: "buy", role: "archer" }).battle.reserve.at(-1)!;
+  assert.deepEqual(place(extra.id, 4), [[second!.id, 1], [first!.id, 2], [monk.id, 3], [extra.id, 4]]);
+  const battle = act(g, { type: "deploy" }).battle;
+  assert.ok(battle.units.every(u => !("activation" in u)));
+  const turn = act(g, { type: "order", order: { x: 1, y: 3 }, confirm: true }).battle;
+  const actors = turn.events.flatMap(e => "actor" in e && e.actor.side === "gold" ? [e.actor.id] : []);
+  assert.deepEqual([...new Set(actors)], [king(battle.units, "gold")!.id, second!.id, first!.id, monk.id, extra.id]);
+});
+
 test("the next deployment shows fixed enemies but hides returning pieces and reinforcements", () => {
   const g = untimedPractice(true, () => 0);
   placeKnight(g);
@@ -85,6 +114,7 @@ test("the next deployment shows fixed enemies but hides returning pieces and rei
   const next = act(g, { type: "next" });
   assert.deepEqual(next.battle.units.map(u => [square(u), u.side, u.source]),
     [["G1", "red", "survivor"], ["F1", "gold", "survivor"]]);
+  assert.deepEqual(next.battle.units.map(u => u.activation), [undefined, 1]);
   assert.deepEqual(next.battle.events, []);
   assert.deepEqual(next.battle.coins, { gold: budget.gold });
   assert.ok(next.battle.reserve.every(u => u.side === "gold"));
@@ -791,7 +821,8 @@ test("survivors stay fixed. Unspent money and unused reserves carry to the next 
   }
   assert.equal(g.apply({ type: "place", id: spare.id, to: { x: 3, y: 1 }, version: v.version }, 301), 400);
   assert.equal(g.apply({ type: "place", id: spare.id, to: { x: 3, y: 2 }, version: v.version }, 301), 400);
-  act(g, { type: "place", id: spare.id, to: { x: 0, y: 2 } }, 302);
+  const placed = act(g, { type: "place", id: spare.id, to: { x: 0, y: 2 } }, 302);
+  assert.equal(placed.battle.units.find(u => u.id === spare.id)!.activation, 2);
   assert.equal(act(g, { type: "buy", role: "healer" }, 303).battle.coins.gold, budget.gold - 2);
 });
 

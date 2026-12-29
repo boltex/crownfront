@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { placementAt, ReserveSelection } from "../client/commands.js";
+import { dropAt, placementAt, ReserveSelection } from "../client/commands.js";
 import { Practice } from "../server/practice.js";
 import { at } from "../shared/board.js";
 import { DEFAULT_SETTINGS } from "../shared/settings.js";
@@ -30,6 +30,8 @@ test("a one-column retreat reserves the last square for the king and leaves extr
   const last = { x: 1, y: 4 };
   assert.equal(placementAt(full, last, id), undefined);
   assert.ok(placementAt(full, last, king.id));
+  const placed = at(full.units, { x: 0, y: 0 })!;
+  assert.deepEqual(dropAt(full, placed, last), { type: "place", id: placed.id, to: last });
   assert.equal(game.apply({ type: "place", id, to: last, version: game.view("", 0).version }, 0), 400);
   const start = game.view("", DEFAULT_SETTINGS.deploySeconds * 1000).battle;
   assert.equal(at(start.units, last)?.id, king.id);
@@ -140,7 +142,17 @@ test("only friendly reserves and movable gold pieces participate in placement", 
   selection.update([enemy], [enemy, king]);
   assert.equal(selection.id, "");
   battle.units.push({ ...king, id: "fixed", source: "survivor", x: 1, y: 1 }, { ...enemy, x: 2, y: 2 });
+  const ally = { ...king, id: "new", role: "monk" as const, x: 0, y: 1 };
+  const partner = { ...ally, id: "new2", y: 2 };
+  battle.units.push(ally, partner);
+  const open = { x: 1, y: 0 };
+  for (const fixed of battle.units.slice(0, 2)) assert.equal(dropAt(battle, fixed, open), undefined);
+  assert.equal(dropAt(battle, ally, ally), undefined);
+  assert.deepEqual(dropAt(battle, ally, open), { type: "place", id: ally.id, to: open });
+  const occupied = { x: partner.x, y: partner.y };
+  assert.deepEqual(dropAt(battle, ally, occupied), { type: "place", id: ally.id, to: occupied });
   for (const cell of [battle.pillars[0]!, { x: 1, y: 1 }, { x: 2, y: 2 }, { x: 5, y: 3 }]) {
     assert.equal(placementAt(battle, cell, king.id), undefined);
+    assert.equal(dropAt(battle, ally, cell), undefined);
   }
 });

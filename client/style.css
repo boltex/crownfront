@@ -68,8 +68,17 @@ small { color: #d0d7ca; margin-top: 5px; font-size: 10px }
   transform: rotate(45deg) scale(calc(1 + var(--quiet) * .4));
   box-shadow: 0 0 calc(var(--quiet) * 10px) calc(var(--quiet) * 2px) rgb(255 76 14 / var(--quiet));
 }
+/* A grooved brass seal opens into the diamond on the first reset.
+   Scale it in place so neither half of the front line shifts. */
+#meter b.unbroken {
+  border-radius: 50%;
+  transform: scale(calc(1.55 + var(--quiet) * .35), calc(1.2 + var(--quiet) * .35));
+  background-image:
+    linear-gradient(#fff3bd80, transparent 38%, #351d134d),
+    repeating-linear-gradient(115deg, #251a12a6 0 1px, #fff2b459 1px 1.5px, transparent 1.5px 3px);
+}
 @media (prefers-reduced-motion: no-preference) {
-  #meter b { transition: background-color .25s, border-color .25s, box-shadow .25s, transform .25s }
+  #meter b { transition: background-color .25s, border-color .25s, border-radius .25s, box-shadow .25s, transform .25s }
   #meter b.last-chance { animation: stalemate-pulse 1s ease-in-out infinite }
 }
 @keyframes stalemate-pulse {
@@ -144,9 +153,13 @@ small { color: #d0d7ca; margin-top: 5px; font-size: 10px }
 }
 .cell.available:hover::after { border-color: #fcf8cd; background: #fff69d42 }
 .deploying .cell { cursor: default }
-.deploying .cell.returnable { cursor: grab }
+.deploying .cell.returnable { cursor: grab; touch-action: none; user-select: none }
 .cell.available:has(.placement-cursor) { cursor: none }
 :where(#board:not(.keyboard-order)) .cell:hover, .cell.selected { box-shadow: inset 0 0 0 3px #fff1af, inset 0 0 30px #f6cd6aab }
+#board.dragging .cell { cursor: grabbing }
+#board.dragging .drop-target { box-shadow: inset 0 0 0 4px #26644c, inset 0 0 24px #c4f6ac }
+#board.dragging .drop-blocked { box-shadow: inset 0 0 0 4px #a63722, inset 0 0 24px #c93b2788 }
+#pieces .piece.dragged { z-index: 3; opacity: .82; filter: drop-shadow(0 6px 5px #271903aa) }
 /* Keep focused squares under the pieces. Only the move dot sits above the bones. */
 .cell:focus-visible { outline-offset: -4px; z-index: auto }
 .cell[tabindex="-1"]:focus-visible:not(.queued) { outline: none }
@@ -373,11 +386,18 @@ dialog button { font-size: 32px; padding: 0; line-height: 1 }
 #pieces { overflow: hidden }
 .piece.acting { z-index: 2; filter: drop-shadow(0 0 7px #fffac5) }
 .acting .token { outline: 3px solid #fffac5; outline-offset: 1px }
-.badge {
+.badge, .piece[data-activation]::before {
   position: absolute; bottom: 3%; right: 3%; padding: 1px 4px;
   font: bold clamp(8px,19cqw,13px) "Segoe UI", sans-serif;
   background: #143131; border: 1px solid var(--brass); color: #faeac2; border-radius: 4px;
 }
+.piece[data-activation]::before {
+  content: attr(data-activation);
+  z-index: 1; text-align: center; font-variant-numeric: tabular-nums;
+  min-width: 1.45em; line-height: 1.2;
+  background: #142b2a; color: #ffdf91; border-color: #ffe0a0;
+}
+.piece[data-activation] .badge { right: auto; left: 3% }
 #reserve:not([hidden]) {
   display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
   margin-top: 12px; padding: 7px 10px; background: #0b1d1ec9;
@@ -389,7 +409,7 @@ dialog button { font-size: 32px; padding: 0; line-height: 1 }
 button.reserve-unit { width: 44px; height: 44px }
 .reserve-unit svg { width: 26px; height: 26px }
 @container (max-width: 36px) {
-  .piece .badge { padding: 0 1px; line-height: 1; border-radius: 2px }
+  .piece .badge, .piece[data-activation]::before { min-width: 0; padding: 0 1px; line-height: 1; border-radius: 2px }
 }
 button.reserve-unit[aria-pressed="true"] {
   color: #402607; border-color: #fff0b4; background: linear-gradient(#ffeba2,#d69b3b);

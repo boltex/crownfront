@@ -7,6 +7,7 @@ import { at, automaticKing, king, same, square } from "../../shared/board.js";
 import type { Order, Side } from "../../shared/board.js";
 import type { Battle } from "../../shared/game.js";
 import { compareOpenings, runArena } from "./tournament.js";
+import { compareVariations } from "./variations.js";
 import { defaultMaxTurns, maxSeed } from "./war.js";
 import type { WarOptions } from "./war.js";
 
@@ -21,6 +22,7 @@ npm run arena -- [options]
   --gold-reinforcements NAME   Override Gold's later deployments: random or smart
   --red-reinforcements NAME    Override Red's later deployments: random or smart
   --compare-openings  Try every opening on each side against random deployment
+  --variations ID     Test four changes per opening (ID or all). --wars sets validation seeds per seat
   --wars N        Run N complete wars (default 100, or 1 with --trace)
   --seed N        First war seed (default 120, range 0..${maxSeed})
   --max-turns N   Stop observing each war after N total turns (default ${defaultMaxTurns})
@@ -100,11 +102,15 @@ function main() {
     gold: { type: "string" }, red: { type: "string" },
     "gold-opening": { type: "string" }, "red-opening": { type: "string" },
     "gold-reinforcements": { type: "string" }, "red-reinforcements": { type: "string" },
-    openings: { type: "boolean" }, "compare-openings": { type: "boolean" },
+    openings: { type: "boolean" }, "compare-openings": { type: "boolean" }, variations: { type: "string" },
     wars: { type: "string" }, seed: { type: "string" }, "max-turns": { type: "string" },
     trace: { type: "boolean" }, json: { type: "boolean" }, help: { type: "boolean" },
   } });
   if (values.help) return console.log(usage);
+  if (values.variations !== undefined && (values.openings || values["compare-openings"] ||
+    values["gold-opening"] || values["red-opening"] || values.trace)) {
+    throw new Error("--variations requires its own opening schedule");
+  }
   if (values.openings) {
     if (values.json) return console.log(JSON.stringify(openings, null, 2));
     for (const o of openings) {
@@ -125,6 +131,28 @@ function main() {
   }
   const gold = camp("gold");
   const red = camp("red");
+  if (values.variations !== undefined) {
+    const rows = compareVariations({ seed, maxTurns, opponents: { gold, red } }, values.variations, wars);
+    if (values.json) {
+      console.log(JSON.stringify({ seed, warsPerSide: wars, maxTurns, gold: gold.name, red: red.name, rows }));
+    } else {
+      console.log(`Crownfront Arena  |  Gold ${gold.name} vs Red ${red.name}  |  First seed ${seed}`);
+      console.log("Screening against fixed openings. A win earns one point and a draw earns half.");
+      console.table(rows.flatMap(row => row.screening.map(s => ({
+        Opening: s.id, First: s.firstWins, Wins: s.wins, Draws: s.draws, Points: s.points, Unfinished: s.unfinished,
+      }))));
+      const finals = rows.flatMap(row => row.validation ?? []);
+      for (const row of rows) if (!row.validation) console.log(row.id + " has no complete comparison.");
+      if (!finals.length) return;
+      console.log(`Validation against random armies. Wars per seat: ${wars}. Pairs compare the same seat and seed.`);
+      console.table(finals.map(v => ({
+        Challenger: v.result.id, Original: v.control.points, Points: v.result.points, Gain: v.gain,
+        Better: v.better, Worse: v.worse, Tied: v.tied, Skipped: v.skipped, Promising: v.promising,
+      })));
+      for (const v of finals) console.log(v.result.id + "  " + v.result.plan);
+    }
+    return;
+  }
   if (compare) {
     if (values.trace || values["gold-opening"] || values["red-opening"]) {
       throw new Error("--compare-openings cannot be combined with a fixed opening or --trace");

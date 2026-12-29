@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { afterEvent, describe } from "../client/playback.js";
 import { DEFAULT_SETTINGS, stalemateLimit } from "../shared/settings.js";
-import { automaticKing, bouldersAfter, deploymentSpace, fallenAfter, inside, king, legal, other, pillarsAfter, ROLES, square } from "../shared/board.js";
+import { automaticKing, bouldersAfter, deploymentSpace, fallenAfter, hasProgress, inside, king, legal, other, pillarsAfter, ROLES, square } from "../shared/board.js";
 import type { Cell, Role, Side } from "../shared/board.js";
 import { aiOrder, deployAI } from "../server/ai.js";
 import { advance, buy, deployKing, initiative, nextBattle, opening, place,
@@ -177,18 +177,22 @@ test("the last follower can avert a stalemate, and the next quiet turn starts a 
   const b = position(unit("gold", "king", 0, 0), unit("red", "king", 8, 6), unit("gold", "knight", 7, 6));
   b.inactiveTurns = stalemateLimit(b.settings) - 1;
   b.turn = b.inactiveTurns + 1;
+  assert.equal(hasProgress(b), false);
   assert.ok(!legal(b, "gold", "withdraw"));
   const n = resolve(b, hold(b));
   assert.equal(n.events.at(-1)!.kind, "hit");
   assert.equal(n.result, undefined);
   assert.equal(n.inactiveTurns, 0);
+  assert.equal(hasProgress(n), true);
   assert.ok(legal(n, "gold", "withdraw"));
   const quiet = resolve(n, { ...hold(n), red: { x: 9, y: 6 } });
   assert.equal(quiet.inactiveTurns, 1);
+  assert.equal(hasProgress(quiet), true);
   for (const side of ["gold", "red"] as const) assert.ok(legal(quiet, side, "withdraw"));
   const end = resolve(quiet, { ...hold(quiet), gold: "withdraw" });
   assert.equal(end.inactiveTurns, 2);
   const next = nextBattle(end);
+  assert.equal(hasProgress(next), false);
   for (const side of ["gold", "red"] as const) deployKing(next, side);
   for (const side of ["gold", "red"] as const) assert.ok(!legal(next, side, "withdraw"));
 });
@@ -3219,6 +3223,28 @@ test("ejection searches beyond blocked neighbours and falls back to reserve on a
   assert.deepEqual(full.events.reduce(afterEvent, b.units.map(visible)), full.units.map(visible));
 });
 
+test("survivors keep their order ahead of all reserves, even when earlier slots return", () => {
+  for (const side of ["gold", "red"] as const) {
+    const b = opening();
+    const first = buy(b, side, "healer")!;
+    const second = buy(b, side, "guard")!;
+    const third = buy(b, side, "monk")!;
+    const x = side === "gold" ? 0 : WIDTH - 1;
+    assert.ok(place(b, side, third.id, { x, y: 0 }));
+    assert.ok(place(b, side, second.id, { x, y: 1 }));
+    b.result = { winner: side, reason: "withdrawal", final: false };
+    const next = nextBattle(b);
+    const recruit = buy(next, side, "squire")!;
+    assert.ok(place(next, side, recruit.id, { x, y: 2 }));
+    assert.ok(place(next, side, first.id, { x, y: 3 }));
+    assert.ok(!place(next, side, first.id, { x, y: 1 }));
+    assert.ok(!place(next, side, third.id, { x, y: 4 }));
+    const k = king(next.reserve, side)!;
+    assert.ok(place(next, side, k.id, { x, y: 4 }));
+    assert.deepEqual(initiative(next).map(u => u.id), [k.id, third.id, second.id, recruit.id, first.id]);
+  }
+});
+
 test("a retreating host joins the Ghost's reserve permanently with a new initiative slot", () => {
   for (const side of ["gold", "red"] as const) {
     const edge = side === "gold" ? 0 : WIDTH - 1;
@@ -3245,7 +3271,7 @@ test("a retreating host joins the Ghost's reserve permanently with a new initiat
     assert.ok(place(next, side, ghost.id, { x: edge, y: 2 }));
     const recruits = initiative(next).filter(u => u.id === host.id || u.id === ghost.id);
     assert.deepEqual(recruits.map(u => [u.id, u.side, u.hp[0]]),
-      [[ghost.id, side, profiles.ghost.hp[0]], [host.id, side, profiles.mercenary.hp[0]]]);
+      [[host.id, side, profiles.mercenary.hp[0]], [ghost.id, side, profiles.ghost.hp[0]]]);
   }
 });
 

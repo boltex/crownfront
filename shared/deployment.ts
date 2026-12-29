@@ -81,6 +81,12 @@ export function place(b: Battle, side: Side, id: string, to: Cell | null): boole
   }
   if (!active) {
     if (!other && u.role !== "king" && deploymentSpace(b, side) <= 0) return false;
+    // A placement joins the tail after survivors and earlier placements.
+    // Keep an already-later slot, otherwise allocate beyond the entire roster
+    // so we never reuse an ID or collide with a piece still in reserve.
+    if (u.role !== "king" && b.units.some(v => v.side === side && v.slot >= u.slot)) {
+      u.slot = nextSlot(b, side);
+    }
     b.reserve.splice(b.reserve.indexOf(u), 1);
     b.units.push(u);
   }

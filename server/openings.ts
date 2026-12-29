@@ -4,12 +4,13 @@ import { buy, freeCells, place } from "../shared/game.js";
 import type { Battle } from "../shared/game.js";
 import { distanceSquared } from "../shared/tactics.js";
 import type { Opponent } from "./opponent.js";
+import { variations } from "./variations.js";
 
 // Write each opening from Gold's side on the default field. One entry per
 // purchase, in activation order. Both Wolves come from the same purchase.
-type Square = `${"A" | "B" | "C" | "D" | "E"}${1 | 2 | 3 | 4 | 5 | 6 | 7}`;
+export type Square = `${"A" | "B" | "C" | "D" | "E"}${1 | 2 | 3 | 4 | 5 | 6 | 7}`;
 type Purchase = [Exclude<Follower, "wolf">, Square] | ["wolf", Square, Square];
-type Opening = { id: string; name: string; king: Square; plan: string; purchases: Purchase[] };
+export type Opening = { id: string; name: string; king: Square; plan: string; purchases: Purchase[] };
 
 export const openings: Opening[] = [
   {
@@ -81,6 +82,9 @@ export const openings: Opening[] = [
   },
 ];
 
+// Experimental layouts can be replayed by name. Never put them into mix.
+export const experiments = openings.flatMap(variations);
+
 function deployOpening(b: Battle, side: Side, opening: Opening) {
   const { width, height } = b.settings;
   const free = freeCells(b, side);
@@ -114,7 +118,7 @@ function deployOpening(b: Battle, side: Side, opening: Opening) {
 // and normal reinforcement decisions, including all surviving pieces.
 export function withOpening(opponent: Opponent, id?: string): Opponent {
   if (id === undefined) return opponent;
-  const fixed = openings.find(o => o.id === id);
+  const fixed = openings.find(o => o.id === id) ?? experiments.find(o => o.id === id);
   if (!fixed && id !== "mix") throw new Error("Unknown opening. Choose mix or " + openings.map(o => o.id).join(", "));
   return {
     ...opponent,

@@ -16,6 +16,8 @@ export type Command =
 
 export type VisibleUnit = Piece & {
   source: Deployment;
+  // One-based rank among the player's deployed followers during placement.
+  activation?: number;
   debug?: { hp: Pools; max: Pools; armour?: [number, number] };
 };
 export type View = {

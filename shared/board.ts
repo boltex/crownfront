@@ -178,16 +178,20 @@ export function canMakeWay(unit: Piece, side: Side, pillars: readonly Cell[]) {
   return unit.side === side && unit.role !== "king" && unit.role !== "catapult" && !at(pillars, unit);
 }
 
-type CommandField = Field & { settings: WarSettings; front: number; turn: number; inactiveTurns: number };
+type Progress = { turn: number; inactiveTurns: number };
+type CommandField = Field & Progress & { settings: WarSettings; front: number };
+
+// Turns start at one. After the first reset the quiet streak always stays
+// shorter than the number of completed turns, even after another long lull.
+export function hasProgress({ turn, inactiveTurns }: Progress) {
+  return inactiveTurns < turn - 1;
+}
 
 export function legal({ units, pillars, settings, front, turn, inactiveTurns }: CommandField, side: Side, order: Order): boolean {
   const k = king(units, side);
   if (!k || automaticKing(k)) return false;
   if (order === "withdraw") {
-    // Turn numbers start at one. Once a completed turn has reset the meter,
-    // the quiet streak stays shorter than the battle's full history.
-    const engaged = inactiveTurns < turn - 1;
-    return k.x === home(side, settings) && (engaged || atSea(front, side, settings));
+    return k.x === home(side, settings) && (hasProgress({ turn, inactiveTurns }) || atSea(front, side, settings));
   }
   if (!inside(order, settings) || steps(k, order) > 1) return false;
   const target = at(units, order);

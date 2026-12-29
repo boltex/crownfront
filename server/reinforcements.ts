@@ -112,7 +112,7 @@ function layout(b: Battle, side: Side, plan: Follower[]) {
   cells = cells.filter(option => option.damage < catapult.direct);
   const followers = returning.filter(u => u !== monarch);
   const wanted = priorities(allies, enemies, bodies);
-  // Placement priority never changes the activation slots of veterans.
+  // Returning followers act in this placement order, after fixed survivors.
   const priority = (u: Unit) => {
     if (u.role === "catapult") return -1; // Position its crew first.
     return wanted.some(r => r === u.role) ? 2 : Number(canFight(u));

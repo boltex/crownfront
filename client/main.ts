@@ -1,5 +1,5 @@
 import {
-  at, atSea, automaticKing, bouldersAfter, breaksStalemate, deploymentSpace, fallenAfter, FOLLOWER_COST, inDeploymentZone, inside, king, legal, owner,
+  at, atSea, automaticKing, bouldersAfter, breaksStalemate, deploymentSpace, fallenAfter, FOLLOWER_COST, hasProgress, inDeploymentZone, inside, king, legal, owner,
   pillarsAfter, recruitCount, RECRUITS, ROLES, same, square, steps
 } from "../shared/board.js";
 import type { Cell, Order, Role } from "../shared/board.js";
@@ -7,7 +7,7 @@ import type { Command, View, VisibleUnit } from "../shared/protocol.js";
 import { fieldCells, stalemateLimit } from "../shared/settings.js";
 import type { WarSettings } from "../shared/settings.js";
 import { setupForm } from "./setup.js";
-import { KingKeys, placementAt, ReserveSelection, sameOrder } from "./commands.js";
+import { dropAt, KingKeys, placementAt, ReserveSelection, sameOrder } from "./commands.js";
 import { afterEvent, animateEvent, describe, eventDuration, PlaybackGate, title } from "./playback.js";
 import { BattleSounds } from "./audio.js";
 
@@ -139,7 +139,17 @@ function buildField({ width, height, orderSeconds }: WarSettings) {
   cells = fieldCells({ width, height }).map((cell, i) => {
     const button = document.createElement("button");
     button.tabIndex = -1;
-    button.onclick = () => choose(cell);
+    button.onpointerdown = event => {
+      if (!event.isPrimary || event.button !== 0) return;
+      suppressClick = false;
+      if (busy || !view.deploying || !button.classList.contains("returnable")) return;
+      const unit = at(draft, cell)!;
+      button.setPointerCapture(event.pointerId);
+      drag = { id: event.pointerId, unit, piece: el("piece-" + unit.id), x: event.clientX, y: event.clientY };
+    };
+    button.onclick = event => {
+      if (!suppressClick || event.detail === 0) choose(cell);
+    };
     button.onfocus = () => {
       if (!navigating) return;
       cells[cursorIndex]!.button.tabIndex = -1;
@@ -220,9 +230,68 @@ document.addEventListener("keydown", e => {
   if (e.target instanceof HTMLButtonElement) e.target.blur();
 }, true);
 document.addEventListener("keyup", e => keys.keyUp(e.key));
-window.addEventListener("blur", () => keys.clear());
+
+// Capture on the source button so a tap still clicks it. After moving
+// past the threshold, even a cancelled drop must never bench the piece.
+let drag: {
+  id: number; unit: VisibleUnit; piece: HTMLElement; x: number; y: number;
+  target?: HTMLButtonElement; swap?: HTMLElement;
+} | undefined;
+let suppressClick = false;
+
+function cancelDrag() {
+  if (!drag) return;
+  suppressClick = true;
+  drag.target?.classList.remove("drop-target", "drop-blocked");
+  drag.swap?.style.removeProperty("translate");
+  drag.piece.classList.remove("dragged");
+  drag.piece.style.removeProperty("translate");
+  board.classList.remove("dragging");
+  drag = undefined;
+}
+
+function previewDrop(event: PointerEvent) {
+  if (!drag || drag.id !== event.pointerId) return;
+  const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
+  if (!suppressClick && Math.hypot(dx, dy) < 5) return;
+  suppressClick = true;
+  placementCursor.remove();
+  board.classList.add("dragging");
+  drag.piece.classList.add("dragged");
+  drag.piece.style.translate = dx + "px " + dy + "px";
+  // Pointer capture keeps event.target on the origin, even outside the board.
+  const hit = document.elementFromPoint(event.clientX, event.clientY);
+  const target = cells.find(c => c.button === hit);
+  drag.target?.classList.remove("drop-target", "drop-blocked");
+  drag.swap?.style.removeProperty("translate");
+  drag.swap = undefined;
+  drag.target = target?.button;
+  if (!target || same(drag.unit, target.cell)) return;
+  const command = dropAt(view.battle, drag.unit, target.cell);
+  target.button.classList.add(command ? "drop-target" : "drop-blocked");
+  // Show the exchange without covering the other follower or its number.
+  const other = command && at(draft, target.cell);
+  if (other) {
+    drag.swap = el("piece-" + other.id);
+    drag.swap.style.translate = (drag.unit.x - other.x) * 100 + "% " + (drag.unit.y - other.y) * 100 + "%";
+  }
+  return command;
+}
+
+board.onpointerup = event => {
+  if (drag?.id !== event.pointerId) return;
+  const command = previewDrop(event);
+  if (!suppressClick) { drag = undefined; return; } // Let the normal click pick it up.
+  cancelDrag();
+  if (command && view.deploying && !busy) void send(command);
+};
+board.onpointercancel = board.onlostpointercapture = event => {
+  if (drag?.id === event.pointerId) cancelDrag();
+};
+window.addEventListener("blur", () => { keys.clear(); cancelDrag(); });
 board.onpointermove = board.onpointerdown = event => {
   board.classList.remove("keyboard-order");
+  if (drag) { previewDrop(event); return; }
   if (!navigating || event.pointerType === "touch") return;
   if (event.target instanceof HTMLButtonElement) {
     pointAt(event.target, event.offsetX + "px", event.offsetY + "px");
@@ -314,6 +383,7 @@ function drawBoard() {
     const identity = u?.role === "king" && u.possessed ? owner(u) + " king fighting for " + u.side : u?.side + " " + u?.role;
     const info = (pillar ? " · Pillar" : "") + (u ? " · " + identity + (deploying ? " · " + u.source : "") : "");
     const label = location + info + (u?.asleep ? " · Asleep" : "") + (u?.possessed ? " · Possessed" : "") +
+      (u?.activation ? " · Gold follower " + u.activation + " in activation order" : "") +
       (count ? " · " + count + " fallen" : "") +
       (outsideZone ? " · Outside deployment zone" : placement?.to === null ? " · Return to reserve" : "") +
       (choice ? active ? " · Hold" : swap ? " · Swap with king" : u ? " · Strike" : " · Step" : "");
@@ -340,6 +410,8 @@ function drawBoard() {
     piece.classList.toggle("asleep", !!u.asleep);
     piece.classList.toggle("possessed", !!u.possessed);
     piece.classList.toggle("in-pillar", !!at(pillars, u));
+    if (u.activation) piece.dataset.activation = String(u.activation);
+    else delete piece.dataset.activation;
     const openingKing = battle.round === 1 && u.role === "king";
     const badge = u.id === commander?.id ? '<span class="hold">Hold</span>'
       : deploying && !openingKing && u.source !== "recruit"
@@ -440,7 +512,10 @@ for (const role of RECRUITS) {
 }
 
 document.addEventListener("keydown", event => {
-  if (event.key === "Escape" && activeTip) activeTip.hidden = true;
+  if (event.key === "Escape") {
+    cancelDrag();
+    if (activeTip) activeTip.hidden = true;
+  }
 });
 
 function deployment() {
@@ -459,7 +534,8 @@ function deployment() {
   const fixed = draft.some(u => u.side === "gold" && u.source === "survivor");
   const placed = draft.some(u => u.side === "gold" && u.source !== "survivor");
   el("hint").textContent = (levy ? "Homeland levy +" + levy + ". " : "") + instruction +
-    (placed ? " Tap a placed piece to pick it up." : "") +
+    (draft.some(u => u.activation) ? " Placement sets activation order." : "") +
+    (placed ? " Drag to move or swap. Tap to return to reserve." : "") +
     (fixed ? " Survivors (◆) stay put." : "");
   actionButton(icon("swords") + " Begin battle", () => {
     sounds.unlock();
@@ -537,25 +613,28 @@ function battlePanel() {
   else if (k) describeUnit(k);
 }
 
-function showInactivity(turns: number) {
+function showInactivity(turns: number, engaged: boolean) {
   const gem = el("inactivity");
   const limit = stalemateLimit(view.battle.settings);
   const lastChance = turns === limit - 1;
+  gem.classList.toggle("unbroken", !engaged);
   gem.classList.toggle("last-chance", lastChance);
   gem.style.setProperty("--quiet", String(turns / limit));
   gem.setAttribute("aria-valuemax", String(limit));
   gem.setAttribute("aria-valuenow", String(turns));
   gem.title = lastChance ? "One turn left to prevent a stalemate"
     : turns + " of " + limit + " turns without progress before a stalemate";
+  if (!engaged) gem.title += ". No progress yet this battle.";
   gem.setAttribute("aria-valuetext", gem.title);
 }
 
 function render() {
+  cancelDrag();
   automaticAt = null;
   const { front, round, turn, result } = view.battle;
   const { coast } = view.battle.settings;
   el("front").textContent = !coast ? "Last stand" : front ? `Front · ${front > 0 ? "Gold" : "Red"} +${Math.abs(front)} / ${coast}` : "Front · Even";
-  showInactivity(view.battle.inactiveTurns);
+  showInactivity(view.battle.inactiveTurns, hasProgress(view.battle));
   el("meter").style.setProperty("--loss", Math.max(0, -front) / (coast || 1) * 100 + "%");
   el("meter").style.setProperty("--gain", Math.max(0, front) / (coast || 1) * 100 + "%");
   el("round").textContent = "Battle " + pad(round);
@@ -594,7 +673,7 @@ async function playback(start: View["battle"], events: View["battle"]["events"],
   let atBoundary = false;
   playing = true;
   document.body.classList.add("playing");
-  showInactivity(start.inactiveTurns);
+  showInactivity(start.inactiveTurns, hasProgress(start));
   draft = start.units;
   fallen = start.fallen;
   pillars = start.pillars;
@@ -641,7 +720,7 @@ async function playback(start: View["battle"], events: View["battle"]["events"],
       const duration = eventDuration(event, replay, start.settings.actionMs);
       sounds.play(event, duration);
       await animateEvent(event, controller.signal, duration);
-      if (breaksStalemate(event)) showInactivity(0);
+      if (breaksStalemate(event)) showInactivity(0, true);
       draft = afterEvent(draft, event);
       fallen = fallenAfter(fallen, event);
       pillars = pillarsAfter(pillars, event);
@@ -660,6 +739,7 @@ async function playback(start: View["battle"], events: View["battle"]["events"],
 
 function showSetup() {
   if (playing || busy) return;
+  cancelDrag();
   keys.clear();
   pendingOrder = deadline = placementDeadline = automaticAt = null;
   el("game").hidden = button("reset").hidden = true;

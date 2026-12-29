@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { easy } from "../server/ai.js";
-import { openings, withOpening } from "../server/openings.js";
+import { experiments, openings, withOpening } from "../server/openings.js";
 import { deployOpponent, type Opponent } from "../server/opponent.js";
 import { Practice } from "../server/practice.js";
 import { smart } from "../server/smart.js";
@@ -17,7 +17,7 @@ function fixed(): never {
 
 test("every formation matches its squares, price and activation order in both seats", () => {
   assert.equal(new Set(openings.map(o => o.id)).size, openings.length);
-  for (const o of openings) {
+  for (const o of [...openings, ...experiments]) {
     const b = opening();
     const opponent = withOpening(smart, o.id);
     assert.equal(opponent.order, smart.order);
@@ -35,7 +35,7 @@ test("every formation matches its squares, price and activation order in both se
 
 test("custom fields respect pillars, smaller purses, paired Wolves and King space", () => {
   for (const width of [6, 8, 10, 24]) for (const height of [5, 8, 16]) {
-    for (const coins of [0, 2, 100]) for (const o of openings) {
+    for (const coins of [0, 2, 100]) for (const o of [...openings, ...experiments]) {
       const b = opening({ ...DEFAULT_SETTINGS, width, height, obstacles: 19, startingCoins: { gold: coins, red: coins } });
       for (const side of ["red", "gold"] as const) {
         deployOpponent(b, side, withOpening(easy, o.id), fixed);
