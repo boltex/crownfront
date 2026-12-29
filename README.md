@@ -41,7 +41,7 @@ Both coin settings start linked. Click a chain to change Gold and Red independen
 1. **Recruit.** You lead Gold on the left. Your army starts in reserve. Two neutral pillars stand on the field. Your king is free and waits in the reserve below the board. You start with **12 coins** by default. Each purchase costs one coin. Hover over or focus a recruit to see its name. **Wolf ×2** gives you two wolves to place independently. You can buy any mix, including several of the same kind. Red pays from its own purse.
 2. **Deploy.** You have **45 seconds** before each battle. Choose a reserve icon or buy a follower, then click a free square in the highlighted zone. Gold starts with A–E on the default field. The selected icon follows your pointer over valid squares. Buying a pair selects the rightmost wolf first. After each placement, selection moves one icon left, wrapping to the right end of the reserve. You can choose another icon at any time. Click a piece you just placed to pick it up again for free. Survivors (◆) stay fixed. Pillars block placement and ordinary movement.
 3. **Begin battle** ends private deployment early. Both sides see each other’s new placements only when battle begins, whether you press the button or time runs out. Fixed survivors stay visible throughout. Any missing king takes the nearest open rear square, starting the search at A4 for Gold. Unplaced followers stay in reserve.
-4. **Command.** Tap a marked square to step, an adjacent enemy to strike, or an ally marked **⇄** to swap places. Tap anywhere on your king’s square to **Hold**. On small boards a pause symbol marks that square. Arrow keys command the king directly.
+4. **Command.** Tap a marked square to step, an adjacent enemy to strike, an ally marked **⇄** to swap places, or your king to select **Hold**. You can change the highlighted choice. Press **Enter** or tap the same square again to confirm.
 5. **Watch and listen.** Both kings commit their orders together. Most actions take 0.4 seconds by default and have a short sound cue. A fallen king gets a separate crown animation lasting twice your chosen action time. Use the speaker below the board to mute or restore effects. Gold opens the first turn. The lead alternates. The turn report shows what just happened. Discover the pieces through play. The **Field guide** contains stories from the kingdom.
 6. **Experiment.** During playback, **Pause after action** stops at the next action boundary; **Next action** advances one action, and **Resume playback** continues. In untimed play, **Replay turn** shows the same sequence at half speed. **Skip playback** goes straight to the outcome, even while paused. **Rewind turn** takes you back one turn so you can try another choice, even after defeat. You can undo up to 100 turns within the current battle.
 7. **Try the clock.** In **New war**, choose a time under **King commands**. Each light along the top of the board represents one second. Your latest valid order stands when the lights go out. Without an order, your king holds. The next countdown starts when playback finishes or you skip it. Rewind switches that battle to untimed play. The next battle uses the original setting.
@@ -56,10 +56,10 @@ After a battle, **Quick rematch** starts a fresh war with the same settings and 
 
 **Practice opponent.** Red spends a random amount from one coin up to its remaining budget when it can recruit. It picks random followers and deploys them and returning reserves on open squares. Its king starts at the centre of its rear column (J4 by default) or the closest available square. It strikes an adjacent enemy, including diagonally, favouring your king. It tries to retreat when badly wounded or when your fighters close in with a clear numerical advantage. If the way home is blocked, it fights back. It looks for a safer square when a boulder is incoming. With no threat or target, it holds.
 
-During deployment, use arrows to navigate and Enter to select a square. In battle, every order starts from your king. Use the number pad with Num Lock on or off, or press **5** to hold.
+During deployment, use arrows to navigate and Enter to select a square. In battle, every order starts from your king. Hold one arrow and press another for a diagonal, or use the number pad with Num Lock on or off. **Space** or **5** selects Hold. Pressing **Enter** with no selection confirms Hold.
 
-- **Untimed turns** accept an order 0.2 seconds after the first arrow press. Tap two perpendicular arrows within that window for a diagonal. No Enter needed.
-- **Timed turns** queue an order immediately. Hold one arrow and press another for a diagonal. You can change your order until time runs out.
+- **Unlimited turns** wait for confirmation. Take as long as you like to revise your choice.
+- **Timed turns** resolve immediately when you confirm. Otherwise the last valid choice takes effect at the deadline, with Hold as the default.
 
 |   7 ↖   |    8 ↑     |   9 ↗   |
 | :-----: | :--------: | :-----: |
@@ -76,7 +76,7 @@ A hit, a withdrawal, or using a cadaver to revive a unit, raise a Skeleton, feed
 
 **Capture** wins the war immediately when a possessed king leaves the field through the opposing army’s rear edge. Reaching the last column still leaves a chance to escape.
 
-A king left alone can still fight. To save yours, move back to column A. On a subsequent turn, press **Left** or **4**, or click the **←** just outside the board beside your king to withdraw to reserve. A successful withdrawal ends the battle on the spot. Red retreats through column J.
+A king left alone can still fight. To save yours, move back to column A. On a subsequent turn, press **Left** or **4**, or click the **←** just outside the board beside your king to select withdrawal. Confirm with **Enter** or a second tap on the arrow. A successful withdrawal ends the battle on the spot. Red retreats through column J.
 
 The victor gains ground based on its furthest surviving piece, with a minimum of one square. Watch the field slide. Pieces cut off beyond the edge go to the winner’s reserve or die if they belong to the defeated side. Survivors marked **◆** keep their ground and their wounds. Returning reserves marked **R** recover and can be placed again for free. Unspent coins carry over.
 

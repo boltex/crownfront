@@ -7,7 +7,7 @@ import type { Command, View, VisibleUnit } from "../shared/protocol.js";
 import { fieldCells, stalemateLimit } from "../shared/settings.js";
 import type { WarSettings } from "../shared/settings.js";
 import { setupForm } from "./setup.js";
-import { KingKeys, placementAt, ReserveSelection } from "./commands.js";
+import { KingKeys, placementAt, ReserveSelection, sameOrder } from "./commands.js";
 import { afterEvent, animateEvent, describe, eventDuration, PlaybackGate, title } from "./playback.js";
 import { BattleSounds } from "./audio.js";
 
@@ -70,7 +70,9 @@ const selection = new ReserveSelection();
 let placementDeadline: number | null = null;
 let busy = false;
 let deadline: number | null = null;
-let pendingOrder: Order | null = null;
+type OrderCommand = Extract<Command, { type: "order" }>;
+let sendingOrder: OrderCommand | null = null;
+let pendingOrder: OrderCommand | null = null;
 let automaticAt: number | null = null;
 let automaticPaused = false;
 
@@ -168,11 +170,31 @@ function buildField({ width, height, orderSeconds }: WarSettings) {
   delete clock.dataset.seconds;
 }
 
-withdraw.onclick = () => void send({ type: "order", order: "withdraw" });
+// A second tap or Enter can arrive before the first selection comes back.
+function selectedOrder() {
+  return pendingOrder?.order ?? sendingOrder?.order ?? view.queued;
+}
+
+function confirmOrder() {
+  const k = king(view.battle.units, "gold")!;
+  void send({ type: "order", order: selectedOrder() ?? { x: k.x, y: k.y }, confirm: true });
+}
+
+function tapOrder(order: Order) {
+  if (!legal(view.battle, "gold", order)) return;
+  if (sameOrder(selectedOrder(), order)) confirmOrder();
+  else void send({ type: "order", order });
+}
+
+withdraw.onclick = () => {
+  // Once withdrawal is selected, Space must still be able to change it to Hold.
+  withdraw.blur();
+  tapOrder("withdraw");
+};
 
 const keys = new KingKeys(order => {
   if (legal(view.battle, "gold", order)) void send({ type: "order", order });
-});
+}, confirmOrder);
 
 // Capture king commands even when focus is outside the board.
 document.addEventListener("keydown", e => {
@@ -183,16 +205,19 @@ document.addEventListener("keydown", e => {
     }
     return;
   }
-  if (!view || view.deploying || view.battle.result || (busy && deadline === null)) return;
+  if (!view || view.deploying || view.battle.result || (busy && !sendingOrder)) return;
   if (e.target instanceof HTMLElement && (e.target.isContentEditable || e.target.matches("input, textarea, select"))) return;
-  // Space on a focused toolbar button should still activate that button.
-  if (e.key === " " && e.target instanceof HTMLButtonElement && !board.contains(e.target)) return;
+  // Leave focused toolbar buttons and playback controls to the browser.
+  if ((e.key === " " || e.key === "Enter") && e.target instanceof HTMLButtonElement && !board.contains(e.target)) {
+    if (e.target === withdraw && e.repeat) e.preventDefault();
+    return;
+  }
   const k = king(draft, "gold");
-  if (!k || automaticKing(k) || !keys.keyDown(k, e, deadline !== null)) return;
+  if (!k || automaticKing(k) || !keys.keyDown(k, e)) return;
   e.preventDefault();
   e.stopPropagation();
   board.classList.add("keyboard-order");
-  if (e.target instanceof HTMLButtonElement && (board.contains(e.target) || e.target === withdraw)) e.target.blur();
+  if (e.target instanceof HTMLButtonElement) e.target.blur();
 }, true);
 document.addEventListener("keyup", e => keys.keyUp(e.key));
 window.addEventListener("blur", () => keys.clear());
@@ -206,15 +231,13 @@ board.onpointermove = board.onpointerdown = event => {
 board.onpointerleave = () => placementCursor.remove();
 
 function choose(cell: Cell) {
-  if (!view || (busy && deadline === null) || playing || view.battle.result) return;
+  if (!view || (busy && !sendingOrder) || playing || view.battle.result) return;
   if (view.deploying) {
     const command = placementAt(view.battle, cell, selection.id);
     if (command) return void send(command);
     const unit = at(draft, cell);
     if (unit?.side === "gold" && unit.source === "survivor") describeUnit(unit);
-  } else if (legal(view.battle, "gold", cell)) {
-    void send({ type: "order", order: cell });
-  }
+  } else tapOrder(cell);
 }
 
 function drawBoard() {
@@ -227,7 +250,7 @@ function drawBoard() {
   const commander = !deploying && !playing && !battle.result && royal && !automaticKing(royal) ? royal : undefined;
   board.setAttribute("aria-label", playing || battle.result ? "Board" : deploying
     ? "Board. Use arrows to navigate and Enter to place a piece or return it to reserve."
-    : commander ? "Board. Arrows or the number pad command your king. Press 5 to hold." : "Board. Automatic turn.");
+    : commander ? "Board. Select with arrows or the number pad. Space or 5 selects Hold. Enter confirms." : "Board. Automatic turn.");
   const ready = deploying ? battle.reserve.find(u => u.id === selection.id) : undefined;
   if (ready && placementCursor.dataset.role !== ready.role) {
     placementCursor.dataset.role = ready.role;
@@ -503,9 +526,9 @@ function battlePanel() {
   } else if (k) {
     el("phase").textContent = "Command your king";
     const lead = title(battle.first) + " acts first. ";
-    const controls = (remaining === null ? "Press two arrows within 0.2 seconds for a diagonal. "
-      : "Each light lasts one second. ") +
-      "Use arrows, the number pad or a marked square to step, swap with an ally or strike. Press 5 or tap your king to hold.";
+    const controls = "Select with arrows, the number pad or a tap. Space or 5 selects Hold. " +
+      "Enter confirms (default Hold), or tap the selection again." +
+      (remaining === null ? "" : " The last choice stands when time runs out.");
     el("hint").textContent = lead + controls +
       (atSea(battle.front, "gold", battle.settings) ? " The sea is behind you. Retreating loses the war."
         : !withdraw.hidden ? " Use the left arrow to withdraw to reserve." : "");
@@ -536,7 +559,8 @@ function render() {
   el("meter").style.setProperty("--loss", Math.max(0, -front) / (coast || 1) * 100 + "%");
   el("meter").style.setProperty("--gain", Math.max(0, front) / (coast || 1) * 100 + "%");
   el("round").textContent = "Battle " + pad(round);
-  const order = view.remaining === null ? "" : " · " + orderLabel(view.queued);
+  const k = king(draft, "gold");
+  const order = !view.deploying && !result && k && !automaticKing(k) ? " · " + orderLabel(view.queued) : "";
   el("turn").textContent = view.deploying ? "" : "Turn " + pad(result ? turn - 1 : turn) + order;
   el("placement").hidden = view.placementRemaining === null;
   el("shop").hidden = !view.deploying;
@@ -649,14 +673,15 @@ async function send(command: Command | { type: "new"; settings: WarSettings } | 
   const isOrder = typeof command === "object" && command.type === "order";
   if (isOrder && deadline !== null && performance.now() >= deadline) return;
   if (busy) {
-    // A second direction can arrive before the first order is acknowledged.
-    if (isOrder && deadline !== null) pendingOrder = command.order;
+    // Coalesce revisions, but never overwrite an explicit confirmation.
+    if (isOrder && sendingOrder && !sendingOrder.confirm && !pendingOrder?.confirm) pendingOrder = command;
     return;
   }
   const creating = typeof command === "object" && command.type === "new";
   const previous = view;
   automaticAt = null;
-  if (deadline === null) keys.clear();
+  if (isOrder) sendingOrder = command;
+  else keys.clear();
   busy = true;
   const alert = el(creating && !el("setup").hidden ? "setup-error" : "alert");
   alert.textContent = "";
@@ -699,6 +724,7 @@ async function send(command: Command | { type: "new"; settings: WarSettings } | 
       replayStart = null;
     }
     if (view.awaitingPlayback) {
+      sendingOrder = pendingOrder = null;
       busy = false;
       await send({ type: "ready" });
       return;
@@ -708,9 +734,13 @@ async function send(command: Command | { type: "new"; settings: WarSettings } | 
     pillars = view.battle.pillars;
     boulders = view.battle.boulders;
     render();
-    if (response.status === 409) el("alert").textContent = previous.deploying
-      ? "Placement ended before that change arrived." : "That turn has already closed.";
+    if (response.status === 409) {
+      pendingOrder = null;
+      el("alert").textContent = previous.deploying
+        ? "Placement ended before that change arrived." : "That turn has already closed.";
+    }
   } catch (error) {
+    pendingOrder = null;
     deadline = null;
     placementDeadline = null;
     updateClock();
@@ -721,16 +751,13 @@ async function send(command: Command | { type: "new"; settings: WarSettings } | 
     busy = false;
     if (creating) button("start").disabled = false;
     const next = pendingOrder;
-    pendingOrder = null;
-    if (isOrder && next && deadline !== null && view.battle.turn === previous.battle.turn) {
-      void send({ type: "order", order: next });
-    }
+    sendingOrder = pendingOrder = null;
+    if (isOrder && next && view.battle.turn === previous.battle.turn) void send(next);
   }
 }
 
 function updateClock() {
   const end = placementDeadline ?? deadline;
-  if (deadline === null) keys.clear();
   clock.hidden = end === null;
   if (end === null) return;
   const placement = placementDeadline !== null;

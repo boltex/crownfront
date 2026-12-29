@@ -92,7 +92,7 @@ test("simultaneous wars keep independent clocks, placement halves, income and co
   assert.equal(eventDuration(end.battle.events[0]!, false, custom.actionMs), 100);
   assert.equal(eventDuration(end.battle.events[0]!, true, custom.actionMs), 200);
   assert.deepEqual(send(g, { type: "rewind" }, 124000).battle, start.battle);
-  send(g, order, 125000);
+  send(g, { ...order, confirm: true }, 125000);
   const next = send(g, { type: "next" }, 126000);
   assert.deepEqual(next.battle.coins, { gold: 11 }); // Seven saved, three income, one levy.
   assert.equal(square(next.battle.units[0]!), "H10");

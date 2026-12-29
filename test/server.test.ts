@@ -20,7 +20,7 @@ const budget = DEFAULT_SETTINGS.startingCoins;
 // Select an exact opening purchase count for scripted Red formations.
 const spendDraw = (count: number) => (count - 0.5) / budget.red;
 
-// Scripted turns resolve immediately, independently of the default command timer.
+// Scripted turns use explicit confirmation and no clock.
 function untimedPractice(debug = false, random = Math.random) {
   return new Practice(debug, 0, random, untimedSettings);
 }
@@ -68,7 +68,7 @@ test("the next deployment shows fixed enemies but hides returning pieces and rei
   const g = untimedPractice(true, () => 0);
   const first = act(g, { type: "deploy" });
   const red = king(first.battle.units, "red")!;
-  const end = act(g, { type: "order", order: "withdraw" });
+  const end = act(g, { type: "order", confirm: true, order: "withdraw" });
   assert.ok(end.battle.reserve.some(u => u.id === red.id));
   const next = act(g, { type: "next" });
   assert.deepEqual(next.battle.units.map(u => [square(u), u.side, u.source]), [["G1", "red", "survivor"]]);
@@ -114,7 +114,7 @@ test("a purchased Ghost drifts into a pillar, replays and rewinds without moving
   assert.equal(g.apply({ type: "place", version: g.view("", 0).version, id: ghost.id, to: pillar }, 0), 400);
   act(g, { type: "place", id: ghost.id, to: { x: 1, y: 6 } });
   const before = act(g, { type: "deploy" }).battle;
-  const order = { type: "order", order: { x: 0, y: 3 } };
+  const order = { type: "order", confirm: true, order: { x: 0, y: 3 } };
   const haunted = act(g, order).battle;
   assert.equal(square(haunted.units.find(u => u.id === ghost.id)!), square(pillar));
   assert.deepEqual(haunted.pillars, before.pillars);
@@ -130,7 +130,7 @@ test("possession, ejection and rewind preserve both pieces without publishing th
     const ghost = act(g, { type: "buy", role: "ghost" }).battle.reserve.at(-1)!;
     act(g, { type: "place", id: ghost.id, to: { x: 3, y: 0 } });
     act(g, { type: "deploy" });
-    const order = { type: "order", order: { x: 0, y: 3 } };
+    const order = { type: "order", confirm: true, order: { x: 0, y: 3 } };
     const first = act(g, order).battle;
     const second = act(g, order).battle;
     const third = act(g, order).battle;
@@ -163,7 +163,7 @@ test("a recruited Leprechaun can steal the last coin and rewind the transfer", (
   const recruit = act(g, { type: "buy", role: "leprechaun" }).battle.reserve.at(-1)!;
   act(g, { type: "place", id: recruit.id, to: { x: 4, y: 3 } });
   act(g, { type: "deploy" });
-  const order = { type: "order", order: { x: 0, y: 3 } };
+  const order = { type: "order", confirm: true, order: { x: 0, y: 3 } };
   for (let i = 0; i < 3; i++) act(g, order);
   const before = act(g, order).battle;
   const stolen = act(g, order).battle;
@@ -183,7 +183,7 @@ test("a purchased Amazon uses its starting health and throws a replayable two-sq
   assert.equal(bought.coins.gold, budget.gold - 1);
   act(g, { type: "place", id: amazon.id, to: { x: 3, y: 0 } });
   const opened = act(g, { type: "deploy" }).battle;
-  const after = act(g, { type: "order", order: { x: 0, y: 3 } }).battle;
+  const after = act(g, { type: "order", confirm: true, order: { x: 0, y: 3 } }).battle;
   const throwEvent = after.events[2]!;
   assert.ok(throwEvent.kind === "hit");
   assert.equal(throwEvent.actor.id, amazon.id);
@@ -201,7 +201,7 @@ test("a Witch can cast on the first turn and rewind restores both original forms
       act(g, { type: "place", id, to: { x, y: 0 } });
     }
     const before = act(g, { type: "deploy" }).battle;
-    const order = { type: "order", order: { x: 0, y: 3 } };
+    const order = { type: "order", confirm: true, order: { x: 0, y: 3 } };
     const after = act(g, order).battle;
     // The former Healer keeps its contusion HP, low enough for a lone Knight to flee.
     assert.deepEqual(after.events.slice(2).map(e => e.kind), ["polymorph", "move", "move"]);
@@ -223,7 +223,7 @@ test("a Knight turned into a Fairy wakes and casts in its original slot, includi
   const { id } = act(g, { type: "buy", role: "fairy" }).battle.reserve.at(-1)!;
   act(g, { type: "place", id, to: { x: 4, y: 0 } });
   const before = act(g, { type: "deploy" }).battle;
-  const order = { type: "order", order: { x: 0, y: 3 } };
+  const order = { type: "order", confirm: true, order: { x: 0, y: 3 } };
   const after = act(g, order).battle;
   assert.deepEqual(after.events.slice(2).map(e => e.kind), ["sleep", "polymorph", "wake", "sleep"]);
   assert.ok(after.units.some(u => u.id === id && u.role === "knight" && u.asleep));
@@ -241,7 +241,7 @@ test("a Fairy can put a Knight to sleep after it acts and rewind the visible eff
     assert.deepEqual(fairy.debug?.hp, debug ? profiles.fairy.hp : undefined);
     act(g, { type: "place", id: fairy.id, to: { x: 4, y: 0 } });
     act(g, { type: "deploy" });
-    const order = { type: "order", order: { x: 0, y: 3 } };
+    const order = { type: "order", confirm: true, order: { x: 0, y: 3 } };
     const first = act(g, order).battle;
     assert.deepEqual(first.events.map(e => e.kind), ["hold", "hold", "sleep", "wake"]);
     const second = act(g, order).battle;
@@ -266,7 +266,7 @@ test("Catapult warnings survive private deployment and replay and disappear on r
   assert.equal(bought.coins.gold, budget.gold - 1);
   act(g, { type: "place", id: bought.reserve.at(-1)!.id, to: { x: 1, y: 3 } });
   act(g, { type: "deploy" });
-  const order = { type: "order", order: { x: 0, y: 3 } };
+  const order = { type: "order", confirm: true, order: { x: 0, y: 3 } };
   const loading = act(g, order).battle;
   const before = act(g, order).battle;
   for (const turn of [loading, before]) {
@@ -278,7 +278,7 @@ test("Catapult warnings survive private deployment and replay and disappear on r
   assert.deepEqual(fired.boulders, [{ x: 3, y: 2 }]);
   assert.deepEqual(act(g, { type: "rewind" }).battle, before);
   assert.deepEqual(act(g, order).battle, fired);
-  const end = act(g, { type: "order", order: "withdraw" }).battle;
+  const end = act(g, { type: "order", confirm: true, order: "withdraw" }).battle;
   assert.deepEqual(end.boulders, [{ x: 6, y: 2 }]);
   const placement = act(g, { type: "next" }).battle;
   assert.deepEqual(placement.boulders, end.boulders);
@@ -300,7 +300,7 @@ test("a purchased Efreet fires from E1 through the Knight on F1 and rewinds clea
   assert.deepEqual(efreet.debug?.hp, profiles.efreet.hp);
   act(g, { type: "place", id: efreet.id, to: { x: 4, y: 0 } });
   const before = act(g, { type: "deploy" }).battle;
-  const order = { type: "order", order: { x: 0, y: 3 } };
+  const order = { type: "order", confirm: true, order: { x: 0, y: 3 } };
   const after = act(g, order).battle;
   const blast = after.events[2];
   assert.ok(blast?.kind === "blast");
@@ -322,7 +322,7 @@ test("a purchased Wizard can hit both armies in one replayable cast without reve
     const guard = act(g, { type: "buy", role: "guard" }).battle.reserve.at(-1)!;
     act(g, { type: "place", id: guard.id, to: { x: 4, y: 1 } });
     const before = act(g, { type: "deploy" }).battle;
-    const order = { type: "order", order: { x: 0, y: 3 } };
+    const order = { type: "order", confirm: true, order: { x: 0, y: 3 } };
     const after = act(g, order).battle;
     const bolt = after.events[2];
     assert.ok(bolt?.kind === "lightning");
@@ -349,7 +349,7 @@ test("a purchased Barbarian changes icon on arrival, rewinds and replays without
   const id = bought.reserve.at(-1)!.id;
   act(g, { type: "place", id, to: { x: 2, y: 1 } });
   act(g, { type: "deploy" });
-  const hold = { type: "order", order: { x: 0, y: 2 } };
+  const hold = { type: "order", confirm: true, order: { x: 0, y: 2 } };
   act(g, hold);
   const before = act(g, hold).battle;
   const after = act(g, hold).battle;
@@ -383,7 +383,7 @@ test("both armies can buy and privately place guards, pikemen and ghouls at one 
     assert.deepEqual(army.map(u => u.debug!.hp), roles.map(role => profiles[role].hp));
     assert.equal(start.battle.coins[side], budget[side] - roles.length);
   }
-  const order = { type: "order", order: { x: 0, y: 3 } };
+  const order = { type: "order", confirm: true, order: { x: 0, y: 3 } };
   const first = act(g, order);
   assert.deepEqual(act(g, { type: "rewind" }).battle, start.battle);
   assert.deepEqual(act(g, order).battle, first.battle);
@@ -406,7 +406,7 @@ test("both armies can privately deploy the support trio and rewind armour withou
       assert.equal(start.battle.coins[side], budget[side] - roles.length);
       if (debug) assert.deepEqual(army.map(u => u.debug!.hp), roles.map(role => profiles[role].hp));
     }
-    const order = { type: "order", order: { x: 0, y: 3 } };
+    const order = { type: "order", confirm: true, order: { x: 0, y: 3 } };
     const first = act(g, order).battle;
     assert.ok(first.events.some(e => e.kind === "equip" && e.actor.side === "gold"));
     const guard = first.units.find(u => u.role === "guard" && u.side === "gold")!;
@@ -442,8 +442,8 @@ test("a pillar cannot be ordered onto, and rewind restores terrain and all first
     act(g, { type: "place", id: v.battle.reserve.at(-1)!.id, to: { x: 4, y } });
   }
   const start = act(g, { type: "deploy" });
-  assert.equal(g.apply({ type: "order", order: { x: 2, y: 5 }, version: start.version }, 0), 400);
-  const hold = { type: "order", order: { x: 1, y: 5 } };
+  assert.equal(g.apply({ type: "order", confirm: true, order: { x: 2, y: 5 }, version: start.version }, 0), 400);
+  const hold = { type: "order", confirm: true, order: { x: 1, y: 5 } };
   const played = act(g, hold);
   assert.deepEqual(act(g, { type: "rewind" }).battle, start.battle);
   assert.deepEqual(act(g, hold).battle, played.battle);
@@ -459,7 +459,7 @@ test("practice can recruit a necromancer and rewind a raise without disclosing c
     act(g, { type: "place", id, to: { x, y } });
   }
   let v = act(g, { type: "deploy" });
-  const hold = { type: "order", order: { x: 0, y: 3 } };
+  const hold = { type: "order", confirm: true, order: { x: 0, y: 3 } };
   for (let turn = 1; turn < 6; turn++) v = act(g, hold);
   const raised = act(g, hold);
   assert.ok(raised.battle.events.some(e => e.kind === "raise"));
@@ -500,7 +500,7 @@ test("deployment rejects forgery, enemy squares and overlaps, and supports swapp
 test("stalemate is public, ends the war, and can be rewound to choose a withdrawal instead", () => {
   const g = new Practice(false, 0, () => 0, { ...untimedSettings, startingCoins: { gold: 0, red: 0 } });
   const start = act(g, { type: "deploy" });
-  const hold = { type: "order", order: king(start.battle.units, "gold")! };
+  const hold = { type: "order", confirm: true, order: king(start.battle.units, "gold")! };
   assert.equal(start.battle.inactiveTurns, 0);
   for (let count = 1; count < 12; count++) {
     const v = act(g, hold);
@@ -512,10 +512,61 @@ test("stalemate is public, ends the war, and can be rewound to choose a withdraw
   assert.deepEqual(end.battle.result, { winner: null, reason: "stalemate", final: true });
   assert.equal(g.apply({ type: "next", version: end.version }, 0), 400);
   assert.equal(act(g, { type: "rewind" }).battle.inactiveTurns, 11);
-  const withdrawal = act(g, { type: "order", order: "withdraw" });
+  const withdrawal = act(g, { type: "order", confirm: true, order: "withdraw" });
   assert.equal(withdrawal.battle.result?.reason, "withdrawal");
   assert.equal(withdrawal.battle.inactiveTurns, 0);
   assert.equal(act(g, { type: "next" }).battle.inactiveTurns, 0);
+});
+
+test("unlimited orders stay editable until confirmed, even on the coast and after rewind", () => {
+  const g = new Practice(false, 0, () => 0, { ...untimedSettings, coast: 0 });
+  const start = act(g, { type: "deploy" });
+  const surrender = { type: "order", order: "withdraw" };
+  assert.equal(g.apply({ ...surrender, version: start.version, confirm: "false" }, 0), 400);
+  const pending = act(g, surrender);
+  assert.equal(pending.queued, "withdraw");
+  assert.deepEqual(g.view("", 60000).battle, start.battle);
+  const step = { type: "order", order: { x: 1, y: 3 } };
+  const revised = act(g, step, 60000);
+  assert.deepEqual(revised.queued, step.order);
+  assert.deepEqual(revised.battle, start.battle);
+  const confirmed = act(g, { ...step, confirm: true }, 90000);
+  assert.equal(confirmed.battle.turn, 2);
+  assert.equal(confirmed.queued, null);
+  assert.equal(square(king(confirmed.battle.units, "gold")!), "B4");
+  assert.equal(g.apply({ ...step, confirm: true, version: revised.version }, 90000), 409);
+  assert.equal(act(g, { type: "rewind" }, 91000).queued, null);
+  assert.equal(act(g, { ...surrender, confirm: true }, 92000).battle.result?.reason, "sea");
+});
+
+test("an early confirmation commits the latest choice once and leaves a full clock after playback", () => {
+  const g = new Practice(false, 0, () => 0);
+  const before = act(g, { type: "deploy" });
+  const hold = { type: "order", order: { x: 0, y: 3 }, confirm: true };
+  const start = act(g, hold, 100);
+  assert.equal(start.battle.events[0]!.kind, "hold");
+  assert.equal(start.awaitingPlayback, true);
+  assert.equal(g.apply({ ...hold, version: before.version }, 101), 409);
+  assert.equal(g.apply({ ...hold, version: start.version }, 101), 400);
+  assert.equal(act(g, { type: "ready" }, 1000).remaining, WINDOW_MS);
+  act(g, { type: "order", order: "withdraw" }, 1100);
+  const end = act(g, { type: "order", order: { x: 1, y: 3 }, confirm: true }, 1200);
+  assert.equal(square(king(end.battle.units, "gold")!), "B4");
+  assert.equal(end.queued, null);
+  assert.equal(end.remaining, null);
+  assert.equal(end.awaitingPlayback, true);
+  assert.deepEqual(g.view("", 15000), end);
+});
+
+test("confirmation at the deadline cannot replace the last queued order or play another turn", () => {
+  const g = new Practice(false, 0, () => 0);
+  act(g, { type: "deploy" });
+  const { version } = act(g, { type: "order", order: { x: 1, y: 3 } }, 100);
+  assert.equal(g.apply({ type: "order", order: "withdraw", confirm: true, version }, WINDOW_MS), 409);
+  const v = g.view("", WINDOW_MS);
+  assert.equal(v.battle.turn, 2);
+  assert.equal(square(king(v.battle.units, "gold")!), "B4");
+  assert.equal(v.battle.result, undefined);
 });
 
 test("a default arrow swap waits five seconds, replays as one action and rewinds both pieces", () => {
@@ -582,7 +633,7 @@ test("royal sleep skips one command, then restores control and the full clock, i
     const start = act(g, { type: "deploy" });
     assert.equal(g.apply({ type: "advance", version: start.version }, 0), 400);
     const order = { type: "order", order: { x: 4, y: 0 } };
-    act(g, order);
+    act(g, { ...order, confirm: !settings.orderSeconds });
     const sleep = g.view("", WINDOW_MS);
     assert.ok(king(sleep.battle.units, "gold")?.asleep);
     assert.equal(sleep.remaining, null);
@@ -601,7 +652,7 @@ test("royal sleep skips one command, then restores control and the full clock, i
     if (settings.orderSeconds) assert.equal(act(g, { type: "ready" }, 60000).remaining, WINDOW_MS);
     assert.deepEqual(act(g, { type: "rewind" }, 60000).battle, sleep.battle);
     assert.deepEqual(act(g, { type: "advance" }, 60000).battle, again.battle);
-    const move = act(g, { type: "order", order: { x: 4, y: 1 } }, 60000);
+    const move = act(g, { type: "order", confirm: true, order: { x: 4, y: 1 } }, 60000);
     assert.deepEqual(move.battle.events.map(e => e.kind), ["move", "hold", "sleep"]);
   }
 });
@@ -613,7 +664,7 @@ test("a Ghost borrows the King during playback without taking away the next comm
     placeKing(g, 4, 0);
     const start = act(g, { type: "deploy" });
     const order = { type: "order", order: { x: 4, y: 0 } };
-    act(g, order);
+    act(g, { ...order, confirm: !settings.orderSeconds });
     const freed = g.view("", WINDOW_MS);
     assert.deepEqual(freed.battle.events.map(e => e.kind), ["hold", "hold", "possess", "hold", "eject"]);
     assert.equal(freed.awaitingPlayback, !!settings.orderSeconds);
@@ -624,7 +675,7 @@ test("a Ghost borrows the King during playback without taking away the next comm
     assert.equal(g.apply({ type: "advance", version: freed.version }, WINDOW_MS), 400);
     if (settings.orderSeconds) assert.equal(act(g, { type: "ready" }, 20000).remaining, WINDOW_MS);
     assert.deepEqual(act(g, { type: "rewind" }, 20000).battle, start.battle);
-    assert.deepEqual(act(g, order, 21000).battle, freed.battle);
+    assert.deepEqual(act(g, { ...order, confirm: true }, 21000).battle, freed.battle);
   }
 });
 
@@ -634,9 +685,9 @@ test("an enemy Knight and Ghost can capture the player King in the same order, t
     { ...untimedSettings, width: 6, height: 5, obstacles: 0 });
   placeKing(g, 2, 4);
   act(g, { type: "deploy" });
-  for (const x of [3, 4]) act(g, { type: "order", order: { x, y: 4 } });
+  for (const x of [3, 4]) act(g, { type: "order", confirm: true, order: { x, y: 4 } });
   const before = g.view("", 0).battle;
-  const order = { type: "order", order: { x: 5, y: 3 } };
+  const order = { type: "order", confirm: true, order: { x: 5, y: 3 } };
   const end = act(g, order);
   assert.deepEqual(end.battle.events.slice(-2).map(e => e.kind), ["possess", "capture"]);
   assert.deepEqual(end.battle.result, { final: true, winner: "red", reason: "capture" });
@@ -682,13 +733,13 @@ test("rewind restores initiative, reserves, coins and pools for an untimed branc
   const rewound = act(g, { type: "rewind" }, 9000);
   assert.equal(rewound.remaining, null);
   assert.deepEqual(rewound.battle, before.battle);
-  assert.equal(act(g, { type: "order", order: { x: 1, y: 3 } }, 120000).battle.result, undefined);
+  assert.equal(act(g, { type: "order", confirm: true, order: { x: 1, y: 3 } }, 120000).battle.result, undefined);
 });
 
 test("normal responses omit health. Developer mode includes independent pools", () => {
   const g = untimedPractice();
   act(g, { type: "deploy" });
-  const v = act(g, { type: "order", order: { x: 1, y: 3 } });
+  const v = act(g, { type: "order", confirm: true, order: { x: 1, y: 3 } });
   assert.doesNotMatch(JSON.stringify(v), /"(hp|max|debug|damage|rule|power|hitsTaken)":/);
   const debug = new Practice(true).view("", 0);
   assert.deepEqual(king(debug.battle.reserve, "gold")!.debug?.max, profiles.king.hp);
@@ -702,7 +753,7 @@ test("survivors stay fixed. Unspent money and unused reserves carry to the next 
   act(g, { type: "place", id: veteran.id, to: { x: 2, y: 1 } });
   const spare = act(g, { type: "buy", role: "healer" }).battle.reserve.at(-1)!;
   act(g, { type: "deploy" });
-  act(g, { type: "order", order: "withdraw" });
+  act(g, { type: "order", confirm: true, order: "withdraw" });
   const v = act(g, { type: "next" }, 300);
   assert.equal(v.battle.round, 2);
   assert.equal(v.battle.front, -1);
@@ -733,7 +784,7 @@ function advanceKnights(rows: number[]) {
 
 test("the practice king spends its levy to stand against two Knights in the next battle", () => {
   const g = advanceKnights([3, 4]);
-  const hold = { type: "order", order: { x: 0, y: 3 } };
+  const hold = { type: "order", confirm: true, order: { x: 0, y: 3 } };
   act(g, { type: "deploy" });
   for (let i = 0; i < 3; i++) act(g, hold);
   const next = act(g, { type: "next" }).battle;
@@ -751,7 +802,7 @@ test("an outnumbered practice king yields ground under pressure, then runs out o
   // The knights march to G. The second advance is clamped to one column.
   for (const [front, reason] of [[2, "withdrawal"], [3, "withdrawal"], [3, "sea"]] as const) {
     let { battle } = act(g, { type: "deploy" });
-    const hold = { type: "order", order: king(battle.units, "gold")! };
+    const hold = { type: "order", confirm: true, order: king(battle.units, "gold")! };
     battle = act(g, hold).battle;
     assert.equal(battle.result, undefined);
     while (!battle.result && battle.turn <= 3) battle = act(g, hold).battle;
@@ -769,7 +820,7 @@ test("repeated retreats reach the coast, then lose at sea, without a deployment 
   const g = untimedPractice();
   for (let i = 0; i <= COAST; i++) {
     act(g, { type: "deploy" });
-    const v = act(g, { type: "order", order: "withdraw" });
+    const v = act(g, { type: "order", confirm: true, order: "withdraw" });
     if (v.battle.result?.final) break;
     assert.equal(v.battle.result?.reason, "withdrawal");
     act(g, { type: "next" });

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { KingKeys, kingOrder } from "../client/commands.js";
+import { KingKeys, kingOrder, sameOrder } from "../client/commands.js";
 import { DEFAULT_SETTINGS } from "../shared/settings.js";
 import { legal } from "../shared/board.js";
 import type { Order } from "../shared/board.js";
@@ -9,69 +9,43 @@ const king = { id: "gold0", role: "king", side: "gold", x: 1, y: 3 } as const;
 const keys = new Set<string>();
 const press = (key: string, code = key) => ({ key, code, repeat: false });
 
-test("untimed arrows commit once at 200 ms from the first press, including two separate taps", t => {
-  t.mock.timers.enable({ apis: ["setTimeout"] });
+test("arrows preview immediately, combine while held and never confirm on their own", () => {
   const sent: Order[] = [];
-  const input = new KingKeys(order => sent.push(order));
-  input.keyDown(king, press("ArrowUp"), false);
-  input.keyUp("ArrowUp");
-  t.mock.timers.tick(150);
-  input.keyDown(king, press("ArrowRight"), false);
-  t.mock.timers.tick(49);
-  assert.deepEqual(sent, []);
-  t.mock.timers.tick(1);
-  assert.deepEqual(sent, [{ x: 2, y: 2 }]);
-  input.keyDown(king, { ...press("ArrowRight"), repeat: true }, false);
-  t.mock.timers.tick(500);
-  assert.equal(sent.length, 1);
-  input.keyDown(king, press("ArrowDown"), false);
-  t.mock.timers.tick(200);
-  assert.deepEqual(sent[1], { x: 1, y: 4 });
-});
-
-test("only the completed untimed direction can move, strike or withdraw", t => {
-  t.mock.timers.enable({ apis: ["setTimeout"] });
-  const edge = { ...king, x: 0 };
-  const ally = { ...king, role: "knight", id: "ally" } as const;
-  const sent: Order[] = [];
-  const input = new KingKeys(order => {
-    if (legal({ units: [edge, ally], pillars: [], settings: DEFAULT_SETTINGS }, "gold", order)) sent.push(order);
-  });
-  input.keyDown(edge, press("ArrowLeft"), false);
-  input.keyDown(edge, press("ArrowUp"), false);
-  t.mock.timers.tick(200);
-  assert.deepEqual(sent, []); // Off-board diagonal must never surrender.
-  input.keyDown(edge, press("ArrowRight"), false); // Do not swap before the diagonal is complete.
-  input.keyDown(edge, press("ArrowDown"), false);
-  t.mock.timers.tick(200);
-  input.keyDown(edge, press("ArrowLeft"), false);
-  t.mock.timers.tick(200);
-  assert.deepEqual(sent, [{ x: 1, y: 4 }, "withdraw"]);
-});
-
-test("cancelling or choosing the keypad leaves no delayed arrow command", t => {
-  t.mock.timers.enable({ apis: ["setTimeout"] });
-  const sent: Order[] = [];
-  const input = new KingKeys(order => sent.push(order));
-  input.keyDown(king, press("ArrowDown"), false);
-  input.clear();
-  t.mock.timers.tick(250);
-  input.keyDown(king, press("ArrowLeft"), false);
-  input.keyDown(king, press("PageUp", "Numpad9"), false);
-  input.keyDown(king, press("5", "Numpad5"), false);
-  assert.deepEqual(sent, [{ x: 2, y: 2 }, { x: 1, y: 3 }]);
-  t.mock.timers.tick(250);
-  assert.equal(sent.length, 2);
-});
-
-test("timed arrows still queue immediately and combine only while held", () => {
-  const sent: Order[] = [];
-  const input = new KingKeys(order => sent.push(order));
-  input.keyDown(king, press("ArrowRight"), true);
-  input.keyDown(king, press("ArrowUp"), true);
+  const input = new KingKeys(order => sent.push(order), () => assert.fail("unexpected confirmation"));
+  input.keyDown(king, press("ArrowRight"));
+  assert.deepEqual(sent, [{ x: 2, y: 3 }]);
+  input.keyDown(king, press("ArrowUp"));
   input.keyUp("ArrowRight");
-  input.keyDown(king, press("ArrowDown"), true);
-  assert.deepEqual(sent, [{ x: 2, y: 3 }, { x: 2, y: 2 }, { x: 1, y: 4 }]);
+  input.keyDown(king, press("ArrowDown"));
+  input.clear();
+  input.keyDown(king, press("ArrowLeft"));
+  assert.deepEqual(sent, [{ x: 2, y: 3 }, { x: 2, y: 2 }, { x: 1, y: 4 }, { x: 0, y: 3 }]);
+});
+
+test("Space and 5 select Hold, while Enter and keypad Enter confirm once per press", () => {
+  const actions: (Order | "confirm")[] = [];
+  const input = new KingKeys(order => actions.push(order), () => actions.push("confirm"));
+  for (const code of ["Enter", "NumpadEnter"]) {
+    assert.ok(input.keyDown(king, press("Enter", code)));
+    input.clear(); // Playback clears held arrows before the next turn.
+    assert.ok(input.keyDown(king, { ...press("Enter", code), repeat: true }));
+    input.keyUp("Enter");
+  }
+  for (const key of [press(" ", "Space"), press("5", "Digit5"), press("5", "Numpad5")]) {
+    input.keyDown(king, key);
+    input.keyDown(king, { ...key, repeat: true });
+  }
+  assert.deepEqual(actions, ["confirm", "confirm", { x: 1, y: 3 }, { x: 1, y: 3 }, { x: 1, y: 3 }]);
+});
+
+test("only a second tap of the selected square or withdrawal arrow confirms", () => {
+  assert.ok(!sameOrder(null, king));
+  assert.ok(!sameOrder(null, "withdraw"));
+  assert.ok(sameOrder(king, { x: 1, y: 3 }));
+  assert.ok(!sameOrder(king, { x: 0, y: 3 }));
+  assert.ok(!sameOrder("withdraw", king));
+  assert.ok(!sameOrder(king, "withdraw"));
+  assert.ok(sameOrder("withdraw", "withdraw"));
 });
 
 test("all nine keypad positions work with Num Lock on or off, including hold", () => {

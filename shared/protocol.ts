@@ -8,7 +8,7 @@ export type Command =
   | { type: "buy"; role: Follower }
   | { type: "place"; id: string; to: Cell | null }
   | { type: "deploy" }
-  | { type: "order"; order: Order }
+  | { type: "order"; order: Order; confirm?: boolean }
   | { type: "advance" }
   | { type: "ready" }
   | { type: "rewind" }

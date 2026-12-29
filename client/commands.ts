@@ -1,4 +1,4 @@
-import { at, deploymentSpace, inDeploymentZone } from "../shared/board.js";
+import { at, deploymentSpace, inDeploymentZone, same } from "../shared/board.js";
 import type { Cell, Order } from "../shared/board.js";
 import type { Command, View, VisibleUnit } from "../shared/protocol.js";
 
@@ -64,45 +64,36 @@ export function kingOrder(king: Cell, key: string, code: string, held: ReadonlyS
   return { x: king.x + dx, y: king.y + dy };
 }
 
-// Timed play can revise a queued order. Untimed play must send just one
-// order, so collect both axes before checking the destination for legality.
+export function sameOrder(a: Order | null, b: Order) {
+  if (!a || a === "withdraw" || b === "withdraw") return a === b;
+  return same(a, b);
+}
+
+// Both clocks use the same controls. Only Enter commits a keyboard choice.
 export class KingKeys {
   private arrows = new Set<string>();
-  private timer?: ReturnType<typeof setTimeout>;
-  private pending: Order | null = null;
 
-  constructor(private readonly submit: (order: Order) => void) {}
+  constructor(private readonly select: (order: Order) => void, private readonly confirm: () => void) {}
 
-  keyDown(king: Cell, { key, code, repeat }: Pick<KeyboardEvent, "key" | "code" | "repeat">, timed: boolean) {
+  keyDown(king: Cell, { key, code, repeat }: Pick<KeyboardEvent, "key" | "code" | "repeat">) {
+    if (key === "Enter") {
+      if (!repeat) this.confirm();
+      return true;
+    }
     const order = kingOrder(king, key, code, this.arrows);
     if (!order) return false;
     if (repeat) return true;
 
-    const arrow = key.startsWith("Arrow") && !code.startsWith("Numpad");
-    if (arrow) this.arrows.add(key);
-    if (timed || !arrow) {
-      if (!timed) this.clear();
-      this.submit(order);
-    } else {
-      this.pending = order;
-      this.timer ??= setTimeout(() => {
-        const choice = this.pending!;
-        this.clear();
-        this.submit(choice);
-      }, 200);
-    }
+    if (key.startsWith("Arrow") && !code.startsWith("Numpad")) this.arrows.add(key);
+    this.select(order);
     return true;
   }
 
   keyUp(key: string) {
-    // Two quick taps work even when the first key is already up.
-    if (this.timer === undefined) this.arrows.delete(key);
+    this.arrows.delete(key);
   }
 
   clear() {
-    clearTimeout(this.timer);
-    this.timer = undefined;
-    this.pending = null;
     this.arrows.clear();
   }
 }

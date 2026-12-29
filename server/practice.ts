@@ -123,10 +123,13 @@ export class Practice {
         this.begin(now);
         break;
       case "order": {
+        if (input.confirm !== undefined && typeof input.confirm !== "boolean") return 400;
         const order = readOrder(input.order);
         if (this.placementEnds !== null || this.battle.result || this.awaitingPlayback || !order ||
             !legal(this.battle, "gold", order)) return 400;
-        if (this.deadline === null) {
+        // An explicit confirmation carries the latest choice, even if the
+        // player changed direction immediately before pressing Enter.
+        if (input.confirm === true) {
           this.play(order);
           return 200;
         }
