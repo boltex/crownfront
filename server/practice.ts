@@ -1,7 +1,9 @@
 import { automaticKing, inside, king, legal } from "../shared/board.js";
 import type { Order } from "../shared/board.js";
 import { buy, deployKing, nextBattle, opening, place, resolve } from "../shared/game.js";
-import { aiOrder, deployAI } from "./ai.js";
+import { easy } from "./ai.js";
+import { deployOpponent } from "./opponent.js";
+import type { Opponent } from "./opponent.js";
 import type { Battle, Unit } from "../shared/game.js";
 import { DEFAULT_SETTINGS } from "../shared/settings.js";
 import type { WarSettings } from "../shared/settings.js";
@@ -28,14 +30,15 @@ export class Practice {
   private awaitingPlayback = false;
   private readonly debug: boolean;
 
-  constructor(debug = false, now = 0, private readonly random = Math.random, settings: WarSettings = DEFAULT_SETTINGS) {
+  constructor(debug = false, now = 0, private readonly random = Math.random, settings: WarSettings = DEFAULT_SETTINGS,
+    private readonly opponent: Opponent = easy) {
     this.debug = debug;
     this.battle = opening(settings);
     this.placementEnds = this.deploy(now);
   }
 
   private deploy(now: number) {
-    deployAI(this.battle, "red", this.random);
+    deployOpponent(this.battle, "red", this.opponent, this.random);
     const seconds = this.battle.settings.deploySeconds;
     return seconds ? now + seconds * 1000 : Infinity;
   }
@@ -51,7 +54,8 @@ export class Practice {
   private play(order: Order) {
     this.history.push(this.battle);
     if (this.history.length > 100) this.history.shift();
-    this.battle = resolve(this.battle, { gold: order, red: aiOrder(this.battle, "red") });
+    const red = this.opponent.order(this.battle, "red", this.random);
+    this.battle = resolve(this.battle, { gold: order, red });
     this.version++;
     this.queued = null;
     // A forced turn needs no order window. Resume the full clock after

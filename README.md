@@ -108,12 +108,15 @@ The player view omits health, damage values and advance previews of army behavio
 | `shared/stats.ts`      | Starting HP, damage per hit, weapon and ability ranges, retreat thresholds and support values         |
 | `shared/deployment.ts` | Unit creation, purchases, placement, reserves, front shifts and homeland levies                        |
 | `shared/effects.ts`    | Applying decisions to the live board and recording replay events                                     |
-| `server/ai.ts`         | Computer player deployment and king orders for either side                                           |
+| `server/opponent.ts`   | Common opponent interface and private deployment for practice and Arena                             |
+| `server/ai.ts`         | Easy opponent's deployment and king orders for either side                                          |
+| `tools/arena/`         | Complete computer wars, reproducible seeds, traces and summary statistics                            |
 | `shared/protocol.ts`   | Protocol types, action timing and public snapshots                                                   |
 | `server/`              | Local HTTP host, deployment validation, timer, history and developer sessions                        |
 | `client/`              | Controls, artwork, action playback and Field Guide                                                   |
 | `test/`                | Engine, replay, deployment, clock and HTTP checks                                                    |
 | `npm.cmd test`         | Compile and run the Node tests                                                                       |
+| `npm.cmd run arena`    | Play 100 complete Easy versus Easy wars with the default game settings                               |
 | `npm.cmd run simulate` | Sample 1,000 repeatable formations with a stationary Gold king. Stop observing each after 100 turns. |
 | `npm.cmd run build`    | Compile TypeScript into ignored `dist/`. Restart for server changes and reload for client changes.   |
 
@@ -124,6 +127,23 @@ A rule can return `nextState` to replace the piece’s private `roleState` befor
 A rule can return a `nextStep` callback for follow-up actions within the same activation. Each callback reads the board after the preceding action resolves. See `rules.berserker` for an example. A transformation keeps the piece’s identity so the turn queue and replay both follow its change of form.
 
 To add a role, register it in `RECRUITS` if it can be bought or directly in `ROLES` if it can only be summoned or transformed. Add its profile in `shared/stats.ts`, then its rule, traits, icon, Field Guide story and tests. A role that uses existing actions needs no new code in the turn loop.
+
+### Crownfront Arena
+
+Run computer opponents against each other from the project root. Arena uses the practice game's rules without starting a server or waiting on clocks and playback. Gold opens the first turn. The same Easy opponent plays both sides, each with an independent stream of random choices.
+
+```powershell
+npm.cmd run arena
+npm.cmd run arena -- --wars 1000 --seed 120
+npm.cmd run arena -- --trace --seed 120
+npm.cmd --silent run arena -- --wars 20 --json
+```
+
+Each war gets a consecutive seed, starting at 120 by default. With the same code and settings, rerun any seed using `--trace` to see each battle's deployed armies in activation order, remaining coins, reserves, king orders and front shifts. Orders describe the intended square before either king acts.
+
+The summary counts war victories, draws, causes of defeat, average length, wins after losing the first battle and the longest completed war. A withdrawal starts another deployment unless the king is already at the coast. Arena carries survivors, reserves, income, levies and initiative forward through the regular game engine.
+
+Arena lists unfinished seeds separately and excludes them from percentages and averages. Use `--max-turns N` to change the default observation limit of 1,000 turns **across the whole war**. Only the game rules can declare a draw. Run `npm.cmd run arena -- --help` for the options.
 
 ### Tuning combat
 

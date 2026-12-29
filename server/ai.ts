@@ -5,6 +5,9 @@ import type { Battle, Unit } from "../shared/game.js";
 import { boulderDamage, canFight } from "../shared/rules.js";
 import { fieldCells } from "../shared/settings.js";
 import { nearest, retreat } from "../shared/tactics.js";
+import type { Opponent } from "./opponent.js";
+
+export const easy: Opponent = { name: "Easy", deploy: deployAI, order: aiOrder };
 
 // Run once when deployment opens. Keep survivors fixed and give returning
 // pieces first claim on space, including the king's usual rear square.
