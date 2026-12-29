@@ -342,7 +342,7 @@ test("withdrawal stops the queue, shifts survivors, banks the winner's straggler
 });
 
 test("a counterattack opens the slide plus one column but each homeland column pays a levy just once", () => {
-  let battle = opening({ ...DEFAULT_SETTINGS, obstacles: 0 });
+  let battle = opening({ ...DEFAULT_SETTINGS, obstacles: 0, startingCoins: { gold: 0, red: 0 } });
   function shift(gain: number, gold: number, red: number) {
     const loser = gain > 0 ? "red" : "gold";
     const winner = other(loser);
@@ -363,12 +363,12 @@ test("a counterattack opens the slide plus one column but each homeland column p
     assert.deepEqual(next.coins, { gold, red });
     battle = next;
   }
-  shift(3, 10, 13);  // 0 to +3
-  shift(-2, 10, 13); // +3 to +1, still in Red territory
-  shift(2, 10, 13);  // previously levied ground
-  shift(-5, 12, 13); // +3 to −2, only two new Gold columns
-  shift(5, 12, 13);
-  shift(1, 12, 14);  // +3 to +4
+  shift(3, 0, 3);  // 0 to +3
+  shift(-2, 0, 3); // +3 to +1, still in Red territory
+  shift(2, 0, 3);  // previously levied ground
+  shift(-5, 2, 3); // +3 to −2, only two new Gold columns
+  shift(5, 2, 3);
+  shift(1, 2, 4);  // +3 to +4
   assert.equal(opening().mobilization.red.deepestLoss, 0);
 });
 
@@ -976,7 +976,7 @@ test("one coin hires one Beast and stays with its keeper through death and reviv
   const red = unit("red", "king", 5, 3);
   const b = position(unit("gold", "king", 0, 0), red);
   const beast = buy(b, "gold", "beast")!;
-  assert.equal(b.coins.gold, 9);
+  assert.equal(b.coins.gold, b.settings.startingCoins.gold - 1);
   assert.equal(b.reserve.length, 1);
   assert.deepEqual(beast.hp, profiles.beast.hp);
   assert.equal(beast.coin, undefined);
@@ -2547,6 +2547,18 @@ test("a shaman regenerates during retreat and resumes work only after a substant
   assert.equal(resolve(n, hold(n)).reserve[0]!.id, shaman.id);
 });
 
+test("two Squires prompt two strikes from the same Knight without stacking armour or spending its turn", () => {
+  const knight = unit("gold", "knight", 3, 3, 3);
+  const enemy = unit("red", "king", 4, 3);
+  const b = position(unit("gold", "king", 0, 0), enemy, knight,
+    unit("gold", "squire", 2, 2), unit("gold", "squire", 2, 4, 2));
+  const n = resolve(b, hold(b));
+  assert.deepEqual(n.events.slice(2).map(e => e.kind), ["equip", "hit", "equip", "hit", "hit"]);
+  assert.deepEqual(n.events.flatMap(e => e.kind === "hit" ? [e.actor.id] : []), [knight.id, knight.id, knight.id]);
+  assert.deepEqual(king(n.units, "red")!.hp, afterHits(enemy.hp, "knight", "knight", "knight"));
+  assert.deepEqual(n.units.find(u => u.id === knight.id)!.armour, freshSuit());
+});
+
 test("a Squire can arm a King that held and prompt a royal strike", () => {
   const royal = unit("gold", "king", 3, 3);
   const b = position(royal, unit("red", "king", 4, 3), unit("gold", "squire", 2, 3));
@@ -3057,7 +3069,7 @@ test("pillars scroll off the field and return without becoming bodies or reserve
 
 test("Red redeploys reserves with no money and cannot replace losses for free", () => {
   const b = formation();
-  assert.equal(b.coins.red, 9);
+  assert.equal(b.coins.red, b.settings.startingCoins.red - 1);
   const saved = b.units.find(u => u.side === "red" && u.role === "knight")!;
   b.units = b.units.filter(u => u !== saved);
   b.reserve.push(saved);

@@ -21,6 +21,10 @@ function send(game: Practice, command: Command, now: number) {
   return game.view("", now);
 }
 
+test("a default war starts both armies with twelve coins before recruitment", () => {
+  assert.deepEqual(opening().coins, { gold: 12, red: 12 });
+});
+
 test("settings validate both purses, dimensions and clocks before creating a war", () => {
   assert.ok(isWarSettings(DEFAULT_SETTINGS));
   assert.ok(isWarSettings(custom));

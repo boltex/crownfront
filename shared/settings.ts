@@ -17,7 +17,7 @@ export type WarSettings = FieldSize & Readonly<{
 
 export const DEFAULT_SETTINGS: WarSettings = {
   width: 10, height: 7, coast: 5, obstacles: 2,
-  startingCoins: { gold: 10, red: 10 }, income: { gold: 0, red: 0 },
+  startingCoins: { gold: 12, red: 12 }, income: { gold: 0, red: 0 },
   deploySeconds: 45, orderSeconds: 0, actionMs: 400,
 };
 

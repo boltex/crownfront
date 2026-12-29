@@ -80,7 +80,7 @@ test("selection continues left across purchases and pieces picked up from the fi
   assert.equal(placementAt(view.battle, { x: 0, y: 0 }, selection.id), undefined);
   click(0, 3);
   assert.equal(selection.id, king);
-  assert.equal(view.battle.coins.gold, 8);
+  assert.equal(view.battle.coins.gold, DEFAULT_SETTINGS.startingCoins.gold - 2);
 });
 
 test("new purchases take priority over older pairs and manual selection overrides the sequence", () => {

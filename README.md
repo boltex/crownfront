@@ -28,7 +28,7 @@ Change the field to preview its size, starting pillars and distance between the 
 | Field size              | 10 × 7     | Even widths from 6 to 24, heights from 5 to 16                                  |
 | Coast distance per side | 5          | 0–64 columns. At zero, the first royal withdrawal ends the war.                 |
 | Obstacles               | 2          | 0–20 pillars. Pairs mirror each other, with an odd extra pillar on Gold's side. |
-| Starting coins          | 10 each    | 0–100 per side                                                                  |
+| Starting coins          | 12 each    | 0–100 per side                                                                  |
 | Coins per battle        | 0 each     | 0–10 added before each deployment after the first                               |
 | Deployment              | 45 seconds | 15, 30, 45, 60 or 90 seconds, or unlimited                                      |
 | King commands           | Unlimited  | 2, 3, 5, 8, 10 or 15 seconds, or unlimited                                      |
@@ -38,7 +38,7 @@ Both coin settings start linked. Click a chain to change Gold and Red independen
 
 ## Play your first battle with the defaults
 
-1. **Recruit.** You lead Gold on the left. Your army starts in reserve. Two neutral pillars stand on the field. Your king is free and waits in the reserve below the board. You start with **10 coins**. Each purchase costs one coin. Hover over or focus a recruit to see its name. **Wolf ×2** gives you two wolves to place independently. You can buy any mix, including several of the same kind. Red pays from its own purse.
+1. **Recruit.** You lead Gold on the left. Your army starts in reserve. Two neutral pillars stand on the field. Your king is free and waits in the reserve below the board. You start with **12 coins** by default. Each purchase costs one coin. Hover over or focus a recruit to see its name. **Wolf ×2** gives you two wolves to place independently. You can buy any mix, including several of the same kind. Red pays from its own purse.
 2. **Deploy.** You have **45 seconds** before each battle. Choose a reserve icon or buy a follower, then click a free square in the highlighted zone. Gold starts with A–E on the default field. The selected icon follows your pointer over valid squares. Buying a pair selects the rightmost wolf first. After each placement, selection moves one icon left, wrapping to the right end of the reserve. You can choose another icon at any time. Click a piece you just placed to pick it up again for free. Survivors (◆) stay fixed. Pillars block placement and ordinary movement.
 3. **Begin battle** ends private deployment early. Both sides see each other’s new placements only when battle begins, whether you press the button or time runs out. Fixed survivors stay visible throughout. Any missing king takes the nearest open rear square, starting the search at A4 for Gold. Unplaced followers stay in reserve.
 4. **Command.** Tap a marked square to step or an adjacent enemy to strike. Tap anywhere on your king’s square to **Hold**. On small boards a pause symbol marks that square. Arrow keys command the king directly.
@@ -123,7 +123,7 @@ To add a role, register it in `RECRUITS` if it can be bought or directly in `ROL
 
 Edit `shared/stats.ts` to change starting HP or damage. Both use the same channel order — laceration, contusion, fire, electricity. Damage is per hit on one target. A unit dies when **any** channel reaches zero or below. Check the separate retreat thresholds when lowering starting HP.
 
-A Squire prompts one contact strike using the assisted fighter’s damage profile. The Efreet’s flaming sword always carries through to the next square, friend or foe. The Samurai saves its sweep for a full activation.
+Each Squire can prompt one contact strike using the assisted fighter’s damage profile. Two Squires can prompt the same awake fighter twice in a turn if an enemy is still adjacent each time. The fighter keeps its regular activation, and armour never stacks. The Efreet’s flaming sword always carries through to the next square, friend or foe. The Samurai saves its sweep for a full activation.
 
 Run `npm.cmd test` after a change. Combat tests use the configured profiles to check damage and set up lethal hits. Some tests also protect specific outcomes, such as a healthy King surviving one direct boulder. If an outcome changes, review the matchup before changing the test. Restart the practice server to play with the new values.
 

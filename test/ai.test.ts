@@ -35,13 +35,13 @@ test("the same recruits can land on different squares and the budget can be save
   }
   const left = army(0, 0);
   const right = army(0, 0.99);
-  assert.equal(left.coins.red, 9);
-  assert.equal(right.coins.red, 9);
+  assert.equal(left.coins.red, left.settings.startingCoins.red - 1);
+  assert.equal(right.coins.red, right.settings.startingCoins.red - 1);
   assert.equal(square(left.units[1]!), "F1");
   assert.equal(square(right.units[1]!), "J7");
   const full = army(0.99, recruitDraw("necromancer"));
   assert.equal(full.coins.red, 0);
-  assert.equal(full.units.filter(u => u.role === "necromancer").length, 9);
+  assert.equal(full.units.filter(u => u.role === "necromancer").length, full.settings.startingCoins.red - 1);
 });
 
 test("the practice king dodges overlapping impacts without stepping onto a pillar or occupied square", () => {
