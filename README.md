@@ -132,6 +132,7 @@ The player view omits health, damage values and advance previews of army behavio
 | `tools/arena/`         | Complete computer wars, reproducible seeds, traces and summary statistics                            |
 | `shared/protocol.ts`   | Protocol types, action timing and public snapshots                                                   |
 | `server/`              | Local HTTP host, deployment validation, timer, history and developer sessions                        |
+| `client/lore.ts`       | Stories for the Field Guide and piece selection cards                                                |
 | `client/`              | Controls, artwork, action playback and Field Guide                                                   |
 | `test/`                | Engine, replay, deployment, clock and HTTP checks                                                    |
 | `npm.cmd test`         | Compile and run the Node tests                                                                       |
