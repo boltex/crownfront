@@ -12,7 +12,10 @@ test("a one-column retreat reserves the last square for the king and leaves extr
     assert.equal(game.apply({ ...command, version: game.view("", 0).version }, 0), 200);
     return game.view("", 0).battle;
   }
+  const knight = send({ type: "buy", role: "knight" }).reserve.at(-1)!;
+  send({ type: "place", id: knight.id, to: { x: 4, y: 0 } });
   send({ type: "deploy" });
+  send({ type: "order", order: { x: 0, y: 2 }, confirm: true });
   send({ type: "order", order: "withdraw", confirm: true });
   const next = send({ type: "next" });
   const king = next.reserve[0]!;

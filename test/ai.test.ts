@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { aiOrder, deployAI } from "../server/ai.js";
 import { at, friendlyHalf, home, king, legal, square } from "../shared/board.js";
 import { buy, deployKing, nextBattle, opening, place, resolve } from "../shared/game.js";
-import { recruitDraw } from "./fixtures.js";
+import { afterProgress, recruitDraw } from "./fixtures.js";
 
 test("either camp can spend its last coins on pairs without overlapping terrain or survivors", () => {
   for (const side of ["red", "gold"] as const) {
@@ -113,9 +113,10 @@ test("the king weighs active fighters, ignoring support, reserves and a narrow n
   const extra = buy(b, "gold", "archer")!;
   assert.deepEqual(aiOrder(b, "red"), { x: 9, y: 3 }); // 7 against 5.
   assert.ok(place(b, "gold", extra.id, { x: 4, y: 6 }));
-  assert.equal(aiOrder(b, "red"), "withdraw"); // 8 against 5, still unhurt.
+  assert.deepEqual(aiOrder(b, "red"), { x: 9, y: 3 }); // No progress yet.
+  assert.equal(aiOrder(afterProgress(b), "red"), "withdraw"); // 8 against 5, still unhurt.
   scout.x = 5;
-  assert.deepEqual(aiOrder(b, "red"), { x: 9, y: 3 }); // No nearby threat.
+  assert.deepEqual(aiOrder(afterProgress(b), "red"), { x: 9, y: 3 }); // No nearby threat.
 });
 
 test("the practice king can retreat through its own ranks but detours around a Catapult", () => {
@@ -129,7 +130,7 @@ test("the practice king can retreat through its own ranks but detours around a C
     k.hp[0] = 25;
     const order = aiOrder(b, "red");
     assert.ok(order !== "withdraw" && order.x === 9);
-    const next = resolve(b, { gold: king(b.units, "gold")!, red: order });
+    const next = resolve(afterProgress(b), { gold: king(b.units, "gold")!, red: order });
     assert.equal(next.events[1]!.kind, role === "healer" ? "swap" : "move");
     // The displaced Healer acts from the old royal square and saves the King a retreat.
     assert.deepEqual(aiOrder(next, "red"), role === "healer" ? { x: 9, y: 3 } : "withdraw");

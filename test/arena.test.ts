@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { easy } from "../server/ai.js";
 import type { Opponent } from "../server/opponent.js";
 import { Practice } from "../server/practice.js";
-import { king, other, square } from "../shared/board.js";
+import { atSea, breaksStalemate, king, legal, other, square } from "../shared/board.js";
 import { buy, place } from "../shared/game.js";
 import { DEFAULT_SETTINGS, stalemateLimit } from "../shared/settings.js";
 import { runArena } from "../tools/arena/tournament.js";
@@ -16,14 +16,17 @@ const hold: Opponent = {
 };
 
 test("practice can host another opponent without changing its clocks or player commands", () => {
-  const red: Opponent = { ...hold, order: () => "withdraw" };
+  const red: Opponent = { ...hold, order: () => ({ x: 8, y: 3 }) };
   const game = new Practice(false, 0, Math.random, DEFAULT_SETTINGS, red);
   assert.equal(game.apply({ type: "deploy", version: 0 }, 0), 200);
   const v = game.view("", 0);
   assert.equal(v.remaining, DEFAULT_SETTINGS.orderSeconds * 1000);
   assert.equal(game.apply({ type: "order", version: v.version, order: { x: 0, y: 3 }, confirm: true }, 0), 200);
-  assert.deepEqual(game.view("", 0).battle.result, { winner: "gold", reason: "withdrawal", final: false });
+  assert.equal(square(king(game.view("", 0).battle.units, "red")!), "I4");
 });
+
+const withdrawWhenReady: Opponent["order"] = (b, side) =>
+  legal(b, side, "withdraw") ? "withdraw" : king(b.units, side)!;
 
 test("Arena keeps purchases private, carries survivors and pays income and levy until the sea", () => {
   const gold: Opponent = {
@@ -31,32 +34,37 @@ test("Arena keeps purchases private, carries survivors and pays income and levy 
     deploy(b, side) {
       if (b.round === 1) {
         buy(b, side, "healer");
-        const knight = buy(b, side, "knight")!;
-        assert.ok(place(b, side, knight.id, { x: 3, y: 3 }));
+        const archer = buy(b, side, "archer")!;
+        assert.ok(place(b, side, archer.id, { x: 2, y: 3 }));
       }
     },
-    order: () => "withdraw",
+    order: withdrawWhenReady,
   };
   const red: Opponent = {
     ...hold,
-    deploy(b) {
+    deploy(b, side) {
       assert.equal(b.coins.gold, 0);
       assert.ok(b.reserve.every(u => u.side === "red"));
-      assert.deepEqual(b.units.map(u => u.role), b.round === 1 ? [] : ["knight"]);
+      assert.deepEqual(b.units.map(u => u.role), b.round === 1 ? [] : ["archer", "archer"]);
+      if (b.round === 1) assert.ok(place(b, side, buy(b, side, "archer")!.id, { x: 7, y: 3 }));
     },
   };
   const deployments: unknown[] = [];
-  const settings = { ...DEFAULT_SETTINGS, coast: 2, startingCoins: { gold: 5, red: 3 }, income: { gold: 1, red: 2 } };
+  const settings = { ...DEFAULT_SETTINGS, coast: 2, startingCoins: { gold: 5, red: 4 }, income: { gold: 1, red: 2 } };
   const war = playWar({
-    seed: 1, settings, opponents: { gold, red }, maxTurns: 3,
+    seed: 1, settings, opponents: { gold, red }, maxTurns: 6,
     onDeployment(b) {
-      deployments.push([b.front, b.first, b.coins.gold, b.coins.red, square(b.units.find(u => u.role === "knight")!)]);
+      const archer = b.units.find(u => u.role === "archer" && u.side === "gold")!;
+      deployments.push([b.front, b.first, b.coins.gold, b.coins.red, square(archer)]);
       assert.equal(b.reserve[0]!.role, "healer");
     },
   });
-  assert.deepEqual(deployments, [[0, "gold", 3, 3, "D4"], [-1, "red", 5, 5, "E4"], [-2, "gold", 7, 7, "F4"]]);
-  assert.deepEqual(war, { seed: 1, rounds: 3, turns: 3, firstWinner: "red",
+  assert.deepEqual(deployments, [[0, "gold", 3, 3, "C4"], [-1, "red", 5, 5, "E4"], [-2, "red", 7, 7, "F4"]]);
+  assert.deepEqual(war, { seed: 1, rounds: 3, turns: 6, firstWinner: "red",
     result: { winner: "red", reason: "sea", final: true } });
+  const capped = playWar({ seed: 1, settings, opponents: { gold, red }, maxTurns: 5 });
+  assert.equal(capped.rounds, 2);
+  assert.equal(capped.result, null);
 });
 
 test("both Kings choose from the same position before either moves", () => {
@@ -86,6 +94,23 @@ test("Easy wars replay independently by seed, including every deployment and ord
   assert.ok(first.war.result?.final);
 });
 
+test("seed 299 finishes without the Kings trading withdrawals before battle is joined", () => {
+  let engaged = false;
+  const war = playWar({
+    seed: 299,
+    onDeployment() { engaged = false; },
+    onTurn(before, orders, after) {
+      for (const side of ["gold", "red"] as const) {
+        if (orders[side] === "withdraw" && !atSea(before.front, side, before.settings)) {
+          assert.ok(engaged, "A previous turn in this battle must have reset the meter");
+        }
+      }
+      if (after.events.some(breaksStalemate)) engaged = true;
+    },
+  });
+  assert.ok(war.result?.final);
+});
+
 test("changing one side's random consumption leaves the other opening intact", () => {
   function openingFor(draws: number) {
     let army: string[] = [];
@@ -106,8 +131,7 @@ test("the turn limit spans battles, excludes unfinished wars and lets a final re
   assert.equal(complete.draws, 3);
   assert.equal(complete.endings.stalemate, 3);
   assert.equal(complete.averageTurns, limit);
-  const red: Opponent = { ...hold, order: () => "withdraw" };
-  const stopped = runArena({ ...setup, opponents: { gold: hold, red }, maxTurns: 2 }, 3);
+  const stopped = runArena({ ...setup, maxTurns: 2 }, 3);
   assert.equal(stopped.completed, 0);
   assert.equal(stopped.draws, 0);
   assert.equal(stopped.averageTurns, null);

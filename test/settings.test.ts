@@ -8,6 +8,7 @@ import { at, atSea, friendlyHalf, inside, king, legal, square } from "../shared/
 import { buy, deployKing, freeCells, nextBattle, opening, place, resolve } from "../shared/game.js";
 import type { Command } from "../shared/protocol.js";
 import { DEFAULT_SETTINGS, isWarSettings, openingPillars } from "../shared/settings.js";
+import { afterProgress } from "./fixtures.js";
 
 const custom = {
   width: 14, height: 10, coast: 2, obstacles: 0,
@@ -69,13 +70,13 @@ test("preview terrain is deterministic and always leaves an open path between re
 
 test("simultaneous wars keep independent clocks, placement halves, income and coast", () => {
   const classic = new Practice();
-  const g = new Practice(false, 0, () => 0, custom);
+  const g = new Practice(false, 0, () => 0, { ...custom, startingCoins: { ...custom.startingCoins, red: 1 } });
   const v = send(g, { type: "buy", role: "guard" }, 120000);
   assert.equal(v.placementRemaining, null);
   assert.equal(v.deploying, true);
   assert.deepEqual(v.battle.coins, { gold: 7 });
   const id = v.battle.reserve.at(-1)!.id;
-  const to = { x: 6, y: 9 };
+  const to = { x: 6, y: 0 }; // Meet Red's Knight at H1.
   assert.ok(placementAt(v.battle, to, id));
   assert.equal(placementAt(v.battle, { x: 7, y: 9 }, id), undefined);
   send(g, { type: "place", id, to }, 120000);
@@ -84,6 +85,9 @@ test("simultaneous wars keep independent clocks, placement halves, income and co
   assert.equal(square(king(start.battle.units, "red")!), "N5");
   assert.equal(square(king(start.battle.units, "gold")!), "A5");
   assert.equal(start.battle.coins.red, 0);
+  const contact = send(g, { type: "order", order: { x: 0, y: 4 }, confirm: true }, 120000);
+  assert.ok(contact.battle.events.some(e => e.kind === "hit"));
+  send(g, { type: "ready" }, 120000);
   const order = { type: "order", order: "withdraw" } as const;
   send(g, order, 121000);
   assert.equal(g.view("", 122999).battle.front, 0);
@@ -91,11 +95,11 @@ test("simultaneous wars keep independent clocks, placement halves, income and co
   assert.equal(end.battle.front, -1);
   assert.equal(eventDuration(end.battle.events[0]!, false, custom.actionMs), 100);
   assert.equal(eventDuration(end.battle.events[0]!, true, custom.actionMs), 200);
-  assert.deepEqual(send(g, { type: "rewind" }, 124000).battle, start.battle);
+  assert.deepEqual(send(g, { type: "rewind" }, 124000).battle, contact.battle);
   send(g, { ...order, confirm: true }, 125000);
   const next = send(g, { type: "next" }, 126000);
   assert.deepEqual(next.battle.coins, { gold: 11 }); // Seven saved, three income, one levy.
-  assert.equal(square(next.battle.units[0]!), "H10");
+  assert.equal(square(next.battle.units.find(u => u.id === id)!), "H1");
   const again = send(g, { type: "deploy" }, 127000);
   assert.equal(again.battle.coins.red, 1); // Red received two and bought one.
   assert.equal(again.remaining, 3000);
@@ -134,7 +138,7 @@ test("AI movement and an advance across a wide field use the selected boundaries
   assert.deepEqual(aiOrder(b, "red"), { x: 12, y: 4 });
   const scout = b.units.find(u => u.role !== "king")!;
   scout.x = 2;
-  const end = resolve(b, { gold: "withdraw", red });
+  const end = resolve(afterProgress(b), { gold: "withdraw", red });
   assert.equal(end.front, -4);
   assert.equal(square(end.units[0]!), "G10");
   assert.deepEqual(end.events.reduce(afterEvent, b.units).map(square), ["G10"]);
@@ -158,7 +162,7 @@ test("a full deployment keeps a square for the king, including after a crowded s
 
   const b = opening({ ...options, obstacles: 0 });
   for (const side of ["gold", "red"] as const) deployAI(b, side, () => .99);
-  const end = resolve(b, { gold: "withdraw", red: king(b.units, "red")! });
+  const end = resolve(afterProgress(b), { gold: "withdraw", red: king(b.units, "red")! });
   const next = nextBattle(end);
   for (const side of ["gold", "red"] as const) {
     deployKing(next, side);

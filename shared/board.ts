@@ -56,21 +56,19 @@ export type Event = Action
   | { kind: "lightning"; actor: Piece; hits: (LightningArc & { lethal: boolean })[] }
   | { kind: "shift"; gain: number; banked: Piece[]; lost: Piece[] };
 
-// Use the recorded result of an action, including bonus actions. Repeating a
-// spell or passing the same coin between kings can otherwise run forever.
+// The same events reset the meter and open withdrawal for both Kings.
+// Going back into reserve (including a banked Ghost) can repeat indefinitely.
 export function breaksStalemate(event: Event): boolean {
   if ("hits" in event) return event.hits.length > 0;
   switch (event.kind) {
     case "hit":
     case "convert":
-    case "withdraw":
     case "capture":
     case "revive":
     case "raise":
     case "devour":
     case "loot":
       return true;
-    case "eject": return event.banked;
     default: return false;
   }
 }
@@ -180,10 +178,17 @@ export function canMakeWay(unit: Piece, side: Side, pillars: readonly Cell[]) {
   return unit.side === side && unit.role !== "king" && unit.role !== "catapult" && !at(pillars, unit);
 }
 
-export function legal({ units, pillars, settings }: Field, side: Side, order: Order): boolean {
+type CommandField = Field & { settings: WarSettings; front: number; turn: number; inactiveTurns: number };
+
+export function legal({ units, pillars, settings, front, turn, inactiveTurns }: CommandField, side: Side, order: Order): boolean {
   const k = king(units, side);
   if (!k || automaticKing(k)) return false;
-  if (order === "withdraw") return k.x === home(side, settings);
+  if (order === "withdraw") {
+    // Turn numbers start at one. Once a completed turn has reset the meter,
+    // the quiet streak stays shorter than the battle's full history.
+    const engaged = inactiveTurns < turn - 1;
+    return k.x === home(side, settings) && (engaged || atSea(front, side, settings));
+  }
   if (!inside(order, settings) || steps(k, order) > 1) return false;
   const target = at(units, order);
   if (!target) return !at(pillars, order);

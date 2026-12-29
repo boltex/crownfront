@@ -70,13 +70,19 @@ test("arrows combine in either order and each command starts at the king", () =>
 });
 
 test("keyboard choices follow normal swap, strike, blocked square and withdrawal rules", () => {
+  const field = { pillars: [], settings: DEFAULT_SETTINGS, turn: 1, inactiveTurns: 0, front: 0 };
   const target = { ...king, id: "another", x: 2, role: "knight" } as const;
   const order = kingOrder(king, "ArrowRight", "ArrowRight", keys)!;
-  assert.ok(legal({ units: [king, target], pillars: [], settings: DEFAULT_SETTINGS }, "gold", order));
-  assert.ok(!legal({ units: [king, { ...target, role: "catapult" }], pillars: [], settings: DEFAULT_SETTINGS }, "gold", order));
-  assert.ok(legal({ units: [king, { ...target, side: "red" }], pillars: [], settings: DEFAULT_SETTINGS }, "gold", order));
+  assert.ok(legal({ ...field, units: [king, target] }, "gold", order));
+  assert.ok(!legal({ ...field, units: [king, { ...target, role: "catapult" }] }, "gold", order));
+  assert.ok(legal({ ...field, units: [king, { ...target, side: "red" }] }, "gold", order));
   const edge = { ...king, x: 0 };
   assert.equal(kingOrder(edge, "ArrowLeft", "ArrowLeft", keys), "withdraw");
   assert.equal(kingOrder(edge, "4", "Numpad4", keys), "withdraw");
-  assert.ok(!legal({ units: [edge], pillars: [], settings: DEFAULT_SETTINGS }, "gold", kingOrder(edge, "7", "Numpad7", keys)!));
+  const rear = { ...field, units: [edge] };
+  assert.ok(!legal(rear, "gold", kingOrder(edge, "7", "Numpad7", keys)!));
+  assert.ok(!legal(rear, "gold", "withdraw"));
+  assert.ok(!legal({ ...rear, turn: 4, inactiveTurns: 3 }, "gold", "withdraw"));
+  assert.ok(legal({ ...rear, turn: 4, inactiveTurns: 2 }, "gold", "withdraw"));
+  assert.ok(legal({ ...rear, front: -DEFAULT_SETTINGS.coast }, "gold", "withdraw"));
 });

@@ -9,6 +9,7 @@ import { deployKing, opening, resolve } from "../shared/game.js";
 import { createUnit } from "../shared/deployment.js";
 import { profiles } from "../shared/stats.js";
 import { playWar } from "../tools/arena/war.js";
+import { afterProgress } from "./fixtures.js";
 
 function duel() {
   const b = opening();
@@ -54,7 +55,10 @@ test("Smart withdraws when surrounded at home with no surviving step or strike",
   for (const y of [2, 3, 4]) {
     b.units.push({ ...createUnit("red", "knight", y, 1), x: 1, y });
   }
-  assert.equal(smart.order(b, "gold", noRandom), "withdraw");
+  for (const opponent of [easy, smart]) {
+    assert.notEqual(opponent.order(b, "gold", noRandom), "withdraw");
+    assert.equal(opponent.order(afterProgress(b), "gold", noRandom), "withdraw");
+  }
 });
 
 test("a King can make way through an ally to survive a direct boulder", () => {

@@ -1,6 +1,13 @@
 import { RECRUITS, type Follower, type Role } from "../shared/board.js";
 import type { Pools } from "../shared/protocol.js";
 import { profiles } from "../shared/stats.js";
+import type { Battle } from "../shared/game.js";
+
+// For isolated tests of a front shift, set the position one active turn
+// into the battle, before any quiet turns already represented in the fixture.
+export function afterProgress(b: Battle): Battle {
+  return { ...b, turn: b.turn + 1 };
+}
 
 // Pick a specific offer in a scripted AI deployment even as the shop grows.
 export const recruitDraw = (role: Follower) => (RECRUITS.indexOf(role) + .5) / RECRUITS.length;

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createApp } from "../server/http.js";
 import { Practice } from "../server/practice.js";
 import { DEFAULT_SETTINGS } from "../shared/settings.js";
-import { king, square } from "../shared/board.js";
+import { king, legal, square } from "../shared/board.js";
 import { opening } from "../shared/game.js";
 import type { View } from "../shared/protocol.js";
 import { afterHits, recruitDraw } from "./fixtures.js";
@@ -36,6 +36,16 @@ function placeKing(g: Practice, x = 1, y = 3) {
   return act(g, { type: "place", id, to: { x, y } });
 }
 
+// Against the scripted Knight on F1, a Knight on E1 opens withdrawal
+// without moving either follower before the first front shift.
+function placeKnight(g: Practice) {
+  const knight = act(g, { type: "buy", role: "knight" }).battle.reserve.at(-1)!;
+  act(g, { type: "place", id: knight.id, to: { x: 4, y: 0 } });
+  return knight.id;
+}
+
+const holdAtHome = { type: "order", confirm: true, order: { x: 0, y: 3 } };
+
 test("different enemy purchases and placements give identical private views until battle starts", () => {
   for (const debug of [false, true]) {
     const small = new Practice(debug, 0, () => 0);
@@ -66,14 +76,17 @@ test("different enemy purchases and placements give identical private views unti
 
 test("the next deployment shows fixed enemies but hides returning pieces and reinforcements", () => {
   const g = untimedPractice(true, () => 0);
+  placeKnight(g);
   const first = act(g, { type: "deploy" });
   const red = king(first.battle.units, "red")!;
+  act(g, holdAtHome);
   const end = act(g, { type: "order", confirm: true, order: "withdraw" });
   assert.ok(end.battle.reserve.some(u => u.id === red.id));
   const next = act(g, { type: "next" });
-  assert.deepEqual(next.battle.units.map(u => [square(u), u.side, u.source]), [["G1", "red", "survivor"]]);
+  assert.deepEqual(next.battle.units.map(u => [square(u), u.side, u.source]),
+    [["G1", "red", "survivor"], ["F1", "gold", "survivor"]]);
   assert.deepEqual(next.battle.events, []);
-  assert.deepEqual(next.battle.coins, { gold: budget.gold + 1 });
+  assert.deepEqual(next.battle.coins, { gold: budget.gold });
   assert.ok(next.battle.reserve.every(u => u.side === "gold"));
   assert.ok(!JSON.stringify(next).includes(red.id));
   const start = act(g, { type: "deploy" });
@@ -265,6 +278,7 @@ test("Catapult warnings survive private deployment and replay and disappear on r
   const bought = act(g, { type: "buy", role: "catapult" }).battle;
   assert.equal(bought.coins.gold, budget.gold - 1);
   act(g, { type: "place", id: bought.reserve.at(-1)!.id, to: { x: 1, y: 3 } });
+  placeKnight(g);
   act(g, { type: "deploy" });
   const order = { type: "order", confirm: true, order: { x: 0, y: 3 } };
   const loading = act(g, order).battle;
@@ -274,12 +288,11 @@ test("Catapult warnings survive private deployment and replay and disappear on r
     assert.deepEqual(turn.boulders, []);
   }
   const fired = act(g, order).battle;
-  // The Knight has moved twice by the time the Catapult takes aim.
-  assert.deepEqual(fired.boulders, [{ x: 3, y: 2 }]);
+  assert.deepEqual(fired.boulders, [{ x: 5, y: 0 }]);
   assert.deepEqual(act(g, { type: "rewind" }).battle, before);
   assert.deepEqual(act(g, order).battle, fired);
   const end = act(g, { type: "order", confirm: true, order: "withdraw" }).battle;
-  assert.deepEqual(end.boulders, [{ x: 6, y: 2 }]);
+  assert.deepEqual(end.boulders, [{ x: 6, y: 0 }]);
   const placement = act(g, { type: "next" }).battle;
   assert.deepEqual(placement.boulders, end.boulders);
   assert.deepEqual(placement.events, []);
@@ -497,7 +510,7 @@ test("deployment rejects forgery, enemy squares and overlaps, and supports swapp
   assert.equal(benched.battle.coins.gold, budget.gold - 1);
 });
 
-test("stalemate is public, ends the war, and can be rewound to choose a withdrawal instead", () => {
+test("rewinding a stalemate leaves withdrawal locked throughout a quiet battle", () => {
   const g = new Practice(false, 0, () => 0, { ...untimedSettings, startingCoins: { gold: 0, red: 0 } });
   const start = act(g, { type: "deploy" });
   const hold = { type: "order", confirm: true, order: king(start.battle.units, "gold")! };
@@ -512,10 +525,8 @@ test("stalemate is public, ends the war, and can be rewound to choose a withdraw
   assert.deepEqual(end.battle.result, { winner: null, reason: "stalemate", final: true });
   assert.equal(g.apply({ type: "next", version: end.version }, 0), 400);
   assert.equal(act(g, { type: "rewind" }).battle.inactiveTurns, 11);
-  const withdrawal = act(g, { type: "order", confirm: true, order: "withdraw" });
-  assert.equal(withdrawal.battle.result?.reason, "withdrawal");
-  assert.equal(withdrawal.battle.inactiveTurns, 0);
-  assert.equal(act(g, { type: "next" }).battle.inactiveTurns, 0);
+  assert.equal(g.apply({ type: "order", confirm: true, order: "withdraw", version: g.view("", 0).version }, 0), 400);
+  assert.deepEqual(act(g, hold).battle, end.battle);
 });
 
 test("unlimited orders stay editable until confirmed, even on the coast and after rewind", () => {
@@ -549,7 +560,7 @@ test("an early confirmation commits the latest choice once and leaves a full clo
   assert.equal(g.apply({ ...hold, version: before.version }, 101), 409);
   assert.equal(g.apply({ ...hold, version: start.version }, 101), 400);
   assert.equal(act(g, { type: "ready" }, 1000).remaining, WINDOW_MS);
-  act(g, { type: "order", order: "withdraw" }, 1100);
+  act(g, { type: "order", order: { x: 0, y: 2 } }, 1100);
   const end = act(g, { type: "order", order: { x: 1, y: 3 }, confirm: true }, 1200);
   assert.equal(square(king(end.battle.units, "gold")!), "B4");
   assert.equal(end.queued, null);
@@ -722,9 +733,17 @@ test("last valid order wins. Playback takes none of the next five seconds", () =
 });
 
 test("rewind restores initiative, reserves, coins and pools for an untimed branch", () => {
-  const g = new Practice(true, 0, Math.random);
+  const g = new Practice(true, 0, () => 0);
   act(g, { type: "buy", role: "archer" });
-  const before = act(g, { type: "deploy" });
+  placeKnight(g);
+  const opening = act(g, { type: "deploy" });
+  for (const confirm of [false, true]) {
+    assert.equal(g.apply({ type: "order", order: "withdraw", confirm, version: opening.version }, 0), 400);
+  }
+  assert.equal(g.view("", 0).queued, null);
+  const before = act(g, holdAtHome);
+  assert.ok(legal(before.battle, "gold", "withdraw"));
+  act(g, { type: "ready" });
   act(g, { type: "order", order: "withdraw" }, 300);
   const end = g.view("", WINDOW_MS);
   assert.equal(end.battle.result?.reason, "withdrawal");
@@ -733,6 +752,11 @@ test("rewind restores initiative, reserves, coins and pools for an untimed branc
   const rewound = act(g, { type: "rewind" }, 9000);
   assert.equal(rewound.remaining, null);
   assert.deepEqual(rewound.battle, before.battle);
+  assert.ok(legal(rewound.battle, "gold", "withdraw"));
+  const quiet = act(g, { type: "rewind" }, 9100);
+  assert.deepEqual(quiet.battle, opening.battle);
+  assert.ok(!legal(quiet.battle, "gold", "withdraw"));
+  assert.equal(g.apply({ type: "order", order: "withdraw", version: quiet.version }, 9200), 400);
   assert.equal(act(g, { type: "order", confirm: true, order: { x: 1, y: 3 } }, 120000).battle.result, undefined);
 });
 
@@ -748,11 +772,11 @@ test("normal responses omit health. Developer mode includes independent pools", 
 });
 
 test("survivors stay fixed. Unspent money and unused reserves carry to the next battle", () => {
-  const g = untimedPractice();
-  const veteran = act(g, { type: "buy", role: "knight" }).battle.reserve.at(-1)!;
-  act(g, { type: "place", id: veteran.id, to: { x: 2, y: 1 } });
+  const g = untimedPractice(false, () => 0);
+  const veteran = placeKnight(g);
   const spare = act(g, { type: "buy", role: "healer" }).battle.reserve.at(-1)!;
   act(g, { type: "deploy" });
+  act(g, holdAtHome);
   act(g, { type: "order", confirm: true, order: "withdraw" });
   const v = act(g, { type: "next" }, 300);
   assert.equal(v.battle.round, 2);
@@ -761,9 +785,9 @@ test("survivors stay fixed. Unspent money and unused reserves carry to the next 
   assert.equal(v.placementRemaining, DEPLOY_MS);
   assert.equal(v.battle.coins.gold, budget.gold - 1);
   assert.equal(v.battle.reserve.length, 2);
-  assert.equal(square(v.battle.units.find(u => u.id === veteran.id)!), "D2");
+  assert.equal(square(v.battle.units.find(u => u.id === veteran)!), "F1");
   for (const to of [null, { x: 1, y: 1 }]) {
-    assert.equal(g.apply({ type: "place", id: veteran.id, to, version: v.version }, 301), 400);
+    assert.equal(g.apply({ type: "place", id: veteran, to, version: v.version }, 301), 400);
   }
   assert.equal(g.apply({ type: "place", id: spare.id, to: { x: 3, y: 1 }, version: v.version }, 301), 400);
   assert.equal(g.apply({ type: "place", id: spare.id, to: { x: 3, y: 2 }, version: v.version }, 301), 400);
@@ -773,7 +797,7 @@ test("survivors stay fixed. Unspent money and unused reserves carry to the next 
 
 function advanceKnights(rows: number[]) {
   const g = new Practice(false, 0, () => 0, {
-    ...untimedSettings, coast: 3, obstacles: 0, startingCoins: { gold: rows.length, red: 0 },
+    ...untimedSettings, coast: 5, obstacles: 0, startingCoins: { gold: rows.length, red: 0 },
   });
   for (const y of rows) {
     const id = act(g, { type: "buy", role: "knight" }).battle.reserve.at(-1)!.id;
@@ -786,40 +810,41 @@ test("the practice king spends its levy to stand against two Knights in the next
   const g = advanceKnights([3, 4]);
   const hold = { type: "order", confirm: true, order: { x: 0, y: 3 } };
   act(g, { type: "deploy" });
-  for (let i = 0; i < 3; i++) act(g, hold);
+  for (let i = 0; i < 6; i++) act(g, hold);
   const next = act(g, { type: "next" }).battle;
-  assert.equal(next.front, 2);
-  assert.equal(next.mobilization.red.levy, 2);
+  assert.equal(next.front, 4);
+  assert.equal(next.mobilization.red.levy, 4);
   assert.ok(next.units.every(u => u.side === "gold"));
   const start = act(g, { type: "deploy" }).battle;
-  assert.equal(start.coins.red, 1);
-  assert.equal(square(start.units.find(u => u.side === "red" && u.role === "knight")!), "H1");
+  assert.equal(start.coins.red, 3);
+  assert.equal(square(start.units.find(u => u.side === "red" && u.role === "knight")!), "F1");
   for (let i = 0; i < 3; i++) assert.equal(act(g, hold).battle.result, undefined);
 });
 
 test("an outnumbered practice king yields ground under pressure, then runs out of coast", () => {
-  const g = advanceKnights([3, 4, 2, 5]);
-  // The knights march to G. The second advance is clamped to one column.
-  for (const [front, reason] of [[2, "withdrawal"], [3, "withdrawal"], [3, "sea"]] as const) {
+  const g = advanceKnights([3, 4]);
+  // The knights must make contact. The second advance is clamped to one column.
+  for (const [front, reason] of [[4, "withdrawal"], [5, "withdrawal"], [5, "sea"]] as const) {
     let { battle } = act(g, { type: "deploy" });
     const hold = { type: "order", confirm: true, order: king(battle.units, "gold")! };
     battle = act(g, hold).battle;
     assert.equal(battle.result, undefined);
-    while (!battle.result && battle.turn <= 3) battle = act(g, hold).battle;
+    while (!battle.result && battle.turn <= 12) battle = act(g, hold).battle;
     assert.equal(battle.front, front);
     assert.deepEqual(battle.result, { winner: "gold", reason, final: reason === "sea" });
     if (reason === "withdrawal") {
       const next = act(g, { type: "next" }).battle;
-      assert.equal(next.mobilization.red.columns, front === 2 ? 3 : 2);
-      assert.equal(next.mobilization.red.levy, front === 2 ? 2 : 1);
+      assert.equal(next.mobilization.red.columns, front === 4 ? 5 : 2);
+      assert.equal(next.mobilization.red.levy, front === 4 ? 4 : 1);
     }
   }
 });
 
 test("repeated retreats reach the coast, then lose at sea, without a deployment dead end", () => {
-  const g = untimedPractice();
+  const g = untimedPractice(false, () => 0);
   for (let i = 0; i <= COAST; i++) {
-    act(g, { type: "deploy" });
+    let { battle } = act(g, { type: "deploy" });
+    while (!battle.result && !legal(battle, "gold", "withdraw")) battle = act(g, holdAtHome).battle;
     const v = act(g, { type: "order", confirm: true, order: "withdraw" });
     if (v.battle.result?.final) break;
     assert.equal(v.battle.result?.reason, "withdrawal");

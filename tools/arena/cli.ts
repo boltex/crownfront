@@ -1,10 +1,11 @@
 import { parseArgs } from "node:util";
 import { easy } from "../../server/ai.js";
+import { openings, withOpening } from "../../server/openings.js";
 import { smart } from "../../server/smart.js";
 import { at, automaticKing, king, same, square } from "../../shared/board.js";
 import type { Order, Side } from "../../shared/board.js";
 import type { Battle } from "../../shared/game.js";
-import { runArena } from "./tournament.js";
+import { compareOpenings, runArena } from "./tournament.js";
 import { defaultMaxTurns, maxSeed } from "./war.js";
 import type { WarOptions } from "./war.js";
 
@@ -13,6 +14,10 @@ const usage = `Crownfront Arena
 npm run arena -- [options]
   --gold NAME     Gold opponent: easy or smart (default easy)
   --red NAME      Red opponent: easy or smart (default easy)
+  --openings      List opening names, purchases and squares
+  --gold-opening ID   Choose a formation or mix for Gold's first deployment
+  --red-opening ID    Choose a formation or mix for Red's first deployment
+  --compare-openings  Try every opening on each side against random deployment
   --wars N        Run N complete wars (default 100, or 1 with --trace)
   --seed N        First war seed (default 120, range 0..${maxSeed})
   --max-turns N   Stop observing each war after N total turns (default ${defaultMaxTurns})
@@ -72,6 +77,7 @@ function printSummary(r: ReturnType<typeof runArena>, limit: number, gold: strin
   row("Draws", r.draws);
   if (r.longest) {
     const e = r.endings;
+    console.log(`Opening battle wins in completed wars: Gold ${r.firstWins.gold}, Red ${r.firstWins.red}`);
     console.log(`\nSea ${e.sea}  |  Regicide ${e.regicide}  |  Capture ${e.capture}  |  Both kings fell ${e.draw}  |  Stalemate ${e.stalemate}`);
     console.log(`Average war: ${r.averageRounds!.toFixed(2)} battles, ${r.averageTurns!.toFixed(2)} turns`);
     console.log(`Won the war after losing the opening battle: ${r.comebacks}`);
@@ -89,17 +95,45 @@ function opponent(name = "easy") {
 function main() {
   const { values } = parseArgs({ options: {
     gold: { type: "string" }, red: { type: "string" },
+    "gold-opening": { type: "string" }, "red-opening": { type: "string" },
+    openings: { type: "boolean" }, "compare-openings": { type: "boolean" },
     wars: { type: "string" }, seed: { type: "string" }, "max-turns": { type: "string" },
     trace: { type: "boolean" }, json: { type: "boolean" }, help: { type: "boolean" },
   } });
   if (values.help) return console.log(usage);
-  const wars = numberOption("wars", values.wars, values.trace ? 1 : 100);
+  if (values.openings) {
+    if (values.json) return console.log(JSON.stringify(openings, null, 2));
+    for (const o of openings) {
+      console.log(`\n${o.name} (${o.id})  |  ${o.purchases.length} purchases\n${o.plan}`);
+      console.log("king@" + o.king, o.purchases.map(([role, ...cells]) => role + "@" + cells.join("+")).join(" "));
+    }
+    return;
+  }
+  const compare = values["compare-openings"];
+  const wars = numberOption("wars", values.wars, values.trace ? 1 : compare ? 10 : 100);
   const seed = numberOption("seed", values.seed, 120, 0);
   const maxTurns = numberOption("max-turns", values["max-turns"], defaultMaxTurns);
   if (values.trace && (wars !== 1 || values.json)) throw new Error("--trace requires one war and text output");
   if (seed + wars - 1 > maxSeed) throw new Error("Last seed must be at most " + maxSeed);
-  const gold = opponent(values.gold);
-  const red = opponent(values.red);
+  const gold = withOpening(opponent(values.gold), values["gold-opening"]);
+  const red = withOpening(opponent(values.red), values["red-opening"]);
+  if (compare) {
+    if (values.trace || values["gold-opening"] || values["red-opening"]) {
+      throw new Error("--compare-openings cannot be combined with a fixed opening or --trace");
+    }
+    const rows = compareOpenings({ seed, maxTurns }, wars, { gold, red });
+    if (values.json) {
+      console.log(JSON.stringify({ seed, warsPerSide: wars, maxTurns, gold: gold.name, red: red.name, rows }, null, 2));
+    } else {
+      console.log(`Crownfront Arena  |  Gold ${gold.name} vs Red ${red.name}  |  Seeds ${seed} to ${seed + wars - 1}`);
+      console.log(`Each opening plays ${wars} wars per side against random deployment. Only completed wars count.`);
+      console.table(rows.map(r => ({
+        Opening: r.name, "First wins": r.firstWins, "War wins": r.wins, Losses: r.losses,
+        Draws: r.draws, Unfinished: 2 * wars - r.completed,
+      })));
+    }
+    return;
+  }
   const report = runArena({ seed, maxTurns, opponents: { gold, red }, ...(values.trace ? trace : {}) }, wars);
   if (values.json) console.log(JSON.stringify({ gold: gold.name, red: red.name, maxTurns, ...report }, null, 2));
   else printSummary(report, maxTurns, gold.name, red.name);

@@ -58,6 +58,8 @@ After a battle, **Quick rematch** starts a fresh war with the same settings and 
 
 **Experimental Smart King.** Start the server with `npm.cmd start -- --smart` to try the new King. The usual `npm.cmd start` keeps Easy. Both recruit and deploy the same way. Smart considers possible replies to each order and plays out the entire turn before choosing. It can swap allies into combat, seek a way home and fight on at the coast. It never chooses to jump into the sea.
 
+**Opening formations.** Add `--opening mix` to draw a hand-designed opening for each new war or rematch. For example, `npm.cmd start -- --smart --opening mix` combines a Smart King with a surprise formation. Use a name such as `--opening battery` to face the same opening repeatedly. Both Kings still default to random recruitment and placement when no opening is specified.
+
 During deployment, use arrows to navigate and Enter to select a square. In battle, every order starts from your king. Hold one arrow and press another for a diagonal, or use the number pad with Num Lock on or off. **Space** or **5** selects Hold. Pressing **Enter** with no selection confirms Hold.
 
 - **Unlimited turns** wait for confirmation. Take as long as you like to revise your choice.
@@ -74,11 +76,13 @@ When a king falls, the remaining pieces finish the turn. A Priest who can revive
 
 **Stalemate.** The diamond above the board turns from brass through amber to red with each consecutive turn without progress. Its glow pulses when you have one turn left to prevent a draw, unless you prefer reduced motion. The war ends in a draw after 12 such turns on the default field. Larger fields allow two turns beyond the longer dimension, with a minimum of 12. Hover over the diamond to check the count.
 
-A hit, a withdrawal, or using a cadaver to revive a unit, raise a Skeleton, feed a Ghoul or recover a coin resets the diamond. Movement, swaps, healing and spells alone leave the count running. A boulder counts when it hits a piece. Even the last action of the turn can prevent a draw.
+**The first reset of the diamond unlocks withdrawal for both kings.** Starting with the next command, either king can withdraw from its home edge for the rest of that battle. Later quiet turns keep counting toward a draw. Each new battle starts with withdrawal locked again.
+
+Hits count, including hits absorbed by armour and boulders that land on a piece. So do conversions and using a cadaver to revive a unit, raise a Skeleton, feed a Ghoul or recover a coin. Movement, swaps, healing, spells alone and returning to reserve leave the count running. Even the last action of the turn can prevent a draw.
 
 **Capture** wins the war immediately when a possessed king leaves the field through the opposing army’s rear edge. Reaching the last column still leaves a chance to escape.
 
-A king left alone can still fight. To save yours, move back to column A. On a subsequent turn, press **Left** or **4**, or click the **←** just outside the board beside your king to select withdrawal. Confirm with **Enter** or a second tap on the arrow. A successful withdrawal ends the battle on the spot. Red retreats through column J.
+You can always move back toward column A. Once withdrawal is available, press **Left** or **4** from column A, or click the **←** beside your king. Confirm with **Enter** or a second tap on the arrow. A successful withdrawal ends the battle on the spot. Red withdraws through its own rear column, J on the default field.
 
 The victor gains ground based on its furthest surviving piece, with a minimum of one square. Watch the field slide. Pieces cut off beyond the edge go to the winner’s reserve or die if they belong to the defeated side. Survivors marked **◆** keep their ground and their wounds. Returning reserves marked **R** recover and can be placed again for free. Unspent coins carry over.
 
@@ -90,9 +94,9 @@ Faded crossbones mark a square with a body on it. Skeletons, Ghosts, Fairies, Au
 
 **Incoming boulders.** Watch the ground after a Catapult fires. If a king withdraws before the boulder lands, its shadow moves with the terrain and stays visible during deployment. You can still place pieces there.
 
-By default each coast is five columns from the original front. A full advance in the opening battle can take you straight to the coast. You can still fight back when you reach it. The withdrawal arrow turns red at the coast. Retreating into the sea loses the war.
+By default each coast is five columns from the original front. A full advance in the opening battle can take you straight to the coast. You can still fight back when you reach it. The red arrow at the coast is available from the first command, even before the diamond resets. Entering the sea surrenders the war.
 
-**A quick first experiment** — Buy two knights. Place one on D4 and leave the other in reserve. Begin battle with your king still in reserve to have it appear at A4. Withdraw immediately, then choose **Deploy next battle**. Your first knight now holds E4. You have nine coins including the levy, and you can place the second knight anywhere open in columns A–B.
+**A quick first experiment** — Buy two Knights. Place one on E4 and leave the other in reserve. Begin battle with your king still in reserve to have it appear at A4. Hold until the first hit and watch for the withdrawal arrow. If you withdraw, choose **Deploy next battle** to see which pieces held their ground, how many columns opened up and how much the levy added to your purse.
 
 ## Development
 
@@ -112,6 +116,7 @@ The player view omits health, damage values and advance previews of army behavio
 | `shared/effects.ts`    | Applying decisions to the live board and recording replay events                                     |
 | `server/opponent.ts`   | Common opponent interface and private deployment for practice and Arena                             |
 | `server/ai.ts`         | Easy opponent's deployment and king orders for either side                                          |
+| `server/openings.ts`   | First-battle purchase order, formation squares and adaptation to the field                           |
 | `server/smart.ts`      | One-turn King search and evaluation of possible outcomes                                             |
 | `server/forecast.ts`   | Estimates of enemy condition based on public events                                                   |
 | `tools/arena/`         | Complete computer wars, reproducible seeds, traces and summary statistics                            |
@@ -154,6 +159,21 @@ Each war gets a consecutive seed, starting at 120 by default. With the same code
 The summary counts war victories, draws, causes of defeat, average length, wins after losing the first battle and the longest completed war. A withdrawal starts another deployment unless the king is already at the coast. Arena carries survivors, reserves, income, levies and initiative forward through the regular game engine.
 
 Arena lists unfinished seeds separately and excludes them from percentages and averages. Use `--max-turns N` to change the default observation limit of 1,000 turns **across the whole war**. Only the game rules can declare a draw. Run `npm.cmd run arena -- --help` for the options.
+
+### Comparing openings
+
+Each formation specifies a King square, purchases in activation order and target squares for every follower. Use `wall`, `pack`, `battery`, `arcane`, `restless`, `vanguard`, `treasury` or `disruption`. The `mix` option chooses one per war. Only the first deployment changes. Unspent coins carry over and both armies use their usual reinforcement policy from battle two.
+
+```powershell
+npm.cmd run arena -- --openings
+npm.cmd run arena -- --trace --gold-opening arcane --red-opening vanguard
+npm.cmd run arena -- --red smart --red-opening mix --wars 5
+npm.cmd run arena -- --compare-openings --wars 10
+```
+
+`--openings` lists purchases and squares from Gold's perspective on the default field. Red rotates the pattern by half a turn. The rear files stay near home and the front files follow midfield. If a square is blocked or falls outside the deployment zone, the piece takes the nearest free square. Buying stops when the next purchase is unaffordable or cannot fit, including both Wolves in a pair.
+
+`--compare-openings` tests every formation against random deployment, using the same seeds for each candidate in each seat. Ten wars per side gives 160 wars across eight openings. Both Kings default to Easy. Use `--gold smart --red smart` to change both. The table compares first-battle wins and whole-war wins among completed wars. Different formations also spend different amounts, so the results reflect both placement and spending. Two fixed formations with the same King policies repeat their opening battle exactly across seeds. Subsequent reinforcements can vary.
 
 ### Tuning combat
 

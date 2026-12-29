@@ -74,7 +74,7 @@ function normalOrder(battle: Battle, k: Unit): Order {
     // Only a commanded King can move through a friendly formation.
     const blockers = battle.units.filter(u => !canMakeWay(u, side, battle.pillars));
     const step = retreat(k, { ...battle, units: blockers });
-    if (step.kind === "withdraw") return "withdraw";
+    if (step.kind === "withdraw" && legal(battle, side, "withdraw")) return "withdraw";
     if (step.kind === "move") return step.to;
   }
   const adjacent = battle.units.filter(u => u.side !== side && steps(k, u) === 1);

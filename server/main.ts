@@ -1,8 +1,11 @@
+import { parseArgs } from "node:util";
 import { createApp } from "./http.js";
 import { easy } from "./ai.js";
+import { withOpening } from "./openings.js";
 import { smart } from "./smart.js";
 
-const opponent = process.argv.includes("--smart") ? smart : easy;
+const { values } = parseArgs({ options: { smart: { type: "boolean" }, opening: { type: "string" } } });
+const opponent = withOpening(values.smart ? smart : easy, values.opening);
 const server = createApp(opponent);
 const port = Number(process.env.PORT ?? 4317);
 server.listen(port, "127.0.0.1", () => {

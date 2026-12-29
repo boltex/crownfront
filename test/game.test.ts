@@ -13,7 +13,7 @@ import { canFight, rules } from "../shared/rules.js";
 import { retreat } from "../shared/tactics.js";
 import { catapult, FED_GHOUL_HP, healing, HEALER_BONUS, priest as revival,
   profiles, retreatHP, shaman as shamanStats, SQUIRE_ARMOUR } from "../shared/stats.js";
-import { afterHits, damage } from "./fixtures.js";
+import { afterHits, afterProgress, damage } from "./fixtures.js";
 
 const { width: WIDTH, coast: COAST } = DEFAULT_SETTINGS;
 const freshSuit = (): [number, number] => [SQUIRE_ARMOUR, SQUIRE_ARMOUR];
@@ -105,7 +105,8 @@ test("a king can escape a full ring of supporters in any direction, with both pi
     assert.equal(square(frame.find(u => u.id === ally.id)!), "B4");
     assert.deepEqual(n.events.reduce(afterEvent, b.units.map(visible)), n.units.map(visible));
     assert.deepEqual(actorIds(n), initiative(b).map(u => u.id));
-    assert.equal(legal(n, "gold", "withdraw"), ally.x === 0);
+    assert.ok(!legal(n, "gold", "withdraw")); // A swap alone is quiet.
+    assert.equal(legal(afterProgress(n), "gold", "withdraw"), ally.x === 0);
   }
 });
 
@@ -175,27 +176,54 @@ test("sleep and two Leprechauns trading the same coin cannot keep a war going fo
 test("the last follower can avert a stalemate, and the next quiet turn starts a fresh count", () => {
   const b = position(unit("gold", "king", 0, 0), unit("red", "king", 8, 6), unit("gold", "knight", 7, 6));
   b.inactiveTurns = stalemateLimit(b.settings) - 1;
+  b.turn = b.inactiveTurns + 1;
+  assert.ok(!legal(b, "gold", "withdraw"));
   const n = resolve(b, hold(b));
   assert.equal(n.events.at(-1)!.kind, "hit");
   assert.equal(n.result, undefined);
   assert.equal(n.inactiveTurns, 0);
+  assert.ok(legal(n, "gold", "withdraw"));
   const quiet = resolve(n, { ...hold(n), red: { x: 9, y: 6 } });
   assert.equal(quiet.inactiveTurns, 1);
+  for (const side of ["gold", "red"] as const) assert.ok(legal(quiet, side, "withdraw"));
+  const end = resolve(quiet, { ...hold(quiet), gold: "withdraw" });
+  assert.equal(end.inactiveTurns, 2);
+  const next = nextBattle(end);
+  for (const side of ["gold", "red"] as const) deployKing(next, side);
+  for (const side of ["gold", "red"] as const) assert.ok(!legal(next, side, "withdraw"));
 });
 
-test("a retreat or a cadaver action resets inactivity even without combat", () => {
+test("cadaver actions reset inactivity and open withdrawal for both Kings without combat", () => {
   for (const [role, action] of [["priest", "revive"], ["ghoul", "devour"],
-    ["necromancer", "raise"], ["leprechaun", "loot"], ["mercenary", "withdraw"]] as const) {
+    ["necromancer", "raise"], ["leprechaun", "loot"]] as const) {
     const actor = unit("gold", role, 0, 2);
-    if (role === "ghoul" || role === "mercenary") actor.hp[0] = 1;
+    if (role === "ghoul") actor.hp[0] = 1;
     const b = flank(actor);
     b.fallen = [{ x: 1, y: 2, coin: true, identity: { side: "gold", role: "knight" } }];
     b.inactiveTurns = stalemateLimit(b.settings) - 1;
+    b.turn = b.inactiveTurns + 1;
     const next = resolve(b, hold(b));
     assert.equal(next.events.at(-1)!.kind, action);
     assert.equal(next.inactiveTurns, 0);
+    assert.ok(legal(next, "gold", "withdraw") && legal(next, "red", "withdraw"));
     assert.equal(next.result, undefined);
   }
+});
+
+test("two Witches returning to reserve cannot start a cycle of royal withdrawals", () => {
+  let b = flank(unit("gold", "witch", 0, 1), unit("red", "witch", 9, 5));
+  const limit = stalemateLimit(b.settings);
+  for (let turn = 1; turn <= limit; turn++) {
+    for (const side of ["gold", "red"] as const) {
+      assert.ok(!legal(b, side, "withdraw"));
+      assert.throws(() => resolve(b, { ...hold(b), [side]: "withdraw" }), /Illegal order/);
+    }
+    b = resolve(b, hold(b));
+    if (turn === 1) assert.deepEqual(b.events.map(e => e.kind), ["hold", "hold", "withdraw", "withdraw"]);
+    assert.equal(b.inactiveTurns, turn);
+    if (turn < limit) assert.equal(b.result, undefined);
+  }
+  assert.deepEqual(b.result, { winner: null, reason: "stalemate", final: true });
 });
 
 test("a missed boulder, healing and a bonus activation count as one quiet turn, a splash hit resets it", () => {
@@ -203,11 +231,15 @@ test("a missed boulder, healing and a bonus activation count as one quiet turn, 
   king(b.units, "gold")!.hp[0]--;
   b.boulders = [{ x: 5, y: 3 }];
   b.inactiveTurns = 4;
+  b.turn = 5;
   const n = resolve(b, hold(b));
   assert.deepEqual(n.events.map(e => e.kind), ["hold", "hold", "impact", "cast", "heal", "hold"]);
   assert.equal(n.inactiveTurns, 5);
   n.boulders = [{ x: 8, y: 6 }];
-  assert.equal(resolve(n, hold(n)).inactiveTurns, 0);
+  assert.ok(!legal(n, "red", "withdraw"));
+  const hit = resolve(n, hold(n));
+  assert.equal(hit.inactiveTurns, 0);
+  assert.ok(legal(hit, "red", "withdraw"));
 });
 
 test("kings first, stable slots alternate, surplus pieces finish, then the lead flips", () => {
@@ -442,7 +474,7 @@ test("withdrawal stops the queue, shifts survivors, banks the winner's straggler
     const veteran = b.units.find(u => u.id === "gold1")!;
     veteran.hp[2] = 17;
     veteran.max[2] = 75;
-    const n = resolve(b, { ...hold(b), [loser]: "withdraw" });
+    const n = resolve(afterProgress(b), { ...hold(b), [loser]: "withdraw" });
     assert.equal(n.result?.winner, winner);
     assert.deepEqual(n.events.map(e => e.kind), ["withdraw","shift"]);
     assert.equal(n.front, winner === "gold" ? 3 : -3);
@@ -480,7 +512,7 @@ test("a counterattack opens the slide plus one column but each homeland column p
     king(battle.units, winner)!.x = WIDTH / 2 + gain - Number(gain > 0);
     king(battle.units, winner)!.y = 0;
     const before = structuredClone(battle);
-    const end = resolve(battle, { ...hold(battle), [loser]: "withdraw" });
+    const end = resolve(afterProgress(battle), { ...hold(battle), [loser]: "withdraw" });
     const next = nextBattle(end);
     assert.deepEqual(battle, before);
     assert.deepEqual(end.coins, before.coins);
@@ -504,7 +536,7 @@ test("both camps can recruit and return reserves, the winner only at the rear", 
     const b = flank(unit(side, "knight", side === "gold" ? 7 : 2, 2));
     const spare = buy(b, side, "healer")!;
     const loser = other(side);
-    const next = nextBattle(resolve(b, { ...hold(b), [loser]: "withdraw" }));
+    const next = nextBattle(resolve(afterProgress(b), { ...hold(b), [loser]: "withdraw" }));
     const cell = (depth: number, y: number) => ({ x: side === "gold" ? depth : WIDTH - 1 - depth, y });
     const recruit = buy(next, side, "monk")!;
     assert.ok(!place(next, side, spare.id, cell(1, 0)));
@@ -523,7 +555,7 @@ test("the minimum advance is one, and the first withdrawal wins priority even if
   const b = flank();
   assert.equal(advance(b, "red"), -1);
   assert.equal(advance(b, "gold"), 1);
-  const n = resolve(b, { gold: "withdraw", red: "withdraw" });
+  const n = resolve(afterProgress(b), { gold: "withdraw", red: "withdraw" });
   assert.equal(n.front, -1);
   assert.equal(n.result?.winner, "red");
 });
@@ -533,7 +565,7 @@ test("a full opening advance reaches the coast and lets the defender deploy acro
     const loser = other(winner);
     const lead = unit(winner, "knight", winner === "gold" ? 9 : 0, 3);
     const b = flank(lead);
-    const end = resolve(b, { ...hold(b), [loser]: "withdraw" });
+    const end = resolve(afterProgress(b), { ...hold(b), [loser]: "withdraw" });
     assert.equal(end.front, winner === "gold" ? 5 : -5);
     const next = nextBattle(end);
     assert.equal(next.mobilization[winner].columns, 1);
@@ -556,7 +588,7 @@ test("reaching either coast allows a last stand. The next retreat into the sea l
     const b = flank(unit("red", "knight", 1, 3), unit("gold", "knight", 8, 3));
     const direction = side === "gold" ? -1 : 1;
     b.front = direction * (COAST - 1);
-    const n = resolve(b, { ...hold(b), [side]: "withdraw" });
+    const n = resolve(afterProgress(b), { ...hold(b), [side]: "withdraw" });
     assert.equal(n.front, direction * COAST);
     assert.equal(n.result?.final, false);
     const fresh = nextBattle(n);
@@ -600,7 +632,7 @@ test("public events replay the final board exactly and never disclose hidden val
         }
       }
       const gold = automaticKing(k) ? publicCell(k)
-        : i % 3 === 0 && k.x === 0 ? "withdraw" : choices[(i + step) % choices.length]!;
+        : i % 3 === 0 && legal(b, "gold", "withdraw") ? "withdraw" : choices[(i + step) % choices.length]!;
       const n = resolve(b, { gold, red: aiOrder(b, "red") });
       assert.deepEqual(n.events.reduce(afterEvent, b.units.map(visible)), n.units.map(visible));
       assert.deepEqual(n.events.reduce(bouldersAfter, b.boulders), n.boulders);
@@ -703,7 +735,7 @@ test("wolves carry no coins and purchased followers keep theirs when cadavers sh
     assert.ok(place(b, "red", recruit.id, { x: 5, y: 2 + i }));
     recruit.x = 0;
   }
-  const n = resolve(b, { ...hold(b), red: "withdraw" });
+  const n = resolve(afterProgress(b), { ...hold(b), red: "withdraw" });
   assert.deepEqual(n.fallen, [
     { x: -1, y: 2, identity: { side: "red", role: "wolf" } },
     { x: -1, y: 3, identity: { side: "red", role: "wolf" } },
@@ -733,12 +765,12 @@ test("fallen pieces stack anonymously and do not block a step or deployment", ()
 test("the front carries bodies, including losses beyond the edge, back into view", () => {
   const b = flank(unit("red", "knight", 0, 2));
   b.fallen = [{ x: 0, y: 1 }, { x: 4, y: 1 }];
-  const n = resolve(b, { ...hold(b), red: "withdraw" });
+  const n = resolve(afterProgress(b), { ...hold(b), red: "withdraw" });
   assert.deepEqual(n.fallen.map(publicCell), [{ x: -1, y: 1 }, { x: 3, y: 1 }, { x: -1, y: 2 }]);
   const next = nextBattle(n);
   deployKing(next, "gold");
   deployKing(next, "red");
-  const back = resolve(next, { ...hold(next), gold: "withdraw" });
+  const back = resolve(afterProgress(next), { ...hold(next), gold: "withdraw" });
   assert.deepEqual(back.fallen.map(publicCell), [...b.fallen, { x: 0, y: 2 }]);
 });
 
@@ -927,7 +959,7 @@ test("a Ghost leaves no body, cannot become a Zombie and preserves bones on its 
     assert.deepEqual(n.events.reduce(fallenAfter, b.fallen), b.fallen);
   }
   const b = flank(unit("red", "ghost", 0, 3));
-  assert.deepEqual(resolve(b, { ...hold(b), red: "withdraw" }).fallen, []);
+  assert.deepEqual(resolve(afterProgress(b), { ...hold(b), red: "withdraw" }).fallen, []);
 });
 
 test("a shattered skeleton leaves no body for the next caster or playback", () => {
@@ -958,12 +990,12 @@ test("shattering leaves older bodies untouched and available to a later caster",
 
 test("skeletons lost beyond the field leave no body when the front returns", () => {
   const b = flank(unit("red", "skeleton", 0, 1), unit("red", "knight", 0, 2, 2));
-  const shifted = resolve(b, { ...hold(b), red: "withdraw" });
+  const shifted = resolve(afterProgress(b), { ...hold(b), red: "withdraw" });
   assert.deepEqual(shifted.fallen.map(publicCell), [{ x: -1, y: 2 }]);
   const next = nextBattle(shifted);
   deployKing(next, "gold");
   deployKing(next, "red");
-  const back = resolve(next, { ...hold(next), gold: "withdraw" });
+  const back = resolve(afterProgress(next), { ...hold(next), gold: "withdraw" });
   assert.deepEqual(back.fallen.map(publicCell), [{ x: 0, y: 2 }]);
 });
 
@@ -1429,7 +1461,7 @@ test("a guard waits between steps, can strike immediately and retreats at mercen
   assert.equal(square(home.units.find(u => u.id === guard.id)!), "A4");
   const gone = resolve(home, hold(home));
   assert.equal(gone.reserve[0]!.id, guard.id);
-  const next = nextBattle(resolve(gone, { ...hold(gone), gold: "withdraw" }));
+  const next = nextBattle(resolve(afterProgress(gone), { ...hold(gone), gold: "withdraw" }));
   assert.deepEqual(next.reserve.find(u => u.id === guard.id)!.hp, profiles.guard.hp);
 });
 
@@ -1448,7 +1480,7 @@ test("a new battle preserves a survivor's rest and clears a returning guard's re
   const front = unit("gold", "guard", 3, 4, 2);
   const b = flank(rear, front);
   const moved = resolve(b, hold(b));
-  const end = resolve(moved, { ...hold(moved), red: "withdraw" });
+  const end = resolve(afterProgress(moved), { ...hold(moved), red: "withdraw" });
   const next = nextBattle(end);
   assert.equal(next.units.find(u => u.id === front.id)!.roleState?.guardResting, true);
   assert.equal(next.reserve.find(u => u.id === rear.id)!.roleState, undefined);
@@ -1544,7 +1576,7 @@ test("a field shift can bring a Barbarian to the edge and a banked Berserker kee
   const veteran = unit("gold", "berserker", 0, 2);
   marcher.hp[1] = veteran.hp[1] = 1;
   const b = flank(marcher, veteran);
-  const end = resolve(b, { ...hold(b), red: "withdraw" });
+  const end = resolve(afterProgress(b), { ...hold(b), red: "withdraw" });
   assert.deepEqual(end.events.map(e => e.kind), ["hold", "withdraw", "shift", "transform"]);
   const next = nextBattle(end);
   const survivor = next.units.find(u => u.id === marcher.id)!;
@@ -2066,7 +2098,7 @@ test("sleep follows survivors through a shift and clears on return from reserve"
   const front = unit("gold", "guard", 4, 3, 2);
   rear.asleep = front.asleep = true;
   const b = flank(rear, front);
-  const end = resolve(b, { ...hold(b), red: "withdraw" });
+  const end = resolve(afterProgress(b), { ...hold(b), red: "withdraw" });
   const next = nextBattle(end);
   assert.equal(next.units.find(u => u.id === front.id)?.asleep, true);
   assert.equal(next.reserve.find(u => u.id === rear.id)?.asleep, undefined);
@@ -2096,7 +2128,7 @@ test("returning Catapults start unloaded while survivors keep their loading prog
   assert.ok(place(b, "gold", rear.id, { x: 0, y: 1 }));
   assert.ok(place(b, "gold", front.id, { x: 1, y: 1 }));
   const loading = resolve(b, hold(b));
-  const next = nextBattle(resolve(loading, { ...hold(loading), red: "withdraw" }));
+  const next = nextBattle(resolve(afterProgress(loading), { ...hold(loading), red: "withdraw" }));
   assert.ok(place(next, "gold", king(next.reserve, "gold")!.id, { x: 0, y: 2 }));
   assert.ok(place(next, "gold", rear.id, { x: 0, y: 3 }));
   deployKing(next, "red");
@@ -2204,7 +2236,7 @@ test("an incoming boulder allows a wounded king to dodge or a Priest to revive i
 test("withdrawal shifts a pending shot through deployment and a newly deployed piece can be hit", () => {
   const b = flank();
   b.boulders = [{ x: 1, y: 0 }];
-  const end = resolve(b, { ...hold(b), red: "withdraw" });
+  const end = resolve(afterProgress(b), { ...hold(b), red: "withdraw" });
   assert.deepEqual(end.boulders, [{ x: 0, y: 0 }]);
   assert.deepEqual(end.events.reduce(bouldersAfter, b.boulders), end.boulders);
   const fresh = nextBattle(end);
@@ -3046,7 +3078,7 @@ test("royal withdrawal prevents a pending capture and ends only the battle", () 
   const red = king(b.units, "red")!;
   red.x = 0;
   red.hp[0] = retreatHP.standard[0] - 1;
-  const n = resolve(b, { ...hold(b), gold: "withdraw" });
+  const n = resolve(afterProgress(b), { ...hold(b), gold: "withdraw" });
   assert.deepEqual(n.result, { winner: "red", reason: "withdrawal", final: false });
   assert.equal(n.events[0]?.kind, "withdraw");
   assert.ok(!n.events.some(e => e.kind === "possess"));
@@ -3181,6 +3213,8 @@ test("ejection searches beyond blocked neighbours and falls back to reserve on a
   b.pillars.push(free);
   const full = resolve(b, hold(b));
   assert.equal(full.reserve[0]?.role, "ghost");
+  assert.equal(full.inactiveTurns, 1);
+  assert.ok(!legal(full, "gold", "withdraw"));
   assert.equal(full.units[2]?.side, "red");
   assert.deepEqual(full.events.reduce(afterEvent, b.units.map(visible)), full.units.map(visible));
 });
@@ -3204,7 +3238,7 @@ test("a retreating host joins the Ghost's reserve permanently with a new initiat
     assert.deepEqual(n.coins, b.coins);
     assert.deepEqual(n.events.reduce(afterEvent, b.units.map(visible)), n.units.map(visible));
 
-    const end = resolve(n, { ...hold(n), [other(side)]: "withdraw" });
+    const end = resolve(afterProgress(n), { ...hold(n), [other(side)]: "withdraw" });
     const next = nextBattle(end);
     assert.ok(!place(next, other(side), host.id, { x: WIDTH - 1 - edge, y: 1 }));
     assert.ok(place(next, side, host.id, { x: edge, y: 1 }));
@@ -3220,7 +3254,7 @@ test("a king's withdrawal releases living hosts before moving the front", () => 
   host.possession = { ghost: unit("gold", "ghost", 1, 1, 2) };
   host.hp[0] = 20;
   const b = flank(host);
-  const end = resolve(b, { ...hold(b), red: "withdraw" });
+  const end = resolve(afterProgress(b), { ...hold(b), red: "withdraw" });
   assert.deepEqual(end.events.map(e => e.kind), ["hold", "eject", "withdraw", "shift"]);
   assert.deepEqual(end.events.reduce(afterEvent, b.units.map(visible)), end.units.map(visible));
   assert.ok(!nextBattle(end).units.some(u => u.possession));
@@ -3262,13 +3296,13 @@ test("neutral pillars stop deployment and steps, stay out of initiative and leav
 test("pillars scroll off the field and return without becoming bodies or reserves", () => {
   const b = flank();
   b.pillars = [{ x: 0, y: 3 }];
-  const shifted = resolve(b, { ...hold(b), red: "withdraw" });
+  const shifted = resolve(afterProgress(b), { ...hold(b), red: "withdraw" });
   assert.deepEqual(shifted.pillars, [{ x: -1, y: 3 }]);
   assert.deepEqual(shifted.events.reduce(pillarsAfter, b.pillars), shifted.pillars);
   const next = nextBattle(shifted);
   deployKing(next, "gold");
   deployKing(next, "red");
-  const back = resolve(next, { ...hold(next), gold: "withdraw" });
+  const back = resolve(afterProgress(next), { ...hold(next), gold: "withdraw" });
   assert.deepEqual(back.pillars, b.pillars);
   assert.deepEqual(back.fallen, []);
   const again = nextBattle(back);
