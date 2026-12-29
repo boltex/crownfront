@@ -125,6 +125,8 @@ Edit `shared/stats.ts` to change starting HP or damage. Both use the same channe
 
 A Healer who stays to heal gives a wounded friendly King priority on any of the eight adjacent squares. Otherwise the Healer seeks the nearest eligible patient. Each awake friendly Healer adjacent to the acting Healer adds 25% of the base heal.
 
+A Shaman always chooses the nearest eligible patient, with no special priority for the King. He regenerates up to 8 HP per wounded pool before acting, even during retreat. His heal has triple base strength and costs him 30 HP in each matching pool where the patient gains HP after fatigue.
+
 Each Squire can prompt one contact strike using the assisted fighter’s damage profile. Two Squires can prompt the same awake fighter twice in a turn if an enemy is still adjacent each time. The fighter keeps its regular activation, and armour never stacks. The Efreet’s flaming sword always carries through to the next square, friend or foe. The Samurai saves its sweep for a full activation.
 
 Run `npm.cmd test` after a change. Combat tests use the configured profiles to check damage and set up lethal hits. Some tests also protect specific outcomes, such as a healthy King surviving one direct boulder. If an outcome changes, review the matchup before changing the test. Restart the practice server to play with the new values.

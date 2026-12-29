@@ -2588,6 +2588,29 @@ test("a shaman pays for a strong heal, with fatigue but no group multiplier", ()
   assert.doesNotMatch(JSON.stringify(n.events), /cost|strength|regenerate|Retreating/);
 });
 
+test("a Shaman regenerates before paying only for pools where the patient gains HP", () => {
+  const shaman = unit("gold", "shaman", 1, 0);
+  shaman.hp[0] -= 3;
+  shaman.hp[1] -= 20;
+  const b = flank(shaman);
+  const patient = king(b.units, "gold")!;
+  patient.hp[0] -= 2;
+  patient.hp[2] -= 1; // Fatigue alone closes this wound.
+  patient.hp[3] -= 5;
+
+  const n = resolve(b, hold(b));
+  const healed = king(n.units, "gold")!;
+  assert.deepEqual(healed.hp, healed.max);
+  assert.deepEqual(healed.max, patient.max.map((hp, i) => i === 1 ? hp : hp - 1));
+  const caster = n.units.find(u => u.id === shaman.id)!;
+  assert.deepEqual(caster.hp, [
+    shaman.max[0] - 1 - shamanStats.cost,
+    shaman.hp[1] + shamanStats.regenerate,
+    shaman.hp[2],
+    shaman.hp[3] - shamanStats.cost,
+  ]);
+});
+
 test("a shaman regenerates during retreat and resumes work only after a substantial recovery", () => {
   const shaman = unit("gold", "shaman", 4, 2);
   shaman.hp[2] = shamanStats.retreatBelow - 1;

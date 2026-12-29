@@ -547,7 +547,7 @@ function nearestEscort(actor: Actor, units: readonly Actor[]) {
  * Both seek the nearest wounded ally of a different role. Only Healers
  * give a wounded King at contact priority over a closer patient.
  * Without a patient they escort an ally. Strength multiplies the base heal.
- * Shamans pay the cost from each health channel only when they heal at contact.
+ * Shamans pay only from channels where the patient actually gains HP.
  */
 function tendWounds(actor: Actor, field: Field, strength: number, cost = 0): Decision {
   const patients = field.units.filter(u =>

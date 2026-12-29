@@ -353,10 +353,14 @@ export function applyDecision(battle: Battle, unit: Unit, decision: Decision, ac
     }
     case "heal": {
       const target = battle.units.find(u => u.id === decision.target.id)!;
-      if (decision.cost) {
-        for (const i of channels) unit.hp[i] -= decision.cost;
-      }
+      const before: Pools = [...target.hp];
       heal(target, i => stats.healing[i] * decision.strength);
+      if (decision.cost) {
+        // Fatigue can close a one-point wound without restoring any HP.
+        for (const i of channels) {
+          if (target.hp[i] > before[i]) unit.hp[i] -= decision.cost;
+        }
+      }
       record(battle, { kind, actor, target: piece(target), lethal: false });
       return;
     }
