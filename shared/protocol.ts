@@ -49,6 +49,7 @@ export type VisibleBattle = {
 
 export type View = {
   id: string;
+  replayKey?: string;
   playerSide: Side;
   difficulty: Difficulty;
   version: number;
@@ -69,6 +70,7 @@ export type MatchCommand = Extract<Command, { type: "buy" | "place" | "deploy" |
 
 export type PublicMatchView = {
   phase: MatchPhase;
+  replayKey?: string;
   phaseId: number;
   // Absolute milliseconds on the match clock. Null means there is no timeout.
   deadline: number | null;

@@ -60,6 +60,7 @@ export class Match {
       battle: visibleBattle(this.battle, this.phase === "deployment" || !!this.forfeit?.deploying, side),
       ...(this.playbackFrom && { playbackFrom: this.playbackFrom }),
     };
+    if (this.phase === "finished") snapshot.replayKey = this.recorder.replayKey;
     if (this.forfeit) snapshot.battle.result = { winner: this.forfeit.winner, reason: "forfeit", final: true };
     // In-memory callers must not acquire references to the live board or order.
     return structuredClone(side ? { ...snapshot, playerSide: side, ...this.seats[side] } : snapshot);

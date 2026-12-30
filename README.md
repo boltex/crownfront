@@ -53,13 +53,19 @@ The lobby is visible to others on that subnet. HTTP and WebSocket traffic is une
 
 ## Full-war recordings
 
-The server records Practice and multiplayer wars automatically. It keeps the latest 64 completed wars in memory across room closures and rematches. A restart clears the archive. File export, import and a full-war viewer are planned. **Replay turn** in Practice still plays just the last turn.
+The server records Practice and multiplayer wars automatically. On the final results screen, click **Download replay** before leaving or starting a rematch. Both players and admitted spectators can download the finished war. Anyone with the resulting `.cfr` file can read or share it, including the player display names.
+
+On **New war**, select **Import replay** below the opponent choices. Pick a `.cfr` file to see the players, field size and counts of battles, turns and events. Expand **Battle results** to reveal the winner and advances. **Replay summary** reopens the last successful import in this tab until you reload the page. Use **Choose another file** to switch recordings. The browser checks the file locally without uploading it or changing your war settings.
+
+Import currently shows a summary. Full-war playback is planned. **Replay turn** in Practice still plays just the last turn.
 
 Each recording includes the war name, public player names or Practice labels, sides, AI difficulty where applicable, settings, dates and result. Each turn starts with the spectator board and records the actions in resolution order. The server also saves the board after a front shift and at the end of the war, including any terrain that scrolls back into view.
 
 Rewinding in Practice removes the abandoned turns and any superseded ending. A rematch creates a separate recording with the new sides. Forfeiting during deployment keeps unrevealed placements private. The recorder excludes draft orders, credentials and hidden stats, even in developer mode.
 
-For server-side tests, `createApp().replays` exposes an archive with `ids` in completion order and `get(id)` for a detached copy. A standalone `Practice` or `Match` exposes its completed recording through `.replay`. Live HTTP and WebSocket responses do not include the archive.
+The server keeps the latest 64 completed wars in memory across room closures and rematches. A restart clears that archive. Downloaded files remain on your device. The file format is gzip-compressed JSON, limited to 8 MiB compressed and 32 MiB expanded. Import checks the format version, settings, board and event structure, and turn sequence. These checks do not authenticate the author or verify the outcome.
+
+For server-side tests, `createApp().replays` exposes an archive with `ids` in completion order and `get(id)` for a detached copy. A standalone `Practice` or `Match` exposes its completed recording through `.replay`. Only the finished game view carries the download key. It is separate from the public file ID, room code and seat credentials. The archive has no public listing.
 
 ## Set up a war
 
@@ -170,6 +176,8 @@ The player view omits health, damage values and advance previews of army behavio
 | `shared/effects.ts`    | Applying decisions to the live board and recording replay events                                     |
 | `shared/replay.ts`     | Versioned war recording format, turn snapshots and final results                                       |
 | `server/replay.ts`     | Shared war recorder and in-memory archive for completed games                                         |
+| `client/read-replay.ts` | Local decompression, size limits and replay validation                                               |
+| `client/replay-files.ts` | Replay downloads, file selection and war summaries                                                 |
 | `server/match.ts`      | In-memory two-player war with private commands, shared deadlines and playback                         |
 | `server/rooms.ts`      | Lobby, WebSocket rooms, admission, seat recovery, deadlines and rematches                             |
 | `server/network.ts`    | LAN address selection and subnet checks for HTTP and WebSocket connections                            |

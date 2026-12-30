@@ -91,7 +91,9 @@ export class Practice {
   view(id: string, now: number): View {
     this.expire(now);
     const deploying = this.placementEnds !== null;
+    const replayKey = this.recorder.replayKey;
     return {
+      ...(replayKey && { replayKey }),
       id, version: this.version, deploying, playerSide: this.playerSide, difficulty: this.difficulty,
       placementRemaining: this.placementEnds === null || this.placementEnds === Infinity ? null : this.placementEnds - now,
       canRewind: this.history.length > 0,

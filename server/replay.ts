@@ -12,14 +12,24 @@ const gameVersion: string = JSON.parse(readFileSync(new URL("../../package.json"
 // One archive per server, independent of expiring sessions and room rematches.
 // Reads are detached. Neither its IDs nor its contents go into live messages.
 export class ReplayArchive {
-  private wars = new Map<string, Replay>();
+  private wars = new Map<string, { war: Replay; key: string }>();
 
   get ids() { return [...this.wars.keys()]; }
 
-  get(id: string) { return structuredClone(this.wars.get(id)); }
+  get(id: string) { return structuredClone(this.wars.get(id)?.war); }
+
+  // A file contains its recording ID. Keep download access independent of
+  // that ID, the room code and the credentials that restore a player's seat.
+  key(id: string) { return this.wars.get(id)?.key; }
+
+  download(key: string) {
+    for (const entry of this.wars.values()) {
+      if (entry.key === key) return JSON.stringify(entry.war);
+    }
+  }
 
   save(war: Replay) {
-    this.wars.set(war.id, war);
+    this.wars.set(war.id, { war, key: randomUUID() });
     if (this.wars.size > 64) this.wars.delete(this.wars.keys().next().value!);
   }
 
@@ -44,6 +54,7 @@ export class WarRecorder {
   }
 
   get replay() { return this.completedId ? this.archive.get(this.completedId) : undefined; }
+  get replayKey() { return this.completedId ? this.archive.key(this.completedId) : undefined; }
 
   // Return the same starting position for live multiplayer playback. The
   // previous turn's events don't belong on either copy of this board.

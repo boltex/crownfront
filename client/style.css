@@ -479,7 +479,7 @@ button.reserve-unit[aria-pressed="true"] {
 .preview-teams svg { width: 27px; height: 27px }
 #dimensions { font: 15px var(--serif); letter-spacing: .12em; color: var(--paper) }
 #miniature {
-  --preview-height: clamp(270px, 44svh, 400px);
+  --preview-height: clamp(260px, 100svh - 560px, 400px);
   position: relative; display: grid; aspect-ratio: var(--columns) / var(--rows);
   grid-template-columns: repeat(var(--columns), 1fr); grid-template-rows: repeat(var(--rows), 1fr);
   box-sizing: content-box;
@@ -530,6 +530,24 @@ button.reserve-unit[aria-pressed="true"] {
 }
 .levels input:focus-visible + span { outline: 2px solid #fff1ae; outline-offset: 2px }
 #difficulty-hint { margin: 8px 0 0; font-size: 13px; color: #d0d7ca }
+#open-replay { margin-top: 10px; color: var(--brass); font-size: 14px }
+#open-replay:hover { color: var(--paper) }
+#file-dialog { text-align: center; overflow-wrap: anywhere; width: min(92vw, 470px) }
+#file-dialog h2 { margin-top: 22px }
+#file-dialog form { display: flex; align-items: center; gap: 12px; float: none }
+#file-dialog button { font: 600 14px/1.3 "Segoe UI", sans-serif; padding: 11px 5px; margin: 0 }
+#file-dialog .primary { width: 55% }
+.file-duel { display: grid; grid-template-columns: 1fr 34px 1fr; align-items: center; gap: 10px; padding: 16px 0; border-block: 1px solid var(--line) }
+.file-duel strong { display: block; font: 22px/1.2 var(--serif); margin-top: 5px }
+.file-duel .red { text-align: center }
+.file-duel svg { width: 34px; height: 34px; color: var(--muted) }
+#file-stats { margin-block: 16px; font-variant-numeric: tabular-nums }
+#file-results { text-align: left; padding: 10px 14px; background: #07171899; border-radius: 4px }
+#file-results summary { cursor: pointer; color: var(--brass) }
+#file-outcome { color: var(--paper); margin: 12px 0 6px; font: 20px var(--serif) }
+#file-battles { list-style: none; max-height: 20vh; overflow: auto; margin: 0; padding: 0; color: var(--muted); font-size: 14px }
+#file-battles li { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0 }
+#file-version { color: var(--muted); font-size: 12px; margin: 14px 0 20px }
 #join-room { color: var(--brass) }
 #room-dialog { width: min(92vw, 410px); text-align: center }
 #room-dialog form { float: none }
@@ -596,6 +614,7 @@ button.reserve-unit[aria-pressed="true"] {
 #setup-error:empty { display: none }
 @media (max-height: 820px) and (min-width: 881px) {
   #setup { min-height: calc(100svh - 60px); padding-block: 12px }
+  #miniature { --preview-height: clamp(185px, 100svh - 490px, 330px) }
   #settings { padding-block: 18px }
   #settings fieldset + fieldset, .setup-actions { margin-top: 12px; padding-top: 12px }
   .pair.sides { top: 18px }

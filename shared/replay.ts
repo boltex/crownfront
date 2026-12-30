@@ -4,6 +4,8 @@ import type { WarSettings } from "./settings.js";
 
 // Version the playback data independently of the rules that produced it.
 export const REPLAY_VERSION = 1;
+export const MAX_REPLAY_BYTES = 32 * 1024 * 1024;
+export const MAX_REPLAY_FILE_BYTES = 8 * 1024 * 1024;
 export type ReplayInfo = {
   mode: "practice" | "multiplayer";
   name: string;

@@ -8,6 +8,7 @@ import { fieldCells, stalemateLimit } from "../shared/settings.js";
 import type { WarSettings } from "../shared/settings.js";
 import { setupForm } from "./setup.js";
 import { setupRooms } from "./room.js";
+import { downloadReplay, setupReplayFiles } from "./replay-files.js";
 import { dropAt, KingKeys, placementAt, ReserveSelection, sameOrder } from "./commands.js";
 import { afterEvent, animateEvent, describe, eventDuration, PlaybackGate, title } from "./playback.js";
 import { BattleSounds } from "./audio.js";
@@ -588,6 +589,10 @@ function battlePanel() {
         type: "new", options: { settings: battle.settings, difficulty, playerSide },
       }), false);
     }
+    const key = view.replayKey;
+    if (key) {
+      const save = actionButton(icon("download") + " Download replay", () => void downloadReplay(key, save), false);
+    }
   } else if ("watching" in view) {
     el("phase").textContent = "Kings choosing orders";
     el("hint").textContent = title(battle.first) + " acts first this turn.";
@@ -979,5 +984,6 @@ el("help").onclick = () => {
 };
 soundControl();
 scenery();
+setupReplayFiles();
 const editRules = setupForm(options => void send({ type: "new", options }), (settings, side) => rooms.host(settings, side));
 const rooms = setupRooms(receive, exitRoom, editRules);

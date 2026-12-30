@@ -1,6 +1,9 @@
 import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { promisify } from "node:util";
+import { gzip } from "node:zlib";
+import { MAX_REPLAY_BYTES, MAX_REPLAY_FILE_BYTES } from "../shared/replay.js";
 import { DEFAULT_SETTINGS, isWarSettings } from "../shared/settings.js";
 import { Practice } from "./practice.js";
 import { ReplayArchive } from "./replay.js";
@@ -8,6 +11,7 @@ import { attachRooms } from "./rooms.js";
 import { allowsLan, type Lan } from "./network.js";
 import type { Opponent } from "./opponent.js";
 
+const compress = promisify(gzip);
 const files = new Map<string, [string, string]>([
   ["/", ["client/index.html", "text/html"]],
   ["/?debug=1", ["client/index.html", "text/html"]],
@@ -22,6 +26,9 @@ const files = new Map<string, [string, string]>([
   ["/client/audio.js", ["dist/client/audio.js", "text/javascript"]],
   ["/client/commands.js", ["dist/client/commands.js", "text/javascript"]],
   ["/client/playback.js", ["dist/client/playback.js", "text/javascript"]],
+  ["/client/replay-files.js", ["dist/client/replay-files.js", "text/javascript"]],
+  ["/client/read-replay.js", ["dist/client/read-replay.js", "text/javascript"]],
+  ["/shared/replay.js", ["dist/shared/replay.js", "text/javascript"]],
   ["/client/lore.js", ["dist/client/lore.js", "text/javascript"]],
   ["/shared/board.js", ["dist/shared/board.js", "text/javascript"]],
   ["/shared/protocol.js", ["dist/shared/protocol.js", "text/javascript"]],
@@ -66,6 +73,19 @@ export function createApp(preset?: Opponent, lan?: Lan) {
           if (body.length > 4096) return reply(413, { error: "Request too long" });
         }
         input = JSON.parse(body);
+      }
+      // Keep the access key out of URLs, filenames and the file itself.
+      if (path === "/api/replay" && req.method === "POST") {
+        const key = input && typeof input === "object" && "key" in input && input.key;
+        const json = typeof key === "string" && replays.download(key);
+        if (!json) return reply(404, { error: "Replay unavailable" });
+        if (Buffer.byteLength(json) > MAX_REPLAY_BYTES) return reply(413, { error: "Replay too large" });
+        const file = await compress(json);
+        if (file.length > MAX_REPLAY_FILE_BYTES) return reply(413, { error: "Replay too large" });
+        res.writeHead(200, { "Content-Type": "application/octet-stream",
+          "Content-Disposition": 'attachment; filename="Crownfront.cfr"', "Content-Length": file.length });
+        res.end(file);
+        return;
       }
       if ((path === "/api/practice" || path === "/api/practice?debug=1") && req.method === "POST") {
         if (!input || typeof input !== "object" || Array.isArray(input)) return reply(400, { error: "Expected game options" });

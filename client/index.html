@@ -95,6 +95,8 @@
         </div>
         <p id="difficulty-hint" aria-live="polite"></p>
       </fieldset>
+      <button id="open-replay"><svg aria-hidden="true"><use href="/icons.svg#recording"/></svg><span>Import replay</span></button>
+      <input type="file" id="replay-file" accept=".cfr" hidden>
     </section>
     <form id="settings" aria-label="War settings">
       <fieldset>
@@ -180,6 +182,29 @@
       <div id="alert" role="alert"></div>
     </aside>
   </main>
+  <dialog id="file-dialog" aria-labelledby="file-title">
+    <div class="ornament">War replay</div>
+    <h2 id="file-title"></h2>
+    <p id="file-status" role="status"></p>
+    <div id="file-summary" hidden>
+      <div class="file-duel">
+        <div class="gold"><small>Gold</small><strong id="file-gold"></strong></div>
+        <svg aria-hidden="true"><use href="/icons.svg#swords"/></svg>
+        <div class="red"><small>Red</small><strong id="file-red"></strong></div>
+      </div>
+      <div id="file-stats"></div>
+      <details id="file-results">
+        <summary>Battle results</summary>
+        <p id="file-outcome"></p>
+        <ol id="file-battles"></ol>
+      </details>
+      <p id="file-version"></p>
+    </div>
+    <form method="dialog">
+      <button type="button" class="secondary" id="choose-replay">Choose another file</button>
+      <button class="primary">Close</button>
+    </form>
+  </dialog>
   <dialog id="room-dialog" aria-labelledby="room-title">
     <div class="ornament">Multiplayer</div>
     <h2 id="room-title">Create war</h2>

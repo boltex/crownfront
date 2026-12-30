@@ -5,6 +5,7 @@ import { WebSocket } from "ws";
 import { createServer } from "node:http";
 import { attachRooms } from "../server/rooms.js";
 import { ReplayArchive } from "../server/replay.js";
+import { readReplay } from "../client/read-replay.js";
 import { createApp } from "../server/http.js";
 import type { Command, PlayerMatchView, RoomMessage } from "../shared/protocol.js";
 import { DEFAULT_SETTINGS } from "../shared/settings.js";
@@ -50,7 +51,10 @@ async function host(t: TestContext, grace?: number) {
     function act(view: PlayerMatchView, command: Command, war = 1) {
       send({ type: "command", war, command: { ...command, phaseId: view.phaseId, sequence: view.sequence } });
     }
-    return { socket, read, send, act, player, nextMessage, archive: app.replays };
+    const download = (key: string) => fetch("http://" + host + "/api/replay", {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key }),
+    });
+    return { socket, read, send, act, player, nextMessage, archive: app.replays, download };
   };
 }
 
@@ -287,10 +291,12 @@ test("watchers see only revealed information and follow both players into a side
   const during = (await late.read("state")).view;
   assert.equal(during.phase, "orders");
   assert.ok(!("queued" in during));
+  assert.ok(!during.replayKey);
   assert.deepEqual(red.archive.ids, []);
   late.send({ type: "leave" });
   for (const client of all) assert.equal((await client.read("room")).info.spectators, 1);
   red.act(orders, { type: "order", order: "withdraw", confirm: true });
+  let key: string | undefined;
   for (const phase of ["playback", "result", "finished"]) {
     if (phase === "finished") {
       for (const client of all) assert.equal((await client.read("room")).info.status, "finished");
@@ -299,6 +305,11 @@ test("watchers see only revealed information and follow both players into a side
     for (const state of states) {
       assert.equal(state.view.phase, phase);
       assert.deepEqual(state.view.battle, states[0]!.view.battle);
+      if (phase === "finished") {
+        assert.ok(state.view.replayKey);
+        key ??= state.view.replayKey;
+        assert.equal(state.view.replayKey, key);
+      } else assert.ok(!state.view.replayKey);
     }
   }
   const archive = red.archive;
@@ -308,6 +319,11 @@ test("watchers see only revealed information and follow both players into a side
   assert.deepEqual(first.players, { red: { name: "Rosa" }, gold: { name: "Aster" } });
   assert.deepEqual(first.turns[0]!.start.units, orders.battle.units);
   assert.equal(first.end.result.reason, "sea");
+  assert.ok(key);
+  assert.equal((await fan.download(code)).status, 404);
+  const file = await fan.download(key);
+  assert.equal(file.status, 200);
+  assert.deepEqual(await readReplay(await file.blob()), first);
   assert.doesNotMatch(JSON.stringify(first), /"(code|token|password|queued|sequence|watchers|spectators|locked|phaseId)":/);
   const vote = { type: "rematch", vote: true, war: 1 };
   fan.send(vote);
@@ -323,12 +339,16 @@ test("watchers see only revealed information and follow both players into a side
   }
   assert.equal((await gold.player()).playerSide, "red");
   assert.equal((await red.player()).playerSide, "gold");
-  assert.equal((await fan.read("state")).view.phase, "deployment");
+  const newWar = (await fan.read("state")).view;
+  assert.equal(newWar.phase, "deployment");
+  assert.ok(!newWar.replayKey);
   red.act(initial, { type: "buy", role: "knight" });
   await red.read("declined");
   red.send({ type: "leave" });
   await gold.read("room");
-  assert.equal((await gold.player()).phase, "finished");
+  const ended = await gold.player();
+  assert.equal(ended.phase, "finished");
+  assert.ok(ended.replayKey && ended.replayKey !== key);
   assert.equal(archive.ids.length, 2);
   assert.deepEqual(archive.get(first.id), first);
   const second = archive.get(archive.ids[1]!)!;
@@ -336,6 +356,7 @@ test("watchers see only revealed information and follow both players into a side
   assert.equal(second.end.result.reason, "forfeit");
   assert.equal(second.end.duringDeployment, true);
   assert.deepEqual(second.turns, []);
+  assert.deepEqual(await readReplay(await (await gold.download(ended.replayKey)).blob()), second);
 });
 
 test("a disconnect allows recovery before a forfeit claim and never reveals a private formation", { timeout: 5000 }, async t => {
