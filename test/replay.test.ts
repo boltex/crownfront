@@ -4,6 +4,8 @@ import { gzipSync } from "node:zlib";
 import { test } from "node:test";
 import { afterEvent } from "../client/playback.js";
 import { parseReplay, readReplay } from "../client/read-replay.js";
+import { ReplayTimeline } from "../client/timeline.js";
+import { bouldersAfter, fallenAfter, pillarsAfter } from "../shared/board.js";
 import { createApp } from "../server/http.js";
 import { Match } from "../server/match.js";
 import { visibleBattle } from "../server/player.js";
@@ -39,6 +41,67 @@ test("a complete recording reconstructs public positions across shifts after a J
     assert.deepEqual(turn.events.reduce(afterEvent, turn.start.units), board.units);
     assert.deepEqual(end?.result, result);
     assert.deepEqual(end?.board ?? copy.turns[index + 1]!.start, board);
+  }
+});
+
+test("seeking from the end reproduces every action and battle opening without changing the recording", () => {
+  const recorder = new WarRecorder(DEFAULT_SETTINGS, {
+    name: "Timeline", mode: "multiplayer", players: { gold: { name: "A" }, red: { name: "B" } },
+  });
+  playWar({ seed: 1, onTurn(start, _, after) { recorder.record(start, after); } });
+  const replay = recorder.replay!;
+  const original = structuredClone(replay);
+  const timeline = new ReplayTimeline(replay);
+  assert.deepEqual(timeline.frame(timeline.last), replay.end.board);
+  assert.deepEqual(timeline.frame(0), replay.turns[0]!.start);
+  assert.equal(timeline.battles.length, replay.end.board.round);
+  for (let i = replay.turns.length - 1; i >= 0; i--) {
+    const { start, events, withdrawal } = replay.turns[i]!;
+    const offset = timeline.starts[i]!;
+    assert.deepEqual(timeline.frame(offset), start);
+    if (start.turn === 1) assert.equal(timeline.battles[start.round - 1], offset);
+    const end = offset + events.length;
+    if (withdrawal) {
+      assert.deepEqual(timeline.frame(end), withdrawal.board);
+      assert.equal(timeline.step(end, 1), end + 1);
+      assert.equal(timeline.step(end + 1, -1), end);
+    } else if (end < timeline.last) {
+      assert.equal(timeline.step(end, 1), end + 2);
+      assert.equal(timeline.step(end + 1, -1), end - 1);
+    }
+    let { units, fallen, pillars, boulders } = start;
+    for (const [j, event] of events.entries()) {
+      const pos = offset + j + 1;
+      assert.equal(timeline.locate(pos).action, j + 1);
+      units = afterEvent(units, event);
+      const shifted = event.kind === "shift" ? withdrawal?.board : undefined;
+      fallen = shifted?.fallen ?? fallenAfter(fallen, event);
+      pillars = shifted?.pillars ?? pillarsAfter(pillars, event);
+      boulders = shifted?.boulders ?? bouldersAfter(boulders, event);
+      const frame = timeline.frame(pos);
+      assert.deepEqual(frame.units, units);
+      assert.deepEqual(frame.pillars, pillars);
+      assert.deepEqual(frame.boulders, boulders);
+      assert.deepEqual(frame.fallen.map(c => [c.x, c.y]).sort(), fallen.map(c => [c.x, c.y]).sort());
+    }
+  }
+  assert.equal(timeline.step(0, -1), 0);
+  assert.equal(timeline.step(timeline.last, 1), timeline.last);
+  assert.deepEqual(replay, original);
+});
+
+test("forfeits have a final frame, even before any actions or during a private deployment", () => {
+  for (const now of [0, 45_000, 55_000]) {
+    const match = new Match({ ...DEFAULT_SETTINGS, deploySeconds: 45, orderSeconds: 5 });
+    match.advanceTo(now);
+    match.awardForfeit("gold");
+    const replay = parseReplay(match.replay);
+    const timeline = new ReplayTimeline(replay);
+    assert.deepEqual(timeline.battles, [0]);
+    assert.equal(timeline.locate(timeline.last).turn, undefined);
+    assert.deepEqual(timeline.frame(timeline.last), replay.end.board);
+    if (!now) assert.deepEqual(timeline.frame(0).units, []);
+    assert.equal(timeline.last > 0, now > 50_000);
   }
 });
 

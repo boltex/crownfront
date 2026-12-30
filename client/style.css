@@ -537,6 +537,7 @@ button.reserve-unit[aria-pressed="true"] {
 #file-dialog form { display: flex; align-items: center; gap: 12px; float: none }
 #file-dialog button { font: 600 14px/1.3 "Segoe UI", sans-serif; padding: 11px 5px; margin: 0 }
 #file-dialog .primary { width: 55% }
+#file-dialog #watch-file { width: 100%; margin-bottom: 12px }
 .file-duel { display: grid; grid-template-columns: 1fr 34px 1fr; align-items: center; gap: 10px; padding: 16px 0; border-block: 1px solid var(--line) }
 .file-duel strong { display: block; font: 22px/1.2 var(--serif); margin-top: 5px }
 .file-duel .red { text-align: center }
@@ -548,6 +549,54 @@ button.reserve-unit[aria-pressed="true"] {
 #file-battles { list-style: none; max-height: 20vh; overflow: auto; margin: 0; padding: 0; color: var(--muted); font-size: 14px }
 #file-battles li { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0 }
 #file-version { color: var(--muted); font-size: 12px; margin: 14px 0 20px }
+
+/* Full-war player. Keep transport beside the board even on a narrow screen. */
+#game.viewing { align-items: start; margin-block: clamp(16px, 3vh, 36px) }
+.viewing #board .cell { cursor: default }
+#transport { margin-top: 12px; padding: 6px 14px 10px; border: 1px solid var(--line); border-radius: 6px; background: #081a1bee }
+#scrub { position: relative; display: flex; align-items: center; height: 30px }
+#seek { width: 100%; height: 24px; border: none; cursor: pointer; appearance: none; background: transparent }
+#seek::-webkit-slider-runnable-track { height: 5px; border-radius: 4px; background: linear-gradient(to right, var(--brass) var(--progress), #52625a var(--progress)) }
+#seek::-webkit-slider-thumb { appearance: none; height: 15px; width: 15px; border-radius: 50%; margin-top: -5px; background: #ffdc9d; box-shadow: 0 0 0 2px #122725, 0 0 9px #ffd27975 }
+#seek::-moz-range-track { height: 5px; background: #52625a }
+#seek::-moz-range-progress { height: 5px; background: var(--brass) }
+#chapters { position: absolute; inset: 0 7px; pointer-events: none }
+#chapters i { position: absolute; top: 1px; width: 6px; height: 6px; transform: translateX(-50%) rotate(45deg); background: var(--brass) }
+#transport-row { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; font-size: 13px; color: var(--muted) }
+#viewer-audio { justify-self: end }
+#transport-buttons, #battle-nav { display: flex; align-items: center; justify-content: center }
+#transport-buttons button, #battle-nav button { width: 40px; height: 40px; padding: 0; color: var(--paper) }
+#transport-buttons button:hover, #battle-nav button:hover { color: var(--brass) }
+#transport-buttons button:disabled, #battle-nav button:disabled { opacity: .28 }
+#transport-buttons #play-war { color: #281e10; border-radius: 50%; margin-inline: 6px }
+#next-turn svg, #next-action svg { transform: rotate(180deg) }
+#transport select, #battle-list { border: 1px solid var(--line); border-radius: 4px; padding: 7px; color: var(--paper); background: #102322 }
+#viewer { margin-top: 46px; min-width: 0 }
+#viewer-name { text-align: center; font-size: 28px; overflow-wrap: anywhere; margin: 12px 0 16px }
+#battle-nav { margin-bottom: 20px; border-block: 1px solid var(--line); padding-block: 10px }
+#battle-nav button { font: 28px/1 var(--serif) }
+#battle-list { flex: 1; text-align: center; font-size: 15px }
+#viewer-note { margin: 12px 0; font: 21px/1.3 var(--serif); color: var(--paper); min-height: 3.9em; max-height: 5.2em; overflow-y: auto }
+#viewer-note.decisive { color: var(--brass) }
+#viewer-log { height: 154px; max-height: 23vh; border-block: 1px solid var(--line); padding: 10px 5px 10px 28px; font-size: 13px; color: var(--muted) }
+#viewer-log:empty::before { content: "No actions yet"; display: block; margin-left: -28px; text-align: center; font-style: italic }
+#viewer-log li { margin-bottom: 6px }
+#viewer-log li:last-child { color: var(--brass); margin-bottom: 0 }
+#viewer-keys { margin: 16px 0 0; text-align: center; font-size: 12px; line-height: 1.8; color: var(--muted) }
+@container (max-width: 505px) {
+  #transport { padding-inline: 8px }
+  #transport .speed-label, #viewer-audio span { display: none }
+  #transport-buttons button { width: 34px; height: 36px }
+  #transport-buttons #play-war { margin-inline: 1px; width: 36px }
+  #transport select { padding-inline: 3px }
+}
+@media (max-width: 880px) {
+  #viewer { margin-top: 0 }
+  #viewer-name { font-size: 22px; margin: 6px 0 }
+  #battle-nav { padding-block: 5px; margin-bottom: 10px }
+  #viewer-note { min-height: 2.6em; font-size: 18px }
+}
+@media (pointer: coarse) { #viewer-keys { display: none } }
 #join-room { color: var(--brass) }
 #room-dialog { width: min(92vw, 410px); text-align: center }
 #room-dialog form { float: none }

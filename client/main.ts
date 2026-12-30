@@ -2,13 +2,15 @@ import {
   at, atSea, automaticKing, bouldersAfter, breaksStalemate, deploymentSpace, fallenAfter, FOLLOWER_COST, hasProgress, home, inDeploymentZone, inside, king, legal, other, owner,
   pillarsAfter, recruitCount, RECRUITS, ROLES, same, square, steps
 } from "../shared/board.js";
-import type { Cell, Order } from "../shared/board.js";
+import type { Cell, Order, Side } from "../shared/board.js";
+import type { Replay } from "../shared/replay.js";
 import type { Command, PlayerMatchView, PracticeOptions, PublicMatchView, View, VisibleUnit } from "../shared/protocol.js";
 import { fieldCells, stalemateLimit } from "../shared/settings.js";
 import type { WarSettings } from "../shared/settings.js";
 import { setupForm } from "./setup.js";
 import { setupRooms } from "./room.js";
-import { downloadReplay, setupReplayFiles } from "./replay-files.js";
+import { requestReplay, setupReplayFiles } from "./replay-files.js";
+import { openViewer } from "./viewer.js";
 import { dropAt, KingKeys, placementAt, ReserveSelection, sameOrder } from "./commands.js";
 import { afterEvent, animateEvent, describe, eventDuration, PlaybackGate, title } from "./playback.js";
 import { BattleSounds } from "./audio.js";
@@ -29,6 +31,7 @@ const sounds = new BattleSounds();
 type RoomView = (PlayerMatchView | (PublicMatchView & { watching: true; playerSide: "gold"; locked: true; queued: null }))
   & Pick<View, "id" | "deploying" | "remaining" | "placementRemaining">;
 let view: View | RoomView;
+let closeViewer: (() => void) | undefined;
 let livePlayback: AbortController | undefined;
 function acceptingInput() {
   return !("phase" in view) || (!view.locked && (view.phase === "deployment" || view.phase === "orders"));
@@ -100,16 +103,16 @@ function pointAt(cell: HTMLButtonElement, x = "50%", y = "50%") {
   placementCursor.style.top = y;
 }
 
-function buildField({ width, height, orderSeconds }: WarSettings) {
+function buildField({ width, height, orderSeconds }: WarSettings, side: Side = view.playerSide) {
   const field = el("game");
-  field.dataset.side = view.playerSide;
-  placementCursor.className = "token " + view.playerSide + " placement-cursor";
+  field.dataset.side = side;
+  placementCursor.className = "token " + side + " placement-cursor";
   field.style.setProperty("--columns", String(width));
   field.style.setProperty("--rows", String(height));
   el("paths").setAttribute("viewBox", "0 0 " + width * 100 + " " + height * 100);
   el("pieces").replaceChildren();
   board.replaceChildren();
-  cursorIndex = width * Math.floor((height - 1) / 2) + (view.playerSide === "gold" ? 1 : width - 2);
+  cursorIndex = width * Math.floor((height - 1) / 2) + (side === "gold" ? 1 : width - 2);
   cells = fieldCells({ width, height }).map((cell, i) => {
     const button = document.createElement("button");
     button.tabIndex = -1;
@@ -182,7 +185,7 @@ const keys = new KingKeys(order => {
 
 // Capture king commands even when focus is outside the board.
 document.addEventListener("keydown", e => {
-  if (el("game").hidden || guide.open || e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  if (closeViewer || el("game").hidden || guide.open || e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
   if (playing || (view && "awaitingPlayback" in view && view.awaitingPlayback)) {
     if (e.key.startsWith("Arrow") && (e.target === document.body || e.target instanceof HTMLButtonElement)) {
       e.preventDefault();
@@ -283,16 +286,16 @@ function choose(cell: Cell) {
   } else tapOrder(cell);
 }
 
-function drawBoard() {
-  const { deploying, battle, queued } = view;
+function drawBoard(snapshot?: View["battle"]) {
+  const { deploying, battle, queued } = snapshot ? { deploying: false, battle: snapshot, queued: null } : view;
   const { width, height } = battle.settings;
-  const activeWindow = acceptingInput();
+  const activeWindow = !snapshot && acceptingInput();
   navigating = deploying && activeWindow;
   cells[cursorIndex]!.button.tabIndex = navigating ? 0 : -1;
   if (navigating) board.classList.remove("keyboard-order");
-  const royal = king(draft, view.playerSide);
+  const royal = snapshot ? undefined : king(draft, view.playerSide);
   const commander = activeWindow && !deploying && !playing && !battle.result && royal && !automaticKing(royal) ? royal : undefined;
-  board.setAttribute("aria-label", playing || battle.result ? "Board" : deploying
+  board.setAttribute("aria-label", snapshot || playing || battle.result ? "Board" : deploying
     ? "Board. Use arrows to navigate and Enter to place a piece or return it to reserve."
     : commander ? "Board. Select with arrows or the number pad. Space or 5 selects Hold. Enter confirms." : "Board. Automatic turn.");
   const ready = deploying ? battle.reserve.find(u => u.id === selection.id) : undefined;
@@ -430,9 +433,9 @@ function describeUnit(u: VisibleUnit) {
     <span>${title(u.source)}</span></div><p>${lore[u.role]}</p>`;
 }
 
-function drawReserve() {
+function drawReserve(snapshot?: View["battle"]) {
   const tray = el("reserve");
-  const { battle, deploying } = view;
+  const { battle, deploying } = snapshot ? { battle: snapshot, deploying: false } : view;
   tray.hidden = (deploying && "watching" in view) || (!deploying && !battle.reserve.length);
   tray.replaceChildren();
   for (const unit of battle.reserve) {
@@ -591,7 +594,8 @@ function battlePanel() {
     }
     const key = view.replayKey;
     if (key) {
-      const save = actionButton(icon("download") + " Download replay", () => void downloadReplay(key, save), false);
+      const watch = actionButton(icon("replay") + " Watch replay", () => void requestReplay(key, watch, watchReplay), false);
+      const save = actionButton(icon("download") + " Download replay", () => void requestReplay(key, save), false);
     }
   } else if ("watching" in view) {
     el("phase").textContent = "Kings choosing orders";
@@ -624,9 +628,9 @@ function battlePanel() {
   else if (k && !("watching" in view)) describeUnit(k);
 }
 
-function showInactivity(turns: number, engaged: boolean) {
+function showInactivity(turns: number, engaged: boolean, settings = view.battle.settings) {
   const gem = el("inactivity");
-  const limit = stalemateLimit(view.battle.settings);
+  const limit = stalemateLimit(settings);
   const lastChance = turns === limit - 1;
   gem.classList.toggle("unbroken", !engaged);
   gem.classList.toggle("last-chance", lastChance);
@@ -639,15 +643,19 @@ function showInactivity(turns: number, engaged: boolean) {
   gem.setAttribute("aria-valuetext", gem.title);
 }
 
+function drawMeter(battle: View["battle"]) {
+  const { front, settings: { coast } } = battle;
+  el("front").textContent = !coast ? "Last stand" : front ? `Front · ${front > 0 ? "Gold" : "Red"} +${Math.abs(front)} / ${coast}` : "Front · Even";
+  showInactivity(battle.inactiveTurns, hasProgress(battle), battle.settings);
+  el("meter").style.setProperty("--loss", Math.max(0, -front) / (coast || 1) * 100 + "%");
+  el("meter").style.setProperty("--gain", Math.max(0, front) / (coast || 1) * 100 + "%");
+}
+
 function render() {
   cancelDrag();
   automaticAt = null;
-  const { front, round, turn, result } = view.battle;
-  const { coast } = view.battle.settings;
-  el("front").textContent = !coast ? "Last stand" : front ? `Front · ${front > 0 ? "Gold" : "Red"} +${Math.abs(front)} / ${coast}` : "Front · Even";
-  showInactivity(view.battle.inactiveTurns, hasProgress(view.battle));
-  el("meter").style.setProperty("--loss", Math.max(0, -front) / (coast || 1) * 100 + "%");
-  el("meter").style.setProperty("--gain", Math.max(0, front) / (coast || 1) * 100 + "%");
+  const { round, turn, result } = view.battle;
+  drawMeter(view.battle);
   el("round").textContent = "Battle " + pad(round);
   const k = king(draft, view.playerSide);
   const order = !("watching" in view) && !view.deploying && !result && k && !automaticKing(k) && !("phase" in view && view.phase === "playback")
@@ -791,10 +799,59 @@ function renderSnapshot() {
   render();
 }
 
+// Borrow only the renderer. The finished match (including its rematch vote
+// and Practice rewind position) stays untouched while the viewer is open.
+function watchReplay(war: Replay) {
+  if (busy || playing || closeViewer) return;
+  const fromSetup = el("game").hidden;
+  if (!fromSetup && !view.replayKey) return;
+  const tools = el("sound").parentElement!;
+  keys.clear();
+  cancelDrag();
+  el("game").hidden = button("reset").hidden = false;
+  el("setup").hidden = el("join-room").hidden = tools.hidden = el("live-panel").hidden = true;
+  el("transport").hidden = el("viewer").hidden = false;
+  el("viewer-audio").append(el("sound"));
+  el("reset-label").textContent = "Exit replay";
+  el("game").classList.add("viewing");
+  board.inert = true;
+  buildField(war.settings, "gold");
+  window.scrollTo(0, 0);
+  const dispose = openViewer(war, sounds, frame => {
+    const snapshot = { ...frame, settings: war.settings, events: [] };
+    draft = frame.units;
+    fallen = frame.fallen;
+    pillars = frame.pillars;
+    boulders = frame.boulders;
+    drawMeter(snapshot);
+    drawBoard(snapshot);
+    drawReserve(snapshot);
+  }, () => closeViewer?.());
+  closeViewer = () => {
+    closeViewer = undefined;
+    dispose();
+    el("transport").hidden = el("viewer").hidden = true;
+    el("live-panel").hidden = tools.hidden = false;
+    tools.insertBefore(el("sound"), el("undo"));
+    el("game").classList.remove("viewing");
+    board.inert = false;
+    if (fromSetup) {
+      showSetup();
+      button("open-replay").click();
+    } else {
+      prepareScreen(undefined, true);
+      renderSnapshot();
+      el("actions").querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true });
+    }
+  };
+}
+
 // A phase push supersedes unfinished local animations, even in a background
 // tab. Serialise the cleanup before drawing the next snapshot.
 let drawing = Promise.resolve();
 function receive(code: string, state: PlayerMatchView | PublicMatchView, now: number, error?: string) {
+  if (closeViewer && view?.id === code && state.phase === "finished") return;
+  closeViewer?.();
   // A stale command may be declined just after the playback push. Both
   // snapshots describe the same turn, so keep its animation running.
   if (livePlayback && "phase" in view && view.id === code && view.phaseId === state.phaseId) return;
@@ -839,6 +896,7 @@ function receive(code: string, state: PlayerMatchView | PublicMatchView, now: nu
 }
 
 function exitRoom() {
+  closeViewer?.();
   livePlayback?.abort();
   drawing = drawing.then(() => {
     busy = false;
@@ -884,7 +942,7 @@ async function send(command: Command | { type: "new"; options: PracticeOptions }
     }
     return;
   }
-  if (creating) button("start").disabled = button("join-room").disabled = true;
+  if (creating) button("start").disabled = button("join-room").disabled = button("open-replay").disabled = true;
   try {
     const url = "/api/practice" + (creating ? (debug ? "?debug=1" : "") : "/" + view.id);
     const response = await fetch(url, command === "refresh" ? {} : {
@@ -927,7 +985,7 @@ async function send(command: Command | { type: "new"; options: PracticeOptions }
       : error instanceof Error ? error.message : "Please reload.";
   } finally {
     busy = false;
-    if (creating) button("start").disabled = button("join-room").disabled = false;
+    if (creating) button("start").disabled = button("join-room").disabled = button("open-replay").disabled = false;
     const next = pendingOrder;
     sendingOrder = pendingOrder = null;
     if (isOrder && next && view.battle.turn === previous.battle.turn) void send(next);
@@ -975,6 +1033,7 @@ button("replay").onclick = async () => {
 };
 el("undo").onclick = () => void send({ type: "rewind" });
 el("reset").onclick = () => {
+  if (closeViewer) return closeViewer();
   if (!("phase" in view)) return showSetup();
   if ("watching" in view || view.battle.result?.final || confirm("Leave the room and concede this war?")) void rooms.leave();
 };
@@ -984,6 +1043,6 @@ el("help").onclick = () => {
 };
 soundControl();
 scenery();
-setupReplayFiles();
+setupReplayFiles(watchReplay);
 const editRules = setupForm(options => void send({ type: "new", options }), (settings, side) => rooms.host(settings, side));
 const rooms = setupRooms(receive, exitRoom, editRules);

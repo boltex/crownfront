@@ -28,6 +28,8 @@ const files = new Map<string, [string, string]>([
   ["/client/playback.js", ["dist/client/playback.js", "text/javascript"]],
   ["/client/replay-files.js", ["dist/client/replay-files.js", "text/javascript"]],
   ["/client/read-replay.js", ["dist/client/read-replay.js", "text/javascript"]],
+  ["/client/timeline.js", ["dist/client/timeline.js", "text/javascript"]],
+  ["/client/viewer.js", ["dist/client/viewer.js", "text/javascript"]],
   ["/shared/replay.js", ["dist/shared/replay.js", "text/javascript"]],
   ["/client/lore.js", ["dist/client/lore.js", "text/javascript"]],
   ["/shared/board.js", ["dist/shared/board.js", "text/javascript"]],

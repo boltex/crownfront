@@ -155,6 +155,26 @@
           <svg id="paths" aria-hidden="true"></svg>
         </div>
       </div>
+      <section id="transport" aria-label="Replay controls" hidden>
+        <div id="scrub">
+          <div id="chapters" aria-hidden="true"></div>
+          <input id="seek" type="range" min="0" step="1" aria-label="War timeline">
+        </div>
+        <div id="transport-row">
+          <label><span class="speed-label">Speed</span><select id="speed" aria-label="Playback speed">
+            <option value=".25">¼×</option><option value=".5">½×</option><option value="1" selected>1×</option>
+            <option value="2">2×</option><option value="4">4×</option><option value="8">8×</option>
+          </select></label>
+          <div id="transport-buttons">
+            <button id="back-turn" aria-label="Previous turn" title="Previous turn · Shift + Left"><svg><use href="/icons.svg#turn-back"/></svg></button>
+            <button id="back-action" aria-label="Previous action" title="Previous action · Left"><svg><use href="/icons.svg#step-back"/></svg></button>
+            <button id="play-war" class="primary" title="Play or pause · Space"><svg><use href="/icons.svg#replay"/></svg></button>
+            <button id="next-action" aria-label="Next action" title="Next action · Right"><svg><use href="/icons.svg#step-back"/></svg></button>
+            <button id="next-turn" aria-label="Next turn" title="Next turn · Shift + Right"><svg><use href="/icons.svg#turn-back"/></svg></button>
+          </div>
+          <div id="viewer-audio"></div>
+        </div>
+      </section>
       <div id="reserve" role="group" aria-label="Reserve" hidden></div>
       <div class="tools">
         <span id="room-status" hidden role="status"></span>
@@ -163,7 +183,20 @@
         <button id="undo" disabled><svg aria-hidden="true"><use href="/icons.svg#rewind"/></svg>Rewind turn</button>
       </div>
     </section>
-    <aside>
+    <aside id="viewer" hidden>
+      <div class="ornament">War replay</div>
+      <h1 id="viewer-name"></h1>
+      <div id="battle-nav">
+        <button id="back-battle" aria-label="Previous battle" title="Previous battle">‹</button>
+        <select id="battle-list" aria-label="Jump to battle"></select>
+        <button id="next-battle" aria-label="Next battle" title="Next battle">›</button>
+      </div>
+      <div class="eyebrow"><span id="viewer-turn"></span><span id="viewer-action"></span></div>
+      <p id="viewer-note" role="status"></p>
+      <ol id="viewer-log" aria-label="Turn report"></ol>
+      <p id="viewer-keys">Space to play or pause · ← → step actions<br>Shift + ← → change turns · Home / End</p>
+    </aside>
+    <aside id="live-panel">
       <div class="eyebrow">
         <span id="round">Battle 01</span>
         <span id="turn" aria-live="polite" aria-atomic="true"></span>
@@ -200,6 +233,7 @@
       </details>
       <p id="file-version"></p>
     </div>
+    <button id="watch-file" class="primary" hidden><svg aria-hidden="true"><use href="/icons.svg#replay"/></svg>Watch replay</button>
     <form method="dialog">
       <button type="button" class="secondary" id="choose-replay">Choose another file</button>
       <button class="primary">Close</button>

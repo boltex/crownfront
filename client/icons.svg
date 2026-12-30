@@ -188,6 +188,9 @@
     <path fill="currentColor" fill-rule="evenodd" d="M24 4C11 4 5 11 5 22l3 6-1 5 7 2 2 8h4v-6h2v6h4v-6h2v6h4l2-8 7-2-1-5 3-6C43 11 37 4 24 4ZM11 18q-3 7 2 10 7 2 9-6Zm26 0-11 4q2 8 9 6 5-3 2-10ZM24 26l-4 8 4-1 4 1Z"/>
   </symbol>
   <symbol id="replay" viewBox="0 0 24 24"><path fill="currentColor" d="M6 3v18l15-9Z"/></symbol>
+  <symbol id="pause" viewBox="0 0 24 24"><path fill="currentColor" d="M5 4h5v16H5zM14 4h5v16h-5z"/></symbol>
+  <symbol id="step-back" viewBox="0 0 24 24"><path fill="currentColor" d="M4 4h2v16H4zM19 4v16L7 12Z"/></symbol>
+  <symbol id="turn-back" viewBox="0 0 24 24"><path fill="currentColor" d="M12 5v14L2 12ZM22 5v14L12 12Z"/></symbol>
   <symbol id="download" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></symbol>
   <symbol id="recording" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" d="M5 2h9l5 5v15H5ZM14 2v5h5"/><path fill="currentColor" d="M10 10v8l6-4Z"/></symbol>
   <symbol id="rewind" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M4 4v6h6M4 10a8 8 0 1 1 2 8"/></symbol>

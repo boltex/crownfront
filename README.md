@@ -57,7 +57,20 @@ The server records Practice and multiplayer wars automatically. On the final res
 
 On **New war**, select **Import replay** below the opponent choices. Pick a `.cfr` file to see the players, field size and counts of battles, turns and events. Expand **Battle results** to reveal the winner and advances. **Replay summary** reopens the last successful import in this tab until you reload the page. Use **Choose another file** to switch recordings. The browser checks the file locally without uploading it or changing your war settings.
 
-Import currently shows a summary. Full-war playback is planned. **Replay turn** in Practice still plays just the last turn.
+Choose **Watch replay** in the import summary or on the final results screen. The viewer uses the recorded board and actions, so it can play a finished war without running the AI or current combat rules. Playback starts at the first revealed formation and skips private deployment and thinking time. **Replay turn** in Practice still plays just the last turn.
+
+| Control | Effect |
+| --- | --- |
+| Play button or Space | Pause or continue. Play again restarts a finished replay. |
+| Left / Right | Step back or forward one action. |
+| Shift + Left / Right | Jump to the previous or next turn. |
+| Battle selector and arrows | Jump to the opening of a battle. |
+| Timeline | Drag to review a position. Diamonds mark new battles. |
+| Home / End | Jump to the first formation or final result. |
+| Speed | Choose ¼×, ½×, 1×, 2×, 4× or 8× the recorded pace. |
+| Exit replay or Escape | Return to the import summary or the finished game. |
+
+Seeking pauses playback. Opening the Field guide or switching tabs also pauses it. A replay opened from a multiplayer result is local to that browser. Other players can keep watching independently. A new live war takes priority when a rematch starts.
 
 Each recording includes the war name, public player names or Practice labels, sides, AI difficulty where applicable, settings, dates and result. Each turn starts with the spectator board and records the actions in resolution order. The server also saves the board after a front shift and at the end of the war, including any terrain that scrolls back into view.
 
@@ -178,6 +191,8 @@ The player view omits health, damage values and advance previews of army behavio
 | `server/replay.ts`     | Shared war recorder and in-memory archive for completed games                                         |
 | `client/read-replay.ts` | Local decompression, size limits and replay validation                                               |
 | `client/replay-files.ts` | Replay downloads, file selection and war summaries                                                 |
+| `client/timeline.ts`    | Indexing battles, turns and actions and reconstructing a position from its nearest turn start         |
+| `client/viewer.ts`      | Local replay controls, playback clock and turn report                                                |
 | `server/match.ts`      | In-memory two-player war with private commands, shared deadlines and playback                         |
 | `server/rooms.ts`      | Lobby, WebSocket rooms, admission, seat recovery, deadlines and rematches                             |
 | `server/network.ts`    | LAN address selection and subnet checks for HTTP and WebSocket connections                            |

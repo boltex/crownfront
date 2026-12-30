@@ -3,7 +3,7 @@ import { readReplay } from "./read-replay.js";
 
 const el = (id: string) => document.getElementById(id)!;
 
-export async function downloadReplay(key: string, button: HTMLButtonElement) {
+export async function requestReplay(key: string, button: HTMLButtonElement, watch?: (war: Replay) => void) {
   button.disabled = true;
   el("alert").textContent = "";
   try {
@@ -17,22 +17,43 @@ export async function downloadReplay(key: string, button: HTMLButtonElement) {
       if (button.isConnected) el("alert").textContent = message;
       return;
     }
+    const file = await response.blob();
+    if (watch) {
+      const replay = await readReplay(file);
+      if (button.isConnected) watch(replay);
+      return;
+    }
     const link = document.createElement("a");
-    link.href = URL.createObjectURL(await response.blob());
+    link.href = URL.createObjectURL(file);
     const stamp = new Date().toISOString().slice(0, 19).replaceAll(":", "").replace("T", "-");
     link.download = "Crownfront-" + stamp + ".cfr";
     document.body.append(link);
     link.click();
     link.remove();
     setTimeout(() => URL.revokeObjectURL(link.href), 30_000);
-  } catch {
-    if (button.isConnected) el("alert").textContent = "Could not download the replay. Check your connection.";
+  } catch (error) {
+    if (button.isConnected) el("alert").textContent = error instanceof Error && !(error instanceof TypeError)
+      ? error.message : "Could not load the replay. Check your connection.";
   } finally {
     button.disabled = false;
   }
 }
 
 const count = (n: number, label: string) => n.toLocaleString() + " " + label + (n === 1 ? "" : "s");
+
+export function playerLabel({ name, difficulty }: Replay["players"]["gold"]) {
+  return difficulty && difficulty !== "custom" ? (difficulty === "hard" ? "Hard AI" : "Easy AI") : name;
+}
+
+export function outcome({ winner, reason }: Replay["end"]["result"]) {
+  const winningSide = winner === "gold" ? "Gold" : "Red";
+  return {
+    draw: "Draw · Both kings fell", stalemate: "Draw · Stalemate",
+    sea: winningSide + " wins at the sea", regicide: winningSide + " wins by regicide",
+    capture: winningSide + " wins by capture", forfeit: winningSide + " wins by forfeit",
+    withdrawal: winningSide + " wins by withdrawal",
+  }[reason];
+}
 
 // Display only text from a local file. Keep results folded to avoid spoiling
 // the outcome, and never apply imported settings to the next live game.
@@ -42,22 +63,13 @@ function summarize(war: Replay) {
   el("file-status").textContent = new Date(war.startedAt).toLocaleString() +
     " · " + settings.width + " × " + settings.height + " field";
   for (const side of ["gold", "red"] as const) {
-    const { name, difficulty } = players[side];
-    el("file-" + side).textContent = difficulty && difficulty !== "custom"
-      ? (difficulty === "hard" ? "Hard AI" : "Easy AI") : name;
+    el("file-" + side).textContent = playerLabel(players[side]);
   }
   const actions = turns.reduce((sum, t) => sum + t.events.length, 0);
   el("file-stats").textContent = [count(end.board.round, "battle"), count(turns.length, "turn"), count(actions, "event")].join(" · ");
   el("file-version").textContent = (war.mode === "practice" ? "Practice" : "Multiplayer") +
     " · Crownfront " + war.gameVersion + " · Replay v" + war.formatVersion;
-  const { winner, reason } = end.result;
-  const winningSide = winner === "gold" ? "Gold" : "Red";
-  el("file-outcome").textContent = {
-    draw: "Draw · Both kings fell", stalemate: "Draw · Stalemate",
-    sea: winningSide + " wins at the sea", regicide: winningSide + " wins by regicide",
-    capture: winningSide + " wins by capture", forfeit: winningSide + " wins by forfeit",
-    withdrawal: winningSide + " wins by withdrawal",
-  }[reason];
+  el("file-outcome").textContent = outcome(end.result);
   const list = el("file-battles");
   list.replaceChildren();
   function battle(round: number, length: number, result: string) {
@@ -77,14 +89,20 @@ function summarize(war: Replay) {
   }
   (el("file-results") as HTMLDetailsElement).open = false;
   el("file-summary").hidden = false;
+  el("watch-file").hidden = false;
 }
 
-export function setupReplayFiles() {
+export function setupReplayFiles(watch: (war: Replay) => void) {
   const dialog = el("file-dialog") as HTMLDialogElement;
   const picker = el("replay-file") as HTMLInputElement;
   const open = el("open-replay");
   const choose = el("choose-replay") as HTMLButtonElement;
   let imported: Replay | undefined;
+  el("watch-file").onclick = () => {
+    if (!imported || choose.disabled) return;
+    dialog.close();
+    watch(imported);
+  };
   open.onclick = () => {
     if (!imported) return picker.click();
     summarize(imported);
@@ -98,6 +116,7 @@ export function setupReplayFiles() {
     choose.disabled = true;
     open.setAttribute("aria-busy", "true");
     el("file-summary").hidden = true;
+    el("watch-file").hidden = true;
     el("file-title").textContent = "Reading replay…";
     el("file-status").textContent = "";
     if (!dialog.open) dialog.showModal();
