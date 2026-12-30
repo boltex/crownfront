@@ -17,6 +17,7 @@ const files = new Map<string, [string, string]>([
   ["/client/audio.js", ["dist/client/audio.js", "text/javascript"]],
   ["/client/commands.js", ["dist/client/commands.js", "text/javascript"]],
   ["/client/playback.js", ["dist/client/playback.js", "text/javascript"]],
+  ["/client/lore.js", ["dist/client/lore.js", "text/javascript"]],
   ["/shared/board.js", ["dist/shared/board.js", "text/javascript"]],
   ["/shared/protocol.js", ["dist/shared/protocol.js", "text/javascript"]],
 ]);

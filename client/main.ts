@@ -455,7 +455,7 @@ for (const role of RECRUITS) {
   const tip = document.createElement("span");
   tip.id = "recruit-" + role;
   tip.setAttribute("role", "tooltip");
-  tip.textContent = title(role) + (recruitCount(role) > 1 ? " ×" + recruitCount(role) : "");
+  tip.textContent = lore[role];
   tip.hidden = true;
   const offer = document.createElement("button");
   const count = recruitCount(role);

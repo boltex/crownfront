@@ -972,6 +972,15 @@ test("HTTP serves only published assets and rejects malformed, oversized and dup
     }
   }
   assert.equal((await fetch(root + "/server/main.ts")).status, 404);
+  const scripts = ["/client/main.js"];
+  for (const path of scripts) {
+    const res = await fetch(root + path);
+    assert.equal(res.status, 200, path + " is imported by the browser but not served");
+    for (const [, specifier] of (await res.text()).matchAll(/\bfrom\s+["'](\.[^"']+)["']/g)) {
+      const next = new URL(specifier!, root + path).pathname;
+      if (!scripts.includes(next)) scripts.push(next);
+    }
+  }
   const post = (url: string, body: string) => fetch(url, {
     method: "POST", headers: { "content-type": "application/json" }, body,
   });
