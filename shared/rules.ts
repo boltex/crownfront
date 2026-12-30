@@ -1,7 +1,7 @@
 import { at, home, inside, king, other, steps } from "./board.js";
 import { traits } from "./traits.js";
 import type { Cadaver, Cell, LightningArc, Order, Piece, Role, Side } from "./board.js";
-import { fieldCells, type FieldSize } from "./settings.js";
+import { fieldCells, type FieldSize, type WarSettings } from "./settings.js";
 import type { Pools } from "./protocol.js";
 import * as stats from "./stats.js";
 import { distanceSquared, nearest, retreat, walk, walkToEdge } from "./tactics.js";
@@ -27,7 +27,8 @@ type Actor = Readonly<Piece & {
   possession?: { readonly ghost: Piece };
 }>;
 type Field = {
-  readonly settings: FieldSize;
+  readonly settings: WarSettings;
+  readonly front: number;
   readonly units: readonly Actor[];
   readonly coins: Readonly<Record<Side, number>>;
   readonly fallen: readonly Readonly<Cadaver>[];

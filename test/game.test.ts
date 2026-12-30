@@ -460,6 +460,65 @@ test("a wounded last knight can retreat into reserve without ending the battle",
   assert.equal(n.result, undefined);
 });
 
+test("only the army backed against the sea loses its route to reserve", () => {
+  for (const side of ["gold", "red"] as const) {
+    const gold = unit("gold", "mercenary", 0, 3);
+    const red = unit("red", "mercenary", WIDTH - 1, 3);
+    gold.hp[0] = red.hp[0] = retreatHP.standard[0] - 1;
+    const b = flank(gold, red);
+    b.front = side === "gold" ? -COAST : COAST;
+    const n = resolve(b, hold(b));
+    const stranded = side === "gold" ? gold : red;
+    const to = { x: stranded.x, y: side === "gold" ? 2 : 4 };
+    assert.deepEqual(n.units.find(u => u.id === stranded.id), { ...stranded, ...to });
+    assert.deepEqual(n.reserve.map(u => u.side), [other(side)]);
+    assert.deepEqual(n.events.reduce(afterEvent, b.units.map(visible)), n.units.map(visible));
+    assert.equal(n.inactiveTurns, 1);
+    assert.equal(n.result, undefined);
+  }
+});
+
+test("a retreating follower takes the other sidestep when a pillar blocks the preferred one", () => {
+  const fighter = unit("gold", "mercenary", 0, 3);
+  fighter.hp[0] = retreatHP.standard[0] - 1;
+  const b = flank(fighter);
+  b.front = -COAST;
+  b.pillars = [{ x: 0, y: 2 }];
+  assert.deepEqual(rules.mercenary(fighter, b), { kind: "move", to: { x: 0, y: 4 } });
+});
+
+test("at zero coast both fast retreats use the second step to run along the shore", () => {
+  const fairy = unit("gold", "fairy", 1, 2);
+  const beast = unit("red", "beast", WIDTH - 2, 4);
+  fairy.hp[0] = retreatHP.standard[0] - 1;
+  beast.hp[0] = retreatHP.beast - 1;
+  const b = flank(fairy, beast);
+  b.settings = { ...b.settings, coast: 0 };
+  const n = resolve(b, hold(b));
+  assert.deepEqual(n.events.flatMap(e => e.kind === "move" ? [e.to] : []), [
+    { x: 0, y: 2 }, { x: 0, y: 1 }, { x: WIDTH - 1, y: 4 }, { x: WIDTH - 1, y: 5 },
+  ]);
+  assert.deepEqual(n.events.reduce(afterEvent, b.units.map(visible)), n.units.map(visible));
+  const next = resolve(n, hold(n));
+  // Both Kings block the preferred direction. Each follower doubles back.
+  assert.deepEqual(next.events.map(e => e.kind), ["hold", "hold", "move", "move", "move", "move"]);
+  assert.equal(next.reserve.length, 0);
+  assert.equal(next.inactiveTurns, 2);
+});
+
+test("a fighter trapped between a pillar and an ally holds, then fights again after healing", () => {
+  const fighter = unit("gold", "mercenary", 0, 3);
+  fighter.hp[0] = retreatHP.standard[0] - 1;
+  const b = position(unit("gold", "king", 0, 0), unit("red", "king", 1, 3),
+    fighter, unit("gold", "healer", 0, 4, 2));
+  b.front = -COAST;
+  b.pillars = [{ x: 0, y: 2 }];
+  const n = resolve(b, hold(b));
+  assert.deepEqual(n.events.map(e => e.kind), ["hold", "hold", "hold", "heal"]);
+  const next = resolve(n, hold(n));
+  assert.ok(next.events.some(e => e.kind === "hit" && e.actor.id === fighter.id));
+});
+
 test("withdrawal stops the queue, shifts survivors, banks the winner's stragglers and kills the loser's", () => {
   for (const winner of ["gold", "red"] as const) {
     const b = flank(unit("gold", "knight", 7, 3), unit("gold", "archer", 2, 2, 2),
@@ -3243,6 +3302,19 @@ test("survivors keep their order ahead of all reserves, even when earlier slots 
     assert.ok(place(next, side, k.id, { x, y: 4 }));
     assert.deepEqual(initiative(next).map(u => u.id), [k.id, third.id, second.id, recruit.id, first.id]);
   }
+});
+
+test("a Ghost cannot steal a follower through its own shoreline", () => {
+  const host = unit("red", "mercenary", 0, 3);
+  host.hp[0] = retreatHP.standard[0] - 1;
+  const b = flank(unit("gold", "ghost", 0, 2), host);
+  b.front = -COAST;
+  b.first = "gold";
+  const n = resolve(b, hold(b));
+  assert.deepEqual(n.events.slice(2).map(e => e.kind), ["possess", "move", "eject", "move"]);
+  assert.deepEqual(n.events.flatMap(e => e.kind === "move" ? [e.to] : []), [{ x: 0, y: 2 }, { x: 1, y: 2 }]);
+  assert.equal(n.units.find(u => u.id === host.id)?.side, "red");
+  assert.equal(n.reserve.length, 0);
 });
 
 test("a retreating host joins the Ghost's reserve permanently with a new initiative slot", () => {

@@ -1,7 +1,7 @@
-import { at, home, inside } from "./board.js";
+import { at, atSea, home, inside } from "./board.js";
 import type { Cell, Piece, Side } from "./board.js";
 
-import type { FieldSize } from "./settings.js";
+import type { FieldSize, WarSettings } from "./settings.js";
 
 // Pick targets by straight-line distance. Rules use steps() for attack and spell range.
 export const distanceSquared = (a: Cell, b: Cell) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
@@ -42,7 +42,10 @@ export function walkToEdge(actor: Cell, side: Side, field: Terrain): Movement {
   return walk(actor, { x: home(side, field.settings), y: actor.y }, field);
 }
 
-export function retreat(actor: Piece, field: Terrain): Movement {
-  if (actor.x === home(actor.side, field.settings)) return { kind: "withdraw" };
-  return walkToEdge(actor, actor.side, field);
+export function retreat(actor: Piece, field: Terrain & { front: number; settings: WarSettings }): Movement {
+  if (actor.x !== home(actor.side, field.settings)) return walkToEdge(actor, actor.side, field);
+  if (actor.role === "king" || !atSea(field.front, actor.side, field.settings)) return { kind: "withdraw" };
+  // Aim beyond the shore so walk tries its usual sidesteps when the sea blocks the exit.
+  const beyond = actor.x + (actor.side === "gold" ? -1 : 1);
+  return walk(actor, { x: beyond, y: actor.y }, field);
 }

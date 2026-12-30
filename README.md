@@ -136,7 +136,9 @@ Faded crossbones mark a square with a body on it. Skeletons, Ghosts, Fairies, Au
 
 **Incoming boulders.** Watch the ground after a Catapult fires. If a king withdraws before the boulder lands, its shadow moves with the terrain and stays visible during deployment. You can still place pieces there.
 
-By default each coast is five columns from the original front. A full advance in the opening battle can take you straight to the coast. You can still fight back when you reach it. The red arrow at the coast is available from the first command, even before the diamond resets. Entering the sea surrenders the war.
+**Last stand.** By default each coast is five columns from the original front. A full advance in the opening battle can take you straight to the coast. With the sea at your back, retreating followers run along the shoreline and hold only when both directions are blocked. They can resume fighting if healed. At zero coast distance, both armies face this restriction from the start.
+
+Only the King can choose to enter the sea. The red arrow at the coast is available from the first command, even before the diamond resets. Entering the sea surrenders the war.
 
 **A quick first experiment** — Buy two Knights. Place one on E4 and leave the other in reserve. Begin battle with your king still in reserve to have it appear at A4. Hold until the first hit and watch for the withdrawal arrow. If you withdraw, choose **Deploy next battle** to see which pieces held their ground, how many columns opened up and how much the levy added to your purse.
 
