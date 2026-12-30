@@ -21,6 +21,8 @@ The server loads the client and game rules together at startup. After editing th
 
 ## Set up a war
 
+Choose **Gold** (default) or **Red** above the field preview. Gold always starts on the left and Red on the right. The board and controls keep the same orientation. Gold acts first on turn one.
+
 Choose **Easy** or **Hard** under the field preview. Both use the same rules and the budgets you set. Change the field to preview its size, starting pillars and distance between the seas. The crowns mark the automatic starting squares. You can place your king anywhere in your half during the opening deployment.
 
 | Setting                 | Default    | Choices                                                                         |
@@ -35,24 +37,24 @@ Choose **Easy** or **Hard** under the field preview. Both use the same rules and
 | King commands           | 5 seconds  | 2, 3, 5, 8, 10 or 15 seconds, or unlimited                                      |
 | Action duration         | 400 ms     | 100–800 ms in 100 ms steps                                                      |
 
-Both coin settings start linked. Click a chain to change Gold and Red independently. Linking again copies Gold’s amount to Red. Settings apply for the whole war. **New war** returns to setup with the last choices. **Restore defaults** resets the eight war settings and selects Easy, or Custom if you started the server with opponent options.
+Both coin settings start linked. Click a chain to change Gold and Red independently. Linking again copies Gold’s amount to Red. Settings apply for the whole war. **New war** returns to setup with the last choices. **Restore defaults** restores Gold and the eight war settings, then selects Easy, or Custom if you started the server with opponent options.
 
 ## Play your first battle with the defaults
 
-1. **Recruit.** You lead Gold on the left. Your army starts in reserve. Two neutral pillars stand on the field. Your king is free and waits in the reserve below the board. You start with **12 coins** by default. Each purchase costs one coin. Hover over or focus a recruit to read its tale. Buying a wolf gives you two wolves to place independently. You can buy any mix, including several of the same kind. Red pays from its own purse.
-2. **Deploy.** You have **45 seconds** before each battle. Choose a reserve icon or buy a follower, then click a free square in the highlighted zone. Gold starts with A–E on the default field. The selected icon follows your pointer over valid squares. Buying a pair selects the rightmost wolf first. After each placement, selection moves one icon left, wrapping to the right end of the reserve. You can choose another icon at any time. Click a piece you just placed to pick it up again for free. Survivors (◆) stay fixed. Pillars block placement and ordinary movement.
+1. **Recruit.** Your army starts in reserve. Two neutral pillars stand on the field. Your king is free and waits in the reserve below the board. You start with **12 coins** by default. Each purchase costs one coin. Hover over or focus a recruit to read its tale. Buying a wolf gives you two wolves to place independently. You can buy any mix, including several of the same kind. The opposing army pays from its own purse.
+2. **Deploy.** You have **45 seconds** before each battle. Choose a reserve icon or buy a follower, then click a free square in the highlighted zone. On the default field, Gold starts in A–E and Red in F–J. The selected icon follows your pointer over valid squares. Buying a pair selects the rightmost wolf first. After each placement, selection moves one icon left, wrapping to the right end of the reserve. You can choose another icon at any time. Click a piece you just placed to pick it up again for free. Survivors (◆) stay fixed. Pillars block placement and ordinary movement.
 
    **Placement sets activation order.** Both Kings act first. Each army's surviving followers keep their relative order, followed by reinforcements in the order you place them. The numbers on your pieces show that sequence until battle begins. You can place the two Wolves at different points in the sequence.
 
    **Drag** a movable piece to an open square or onto another movable ally to swap. Both keep their numbers. Drop outside the zone or press Escape to cancel. **Tap or click** to return a piece to reserve. Placing it again sends it to the end of the follower sequence. The King always keeps royal priority.
 
-3. **Begin battle** ends private deployment early. Both sides see each other’s new placements only when battle begins, whether you press the button or time runs out. Fixed survivors stay visible throughout. Any missing king takes the nearest open rear square, starting the search at A4 for Gold. Unplaced followers stay in reserve.
+3. **Begin battle** ends private deployment early. Both sides see each other’s new placements only when battle begins, whether you press the button or time runs out. Fixed survivors stay visible throughout. Any missing king takes the nearest open rear square, starting the search at A4 for Gold or J4 for Red on the default field. Unplaced followers stay in reserve.
 4. **Command.** Tap a marked square to step, an adjacent enemy to strike, an ally marked **⇄** to swap places, or your king to select **Hold**. You can change the highlighted choice. Press **Enter** or tap the same square again to confirm.
 5. **Watch and listen.** Both kings commit their orders together. Most actions take 0.4 seconds by default and have a short sound cue. A fallen king gets a separate crown animation lasting twice your chosen action time. Use the speaker below the board to mute or restore effects. Gold opens the first turn. The lead alternates. The turn report shows what just happened. Discover the pieces through play. The **Field guide** contains stories from the kingdom.
 6. **Experiment.** During playback, **Pause after action** stops at the next action boundary; **Next action** advances one action, and **Resume playback** continues. In untimed play, **Replay turn** shows the same sequence at half speed. **Skip playback** goes straight to the outcome, even while paused. **Rewind turn** takes you back one turn so you can try another choice, even after defeat. You can undo up to 100 turns within the current battle.
 7. **Try the clock.** In **New war**, choose a time under **King commands**. Each light along the top of the board represents one second. Your latest valid order stands when the lights go out. Without an order, your king holds. The next countdown starts when playback finishes or you skip it. Rewind switches that battle to untimed play. The next battle uses the original setting.
 
-After a battle, **Quick rematch** starts a fresh war with the same settings and difficulty. Easy recruits again and Hard draws another opening, which can repeat by chance.
+After a battle, **Quick rematch** starts a fresh war with the same side, settings and difficulty. Easy recruits again and Hard draws another opening, which can repeat by chance.
 
 **Make way for your King!** Only a king can order a swap. Choose an adjacent ally, including diagonally, by tapping or using the usual movement keys. The ally keeps its activation and acts from the king’s old square. If the opposing king strikes that square after the swap, the ally takes the blow. A friendly Catapult or a Ghost inside a pillar cannot make way. The practice king can also swap while retreating.
 
@@ -60,9 +62,9 @@ After a battle, **Quick rematch** starts a fresh war with the same settings and 
 
 **Possession.** A Ghost makes an adjacent enemy take one immediate bonus action for the Ghost’s army. The Ghost then emerges and the host keeps its normal turn. A possessed king’s token changes sides during the bonus action while the crown keeps its original colour. You still choose your next order.
 
-**Easy.** Red spends a random amount from one coin up to its remaining budget when it can recruit. It picks random followers and deploys them and returning reserves on open squares. Its king starts at the centre of its rear column (J4 by default) or the closest available square. It strikes an adjacent enemy, including diagonally, favouring your king. It tries to retreat when badly wounded or when your fighters close in with a clear numerical advantage. If the way home is blocked, it fights back. It looks for a safer square when a boulder is incoming. With no threat or target, it holds.
+**Easy.** The computer spends a random amount from one coin up to its remaining budget when it can recruit. It picks random followers and deploys them and returning reserves on open squares. Its king starts at the centre of its rear column (A4 for Gold or J4 for Red by default) or the closest available square. It strikes an adjacent enemy, including diagonally, favouring your king. It tries to retreat when badly wounded or when your fighters close in with a clear numerical advantage. If the way home is blocked, it fights back. It looks for a safer square when a boulder is incoming. With no threat or target, it holds.
 
-**Hard.** Red draws one of the eight original opening formations, then uses the Smart King and Smart reinforcements. The King considers possible replies to each order and plays out the entire turn before choosing. It can swap allies into combat, seek a way home and fight on at the coast. It never chooses to jump into the sea. To try this opponent in Arena, use `--red smart --red-opening mix`.
+**Hard.** The computer draws one of the eight original opening formations, then uses the Smart King and Smart reinforcements. The King considers possible replies to each order and plays out the entire turn before choosing. It can swap allies into combat, seek a way home and fight on at the coast. It never chooses to jump into the sea. To try this opponent in Arena, use `--red smart --red-opening mix`.
 
 **Custom.** Launching the server with `--smart`, `--opening` or `--reinforcements` adds a preselected Custom option alongside Easy and Hard. For example, `npm.cmd start -- --smart` pairs the Smart King with random opening recruitment. Add `--opening mix` to draw a hand-designed opening for each new war or rematch, or use `--opening battery` to face the same opening repeatedly. Choosing Easy or Hard uses that level's usual behaviour for the new war.
 
@@ -90,7 +92,7 @@ Hits count, including hits absorbed by armour and boulders that land on a piece.
 
 **Capture** wins the war immediately when a possessed king leaves the field through the opposing army’s rear edge. Reaching the last column still leaves a chance to escape.
 
-You can always move back toward column A. Once withdrawal is available, press **Left** or **4** from column A, or click the **←** beside your king. Confirm with **Enter** or a second tap on the arrow. A successful withdrawal ends the battle on the spot. Red withdraws through its own rear column, J on the default field.
+Once withdrawal is available, move your king to its home edge and select the outward arrow beside it. For Gold, press **Left** or **4** from column A. For Red, press **Right** or **6** from the last column (J on the default field). Confirm with **Enter** or a second tap on the arrow. A successful withdrawal ends the battle on the spot.
 
 The victor gains ground based on its furthest surviving piece, with a minimum of one square. Watch the field slide. Pieces cut off beyond the edge go to the winner’s reserve or die if they belong to the defeated side. Survivors marked **◆** keep their ground and their wounds. Returning reserves marked **R** recover and can be placed again for free. Unspent coins carry over.
 

@@ -20,10 +20,16 @@
     <section class="preview" aria-labelledby="new-title">
       <div class="ornament">Practice</div>
       <h1 id="new-title">New war</h1>
-      <div class="preview-teams">
-        <span class="gold"><svg aria-hidden="true"><use href="/icons.svg#king"/></svg>Gold <small>You</small></span>
-        <span id="dimensions"></span>
-        <span class="red"><small>AI</small> Red<svg aria-hidden="true"><use href="/icons.svg#king"/></svg></span>
+      <div class="preview-teams" id="seats" role="radiogroup" aria-label="Play as">
+        <label class="gold">
+          <input type="radio" name="playerSide" value="gold" aria-label="Play as Gold" checked>
+          <svg aria-hidden="true"><use href="/icons.svg#king"/></svg>Gold <small id="gold-preview">You</small>
+        </label>
+        <div><small>Play as</small><span id="dimensions"></span></div>
+        <label class="red">
+          <small id="red-preview">AI</small> Red<svg aria-hidden="true"><use href="/icons.svg#king"/></svg>
+          <input type="radio" name="playerSide" value="red" aria-label="Play as Red">
+        </label>
       </div>
       <div id="miniature" aria-hidden="true"></div>
       <div class="continent" aria-hidden="true">
@@ -75,7 +81,7 @@
   <main id="game" hidden>
     <section class="field" aria-label="Battlefield">
       <div class="score">
-        <div class="team gold"><svg aria-hidden="true"><use href="/icons.svg#king"/></svg><div>Gold<small>You</small></div></div>
+        <div class="team gold"><svg aria-hidden="true"><use href="/icons.svg#king"/></svg><div>Gold<small id="gold-seat">You</small></div></div>
         <div class="track">
           <span id="front">Front · Even</span>
           <div id="meter">
@@ -84,7 +90,7 @@
             <i class="gain"></i>
           </div>
         </div>
-        <div class="team red"><div>Red<small id="rival">Opponent</small></div><svg aria-hidden="true"><use href="/icons.svg#king"/></svg></div>
+        <div class="team red"><div>Red<small id="red-seat">Opponent</small></div><svg aria-hidden="true"><use href="/icons.svg#king"/></svg></div>
       </div>
       <div class="frame">
         <div id="clock" hidden role="progressbar" aria-label="Time left to order your king" aria-valuemin="0">

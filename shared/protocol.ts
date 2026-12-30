@@ -3,8 +3,9 @@ import type { Cell, Deployment, Event, Follower, Mobilization, Order, Piece, Res
 import type { WarSettings } from "./settings.js";
 
 export const SHIFT_MS = 500;
-// Practice opponents are a session choice, separate from the rules of the war.
+// The practice seat and opponent are session choices, separate from the rules of the war.
 export type Difficulty = "easy" | "hard" | "custom";
+export type PracticeOptions = { settings: WarSettings; difficulty: Difficulty; playerSide: Side };
 export type Pools = [number, number, number, number];
 export type Command =
   | { type: "buy"; role: Follower }
@@ -24,6 +25,7 @@ export type VisibleUnit = Piece & {
 };
 export type View = {
   id: string;
+  playerSide: Side;
   difficulty: Difficulty;
   version: number;
   battle: {
@@ -31,7 +33,8 @@ export type View = {
     mobilization: Mobilization;
     units: VisibleUnit[];
     reserve: VisibleUnit[];
-    coins: { gold: number; red?: number };
+    // Only the local purse is visible during deployment.
+    coins: Partial<Record<Side, number>>;
     fallen: Cell[];
     pillars: Cell[];
     boulders: Cell[];

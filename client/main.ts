@@ -1,9 +1,9 @@
 import {
-  at, atSea, automaticKing, bouldersAfter, breaksStalemate, deploymentSpace, fallenAfter, FOLLOWER_COST, hasProgress, inDeploymentZone, inside, king, legal, owner,
+  at, atSea, automaticKing, bouldersAfter, breaksStalemate, deploymentSpace, fallenAfter, FOLLOWER_COST, hasProgress, home, inDeploymentZone, inside, king, legal, other, owner,
   pillarsAfter, recruitCount, RECRUITS, ROLES, same, square, steps
 } from "../shared/board.js";
 import type { Cell, Order } from "../shared/board.js";
-import type { Command, Difficulty, View, VisibleUnit } from "../shared/protocol.js";
+import type { Command, PracticeOptions, View, VisibleUnit } from "../shared/protocol.js";
 import { fieldCells, stalemateLimit } from "../shared/settings.js";
 import type { WarSettings } from "../shared/settings.js";
 import { setupForm } from "./setup.js";
@@ -85,7 +85,6 @@ let cells: { cell: Cell; button: HTMLButtonElement }[] = [];
 let navigating = false;
 // Use the same SVG as the actual token. The cursor never intercepts a click.
 const placementCursor = document.createElement("span");
-placementCursor.className = "token gold placement-cursor";
 placementCursor.setAttribute("aria-hidden", "true");
 function pointAt(cell: HTMLButtonElement, x = "50%", y = "50%") {
   if (placementCursor.parentElement !== cell) cell.append(placementCursor);
@@ -95,12 +94,14 @@ function pointAt(cell: HTMLButtonElement, x = "50%", y = "50%") {
 
 function buildField({ width, height, orderSeconds }: WarSettings) {
   const field = el("game");
+  field.dataset.side = view.playerSide;
+  placementCursor.className = "token " + view.playerSide + " placement-cursor";
   field.style.setProperty("--columns", String(width));
   field.style.setProperty("--rows", String(height));
   el("paths").setAttribute("viewBox", "0 0 " + width * 100 + " " + height * 100);
   el("pieces").replaceChildren();
   board.replaceChildren();
-  cursorIndex = width * Math.floor((height - 1) / 2) + 1;
+  cursorIndex = width * Math.floor((height - 1) / 2) + (view.playerSide === "gold" ? 1 : width - 2);
   cells = fieldCells({ width, height }).map((cell, i) => {
     const button = document.createElement("button");
     button.tabIndex = -1;
@@ -151,12 +152,12 @@ function selectedOrder() {
 }
 
 function confirmOrder() {
-  const k = king(view.battle.units, "gold")!;
+  const k = king(view.battle.units, view.playerSide)!;
   void send({ type: "order", order: selectedOrder() ?? { x: k.x, y: k.y }, confirm: true });
 }
 
 function tapOrder(order: Order) {
-  if (!legal(view.battle, "gold", order)) return;
+  if (!legal(view.battle, view.playerSide, order)) return;
   if (sameOrder(selectedOrder(), order)) confirmOrder();
   else void send({ type: "order", order });
 }
@@ -168,7 +169,7 @@ withdraw.onclick = () => {
 };
 
 const keys = new KingKeys(order => {
-  if (legal(view.battle, "gold", order)) void send({ type: "order", order });
+  if (legal(view.battle, view.playerSide, order)) void send({ type: "order", order });
 }, confirmOrder);
 
 // Capture king commands even when focus is outside the board.
@@ -187,8 +188,8 @@ document.addEventListener("keydown", e => {
     if (e.target === withdraw && e.repeat) e.preventDefault();
     return;
   }
-  const k = king(draft, "gold");
-  if (!k || automaticKing(k) || !keys.keyDown(k, e)) return;
+  const k = king(draft, view.playerSide);
+  if (!k || automaticKing(k) || !keys.keyDown(k, e, view.playerSide, view.battle.settings)) return;
   e.preventDefault();
   e.stopPropagation();
   board.classList.add("keyboard-order");
@@ -232,7 +233,7 @@ function previewDrop(event: PointerEvent) {
   drag.swap = undefined;
   drag.target = target?.button;
   if (!target || same(drag.unit, target.cell)) return;
-  const command = dropAt(view.battle, drag.unit, target.cell);
+  const command = dropAt(view.battle, drag.unit, target.cell, view.playerSide);
   target.button.classList.add(command ? "drop-target" : "drop-blocked");
   // Show the exchange without covering the other follower or its number.
   const other = command && at(draft, target.cell);
@@ -267,10 +268,10 @@ board.onpointerleave = () => placementCursor.remove();
 function choose(cell: Cell) {
   if (!view || (busy && !sendingOrder) || playing || view.battle.result) return;
   if (view.deploying) {
-    const command = placementAt(view.battle, cell, selection.id);
+    const command = placementAt(view.battle, cell, selection.id, view.playerSide);
     if (command) return void send(command);
     const unit = at(draft, cell);
-    if (unit?.side === "gold" && unit.source === "survivor") describeUnit(unit);
+    if (unit?.side === view.playerSide && unit.source === "survivor") describeUnit(unit);
   } else tapOrder(cell);
 }
 
@@ -280,7 +281,7 @@ function drawBoard() {
   navigating = deploying;
   cells[cursorIndex]!.button.tabIndex = navigating ? 0 : -1;
   if (navigating) board.classList.remove("keyboard-order");
-  const royal = king(draft, "gold");
+  const royal = king(draft, view.playerSide);
   const commander = !deploying && !playing && !battle.result && royal && !automaticKing(royal) ? royal : undefined;
   board.setAttribute("aria-label", playing || battle.result ? "Board" : deploying
     ? "Board. Use arrows to navigate and Enter to place a piece or return it to reserve."
@@ -291,9 +292,9 @@ function drawBoard() {
     placementCursor.innerHTML = icon(ready.role);
   }
   if (!deploying) placementCursor.remove();
-  withdraw.hidden = !commander || !legal(view.battle, "gold", "withdraw");
+  withdraw.hidden = !commander || !legal(view.battle, view.playerSide, "withdraw");
   if (commander && !withdraw.hidden) {
-    const sea = atSea(battle.front, "gold", battle.settings);
+    const sea = atSea(battle.front, view.playerSide, battle.settings);
     withdraw.hidden = false;
     withdraw.style.top = (commander.y + .5) * 100 / height + "%";
     withdraw.classList.toggle("danger", sea);
@@ -336,10 +337,10 @@ function drawBoard() {
     }
     const active = commander && u === commander;
     const pillar = at(pillars, cell);
-    const placement = deploying ? placementAt(battle, cell, selection.id) : undefined;
-    const outsideZone = deploying && !inDeploymentZone(battle, "gold", cell);
-    const choice = !playing && !deploying && !battle.result && legal(view.battle, "gold", cell);
-    const swap = choice && !active && u?.side === "gold";
+    const placement = deploying ? placementAt(battle, cell, selection.id, view.playerSide) : undefined;
+    const outsideZone = deploying && !inDeploymentZone(battle, view.playerSide, cell);
+    const choice = !playing && !deploying && !battle.result && legal(view.battle, view.playerSide, cell);
+    const swap = choice && !active && u?.side === view.playerSide;
     button.className = ["cell", (cell.x + cell.y) % 2 ? "dark" : "",
       outsideZone ? "outside-zone" : "",
       pillar && !u ? "blocked" : placement?.to ? "available" : placement ? "returnable" : "",
@@ -348,7 +349,7 @@ function drawBoard() {
     const identity = u?.role === "king" && u.possessed ? owner(u) + " king fighting for " + u.side : u?.side + " " + u?.role;
     const info = (pillar ? " · Pillar" : "") + (u ? " · " + identity + (deploying ? " · " + u.source : "") : "");
     const label = location + info + (u?.asleep ? " · Asleep" : "") + (u?.possessed ? " · Possessed" : "") +
-      (u?.activation ? " · Gold follower " + u.activation + " in activation order" : "") +
+      (u?.activation ? " · " + title(view.playerSide) + " follower " + u.activation + " in activation order" : "") +
       (count ? " · " + count + " fallen" : "") +
       (outsideZone ? " · Outside deployment zone" : placement?.to === null ? " · Return to reserve" : "") +
       (choice ? active ? " · Hold" : swap ? " · Swap with king" : u ? " · Strike" : " · Step" : "");
@@ -426,7 +427,7 @@ function drawReserve() {
   tray.hidden = !deploying && !battle.reserve.length;
   tray.replaceChildren();
   for (const unit of battle.reserve) {
-    if (deploying && unit.side !== "gold") continue;
+    if (deploying && unit.side !== view.playerSide) continue;
     const item = document.createElement(deploying ? "button" : "span");
     item.className = "reserve-unit " + unit.side;
     item.innerHTML = icon(unit.role);
@@ -486,18 +487,21 @@ document.addEventListener("keydown", event => {
 function deployment() {
   el("phase").textContent = "Deploy your pieces";
   const { coins, reserve } = view.battle;
+  const balance = coins[view.playerSide]!;
   const ready = reserve.find(u => u.id === selection.id);
-  el("purse").innerHTML = icon("coin") + coins.gold + (coins.gold === 1 ? " coin" : " coins");
-  for (const offer of el("offers").querySelectorAll("button")) offer.disabled = coins.gold < FOLLOWER_COST;
-  const { columns, levy } = view.battle.mobilization.gold;
-  const zone = columns === 1 ? "column A" : "columns A–" + String.fromCharCode(64 + columns);
-  const full = deploymentSpace(view.battle, "gold") === 0;
-  const instruction = full && !king(draft, "gold") ? "The last open square is reserved for your king."
+  el("purse").innerHTML = icon("coin") + balance + (balance === 1 ? " coin" : " coins");
+  for (const offer of el("offers").querySelectorAll("button")) offer.disabled = balance < FOLLOWER_COST;
+  const { columns, levy } = view.battle.mobilization[view.playerSide];
+  const start = view.playerSide === "gold" ? 0 : view.battle.settings.width - columns;
+  const first = String.fromCharCode(65 + start);
+  const zone = columns === 1 ? "column " + first : "columns " + first + "–" + String.fromCharCode(64 + start + columns);
+  const full = deploymentSpace(view.battle, view.playerSide) === 0;
+  const instruction = full && !king(draft, view.playerSide) ? "The last open square is reserved for your king."
     : full ? "Deployment zone full. Extra recruits stay in reserve."
       : ready ? "Deploy in " + zone + "."
-        : coins.gold >= FOLLOWER_COST ? "Recruit for " + zone + " or begin battle." : "Your reserve is empty.";
-  const fixed = draft.some(u => u.side === "gold" && u.source === "survivor");
-  const placed = draft.some(u => u.side === "gold" && u.source !== "survivor");
+        : balance >= FOLLOWER_COST ? "Recruit for " + zone + " or begin battle." : "Your reserve is empty.";
+  const fixed = draft.some(u => u.side === view.playerSide && u.source === "survivor");
+  const placed = draft.some(u => u.side === view.playerSide && u.source !== "survivor");
   el("hint").textContent = (levy ? "Homeland levy +" + levy + ". " : "") + instruction +
     (draft.some(u => u.activation) ? " Placement sets activation order." : "") +
     (placed ? " Drag to move or swap. Tap to return to reserve." : "") +
@@ -507,15 +511,15 @@ function deployment() {
     soundControl();
     void send({ type: "deploy" });
   });
-  const note = king(draft, "gold")
+  const note = king(draft, view.playerSide)
     ? "Unspent coins and reserves carry over."
     : "An unplaced king starts at the rear when battle begins.";
   el("actions").insertAdjacentHTML("beforeend", '<p class="muster-note">' + note + "</p>");
 }
 
 function orderLabel(order: Order | null) {
-  if (order === "withdraw") return atSea(view.battle.front, "gold", view.battle.settings) ? "Surrender" : "Withdraw";
-  const k = king(draft, "gold")!;
+  if (order === "withdraw") return atSea(view.battle.front, view.playerSide, view.battle.settings) ? "Surrender" : "Withdraw";
+  const k = king(draft, view.playerSide)!;
   if (!order || same(k, order)) return "Hold";
   const target = at(draft, order);
   return (!target ? "Step to " : target.side === k.side ? "Swap with " : "Strike ") + square(order);
@@ -537,11 +541,11 @@ function report(heading: string, lines: string[]) {
 function battlePanel() {
   const { battle, remaining } = view;
   const { result } = battle;
-  const k = king(draft, "gold");
+  const k = king(draft, view.playerSide);
   if (result) {
     el("phase").textContent = result.winner === null ? "The war ends in a draw"
       : title(result.winner) + " wins the " + (result.final ? "war" : "battle");
-    const loser = result.winner === "gold" ? "The Red king" : "Your king";
+    const loser = result.winner === view.playerSide ? "The " + title(other(view.playerSide)) + " king" : "Your king";
     el("hint").textContent = {
       draw: "Both kings were dead at the end of the turn.",
       stalemate: "Stalemate after " + battle.inactiveTurns + " consecutive turns without progress.",
@@ -553,7 +557,10 @@ function battlePanel() {
     }[result.reason];
     if (result.final) actionButton("New war", showSetup);
     else actionButton("Deploy next battle", () => void send({ type: "next" }));
-    actionButton("Quick rematch", () => void send({ type: "new", settings: battle.settings, difficulty: view.difficulty }), false);
+    const { difficulty, playerSide } = view;
+    actionButton("Quick rematch", () => void send({
+      type: "new", options: { settings: battle.settings, difficulty, playerSide },
+    }), false);
   } else if (k && automaticKing(k)) {
     el("phase").textContent = "Your king is asleep";
     el("hint").textContent = "Your king will miss this action and wake up.";
@@ -571,8 +578,8 @@ function battlePanel() {
       "Enter confirms (default Hold), or tap the selection again." +
       (remaining === null ? "" : " The last choice stands when time runs out.");
     el("hint").textContent = lead + controls +
-      (atSea(battle.front, "gold", battle.settings) ? " The sea is behind you. Retreating loses the war."
-        : !withdraw.hidden ? " Use the left arrow to withdraw to reserve." : "");
+      (atSea(battle.front, view.playerSide, battle.settings) ? " The sea is behind you. Retreating loses the war."
+        : !withdraw.hidden ? " Use the " + (view.playerSide === "gold" ? "left" : "right") + " arrow to withdraw to reserve." : "");
   }
   if (battle.events.length) report("Turn " + pad(battle.turn - 1) + " report", battle.events.map(describe));
   else if (k) describeUnit(k);
@@ -603,7 +610,7 @@ function render() {
   el("meter").style.setProperty("--loss", Math.max(0, -front) / (coast || 1) * 100 + "%");
   el("meter").style.setProperty("--gain", Math.max(0, front) / (coast || 1) * 100 + "%");
   el("round").textContent = "Battle " + pad(round);
-  const k = king(draft, "gold");
+  const k = king(draft, view.playerSide);
   const order = !view.deploying && !result && k && !automaticKing(k) ? " · " + orderLabel(view.queued) : "";
   el("turn").textContent = view.deploying ? "" : "Turn " + pad(result ? turn - 1 : turn) + order;
   el("placement").hidden = view.placementRemaining === null;
@@ -713,7 +720,7 @@ function showSetup() {
   window.scrollTo(0, 0);
 }
 
-async function send(command: Command | { type: "new"; settings: WarSettings; difficulty: Difficulty } | "refresh") {
+async function send(command: Command | { type: "new"; options: PracticeOptions } | "refresh") {
   if (playing) return;
   const isOrder = typeof command === "object" && command.type === "order";
   if (isOrder && deadline !== null && performance.now() >= deadline) return;
@@ -735,17 +742,18 @@ async function send(command: Command | { type: "new"; settings: WarSettings; dif
     const url = "/api/practice" + (creating ? (debug ? "?debug=1" : "") : "/" + view.id);
     const response = await fetch(url, command === "refresh" ? {} : {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(creating ? { settings: command.settings, difficulty: command.difficulty } : { version: view.version, ...command }),
+      body: JSON.stringify(creating ? command.options : { version: view.version, ...command }),
     });
     if (response.status === 404) throw new Error("This practice session expired. Start a new war.");
     if (!response.ok && response.status !== 409) throw new Error("Order declined. Try again.");
     view = await response.json() as View;
     if (typeof command === "object" && command.type === "rewind") automaticPaused = true;
-    const royal = king(view.battle.units, "gold");
+    const royal = king(view.battle.units, view.playerSide);
     if (view.deploying || !royal || !automaticKing(royal)) automaticPaused = false;
     if (creating) {
       buildField(view.battle.settings);
-      el("rival").textContent = view.difficulty + " AI";
+      el(view.playerSide + "-seat").textContent = "You";
+      el(other(view.playerSide) + "-seat").textContent = view.difficulty + " AI";
       el("setup").hidden = true;
       el("game").hidden = button("reset").hidden = false;
       el("alert").textContent = "";
@@ -759,9 +767,9 @@ async function send(command: Command | { type: "new"; settings: WarSettings; dif
     if (view.deploying && !sameDeployment && view.battle.round > 1) {
       cells[cursorIndex]!.button.tabIndex = -1;
       const { width, height } = view.battle.settings;
-      cursorIndex = width * Math.floor((height - 1) / 2);
+      cursorIndex = width * Math.floor((height - 1) / 2) + home(view.playerSide, view.battle.settings);
     }
-    selection.update(view.deploying ? view.battle.reserve : [], sameDeployment ? previous.battle.reserve : undefined);
+    selection.update(view.deploying ? view.battle.reserve : [], sameDeployment ? previous.battle.reserve : undefined, view.playerSide);
     if (previous?.id === view.id && previous.battle.round === view.battle.round &&
       previous.battle.turn + 1 === view.battle.turn) {
       replayStart = previous.battle;
@@ -849,4 +857,4 @@ el("help").onclick = () => {
 };
 soundControl();
 scenery();
-setupForm((settings, difficulty) => void send({ type: "new", settings, difficulty }));
+setupForm(options => void send({ type: "new", options }));

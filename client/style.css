@@ -239,6 +239,8 @@ small { color: #d0d7ca; margin-top: 5px; font-size: 10px }
 }
 #withdraw[hidden] { display: none }
 #withdraw svg { width: 67%; height: 67% }
+#game[data-side="red"] #withdraw { right: auto; left: calc(100% + 3px) }
+#game[data-side="red"] #withdraw svg { transform: scaleX(-1) }
 #withdraw.queued { outline: 3px solid #fff2aa; background: #287055 }
 #withdraw.danger { background: #8f2119; color: white }
 #withdraw:hover, .map:has(.selected:hover, .selected:focus-visible) .hold {
@@ -373,10 +375,12 @@ dialog button { font-size: 32px; padding: 0; line-height: 1 }
 /* Leave the off-board retreat target a full hit area even on narrow phones. */
 .frame {
   --rail: clamp(20px, 3.3cqw, 30px);
-  padding: var(--rail) max(3%, 16px) var(--rail) max(3%, 20px, 41px - 3vw);
+  --rear: max(3%, 20px, 41px - 3vw);
+  padding: var(--rail) max(3%, 16px) var(--rail) var(--rear);
   max-width: max(calc((100svh - 292px) * var(--columns) / var(--rows) + 40px), calc(24px * var(--columns) + 48px));
   margin-inline: auto;
 }
+#game[data-side="red"] .frame { padding-inline: max(3%, 16px) var(--rear) }
 .map { container-type: inline-size }
 @container (max-width: 42px) {
   .piece .token { border-width: 1px; box-shadow: inset 0 0 0 1px #ffc97f80 }
@@ -462,8 +466,16 @@ button.reserve-unit[aria-pressed="true"] {
   display: flex; align-items: center; justify-content: space-between;
   padding: 0 2px; margin-bottom: 12px; font: 22px var(--serif);
 }
-.preview-teams span { display: flex; align-items: center; gap: 9px }
-.preview-teams small { margin: 3px 0 0; color: #d4ddcf }
+.preview-teams label {
+  position: relative; gap: 7px; justify-content: center; width: 33%; min-height: 44px;
+  border: 1px solid var(--line); border-radius: 6px; background: #09161966;
+}
+.preview-teams input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer }
+.preview-teams label:is(:hover, :has(:checked)) { border-color: currentColor }
+.preview-teams label:has(:checked) { background: #dbab4f1c }
+.preview-teams .red:has(:checked) { background: #db504f25 }
+.preview-teams label:has(:focus-visible) { outline: 2px solid #fff1ae; outline-offset: 3px }
+.preview-teams small { margin: 2px 0 0; color: #d4ddcf }
 .preview-teams svg { width: 27px; height: 27px }
 #dimensions { font: 15px var(--serif); letter-spacing: .12em; color: var(--paper) }
 #miniature {
@@ -589,7 +601,7 @@ button.reserve-unit[aria-pressed="true"] {
   .setting { font-size: 13px; padding-top: 7px }
   .stepper input { font-size: 14px }
   #start { width: 52% }
-  .preview-teams span { gap: 5px }
+  .preview-teams label { gap: 4px; width: 36% }
 }
 @media (max-width: 360px) {
   .pair.sides { position: static; clear: both; margin-left: auto; width: fit-content; padding-top: 6px }

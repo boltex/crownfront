@@ -1,7 +1,7 @@
-import { at } from "../shared/board.js";
+import { at, type Side } from "../shared/board.js";
 import { DEFAULT_SETTINGS, fieldCells, isWarSettings, limits, openingPillars, timing } from "../shared/settings.js";
 import type { WarSettings } from "../shared/settings.js";
-import type { Difficulty } from "../shared/protocol.js";
+import type { Difficulty, PracticeOptions } from "../shared/protocol.js";
 
 const el = (id: string) => document.getElementById(id)!;
 const icon = (name: string) => '<svg aria-hidden="true"><use href="/icons.svg#' + name + '"/></svg>';
@@ -89,8 +89,15 @@ function preview(settings: WarSettings) {
   el("span").textContent = coast ? total + " columns coast to coast" : "Single battle · Withdrawal ends the war";
 }
 
-export function setupForm(start: (settings: WarSettings, difficulty: Difficulty) => void) {
+export function setupForm(start: (options: PracticeOptions) => void) {
   const form = el("settings") as HTMLFormElement;
+  const seats = el("seats");
+  const playerSide = () => seats.querySelector<HTMLInputElement>("input:checked")!.value as Side;
+  function describeSeats() {
+    el("gold-preview").textContent = playerSide() === "gold" ? "You" : "AI";
+    el("red-preview").textContent = playerSide() === "red" ? "You" : "AI";
+  }
+  seats.onchange = describeSeats;
   const levels = el("difficulty");
   const preset = levels.querySelector<HTMLInputElement>('input[value="custom"]')!;
   if (levels.hasAttribute("data-preset")) {
@@ -134,6 +141,8 @@ export function setupForm(start: (settings: WarSettings, difficulty: Difficulty)
     };
   }
   function reset() {
+    seats.querySelector<HTMLInputElement>('input[value="gold"]')!.checked = true;
+    describeSeats();
     const initial = preset.disabled ? levels.querySelector<HTMLInputElement>('input[value="easy"]')! : preset;
     initial.checked = true;
     describeOpponent();
@@ -156,6 +165,6 @@ export function setupForm(start: (settings: WarSettings, difficulty: Difficulty)
   form.onsubmit = event => {
     event.preventDefault();
     const settings = read();
-    if (isWarSettings(settings)) start(settings, difficulty());
+    if (isWarSettings(settings)) start({ settings, difficulty: difficulty(), playerSide: playerSide() });
   };
 }

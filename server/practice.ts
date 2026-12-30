@@ -1,5 +1,5 @@
-import { automaticKing, inside, king, legal } from "../shared/board.js";
-import type { Order } from "../shared/board.js";
+import { automaticKing, inside, king, legal, other } from "../shared/board.js";
+import type { Order, Side } from "../shared/board.js";
 import { buy, deployKing, initiative, nextBattle, opening, place, resolve } from "../shared/game.js";
 import { easy } from "./ai.js";
 import { withOpening } from "./openings.js";
@@ -38,7 +38,7 @@ export class Practice {
   private readonly difficulty: Difficulty;
 
   constructor(debug = false, now = 0, private readonly random = Math.random, settings: WarSettings = DEFAULT_SETTINGS,
-    opponent: keyof typeof opponents | Opponent = "easy") {
+    opponent: keyof typeof opponents | Opponent = "easy", private readonly playerSide: Side = "gold") {
     this.debug = debug;
     this.opponent = typeof opponent === "string" ? opponents[opponent] : opponent;
     this.difficulty = typeof opponent === "string" ? opponent : "custom";
@@ -47,29 +47,29 @@ export class Practice {
   }
 
   private deploy(now: number) {
-    deployOpponent(this.battle, "red", this.opponent, this.random);
+    deployOpponent(this.battle, other(this.playerSide), this.opponent, this.random);
     const seconds = this.battle.settings.deploySeconds;
     return seconds ? now + seconds * 1000 : Infinity;
   }
 
   private begin(now: number) {
-    deployKing(this.battle, "gold");
+    deployKing(this.battle, this.playerSide);
     this.placementEnds = null;
     const seconds = this.battle.settings.orderSeconds;
     this.timed = seconds > 0;
-    this.deadline = this.timed && !automaticKing(king(this.battle.units, "gold")!) ? now + seconds * 1000 : null;
+    this.deadline = this.timed && !automaticKing(king(this.battle.units, this.playerSide)!) ? now + seconds * 1000 : null;
   }
 
   private play(order: Order) {
     this.history.push(this.battle);
     if (this.history.length > 100) this.history.shift();
-    const red = this.opponent.order(this.battle, "red", this.random, this.history.map(b => b.events));
-    this.battle = resolve(this.battle, { gold: order, red });
+    const reply = this.opponent.order(this.battle, other(this.playerSide), this.random, this.history.map(b => b.events));
+    this.battle = resolve(this.battle, this.playerSide === "gold" ? { gold: order, red: reply } : { gold: reply, red: order });
     this.version++;
     this.queued = null;
     // A forced turn needs no order window. Resume the full clock after
     // control returns, including when multiple forced turns ran in a row.
-    this.awaitingPlayback = this.timed && !this.battle.result && !automaticKing(king(this.battle.units, "gold")!);
+    this.awaitingPlayback = this.timed && !this.battle.result && !automaticKing(king(this.battle.units, this.playerSide)!);
     this.deadline = null;
   }
 
@@ -81,7 +81,7 @@ export class Practice {
       this.version++;
     }
     if (this.deadline !== null && now >= this.deadline) {
-      this.play(this.queued ?? king(this.battle.units, "gold")!);
+      this.play(this.queued ?? king(this.battle.units, this.playerSide)!);
     }
   }
 
@@ -91,14 +91,14 @@ export class Practice {
     const { units, reserve, coins, fallen, pillars, events, ...state } = this.battle;
     // Fixed survivors are already public. Filter before adding debug data so
     // neither the board nor the developer panel can reveal a new placement.
-    const field = deploying ? units.filter(u => u.side === "gold" || u.source === "survivor") : units;
-    const tray = deploying ? reserve.filter(u => u.side === "gold") : reserve;
+    const field = deploying ? units.filter(u => u.side === this.playerSide || u.source === "survivor") : units;
+    const tray = deploying ? reserve.filter(u => u.side === this.playerSide) : reserve;
     // Read the real queue, but count only our fielded followers. Missing
     // slots from deaths and reserves must not leave gaps in the preview.
     const ranks = new Map<Unit, number>();
     if (deploying) {
       for (const u of initiative({ ...this.battle, units: field })) {
-        if (u.side === "gold" && u.role !== "king") ranks.set(u, ranks.size + 1);
+        if (u.side === this.playerSide && u.role !== "king") ranks.set(u, ranks.size + 1);
       }
     }
     const visible = (u: Unit): VisibleUnit => {
@@ -115,12 +115,12 @@ export class Practice {
       return unit;
     };
     return {
-      id, version: this.version, deploying, difficulty: this.difficulty,
+      id, version: this.version, deploying, playerSide: this.playerSide, difficulty: this.difficulty,
       placementRemaining: this.placementEnds === null || this.placementEnds === Infinity ? null : this.placementEnds - now,
       canRewind: this.history.length > 0,
       remaining: this.deadline === null ? null : this.deadline - now,
       awaitingPlayback: this.awaitingPlayback, queued: this.queued,
-      battle: { ...state, coins: deploying ? { gold: coins.gold } : { ...coins },
+      battle: { ...state, coins: deploying ? { [this.playerSide]: coins[this.playerSide] } : { ...coins },
         fallen: fallen.filter(c => inside(c, state.settings)).map(({ x, y }) => ({ x, y })),
         pillars: pillars.filter(c => inside(c, state.settings)), events: deploying ? [] : events,
         units: field.map(visible), reserve: tray.map(visible) },
@@ -133,12 +133,12 @@ export class Practice {
     if (input.version !== this.version) return 409;
     switch (input.type) {
       case "buy":
-        if (this.placementEnds === null || !buy(this.battle, "gold", input.role)) return 400;
+        if (this.placementEnds === null || !buy(this.battle, this.playerSide, input.role)) return 400;
         break;
       case "place": {
         if (this.placementEnds === null || typeof input.id !== "string") return 400;
         const to = readOrder(input.to);
-        if (to === "withdraw" || (!to && input.to !== null) || !place(this.battle, "gold", input.id, to)) return 400;
+        if (to === "withdraw" || (!to && input.to !== null) || !place(this.battle, this.playerSide, input.id, to)) return 400;
         break;
       }
       case "deploy":
@@ -149,7 +149,7 @@ export class Practice {
         if (input.confirm !== undefined && typeof input.confirm !== "boolean") return 400;
         const order = readOrder(input.order);
         if (this.placementEnds !== null || this.battle.result || this.awaitingPlayback || !order ||
-            !legal(this.battle, "gold", order)) return 400;
+            !legal(this.battle, this.playerSide, order)) return 400;
         // An explicit confirmation carries the latest choice, even if the
         // player changed direction immediately before pressing Enter.
         if (input.confirm === true) {
@@ -161,7 +161,7 @@ export class Practice {
       }
       case "advance": {
         // Acknowledge the forced turn separately so playback can pause or rewind.
-        const k = king(this.battle.units, "gold");
+        const k = king(this.battle.units, this.playerSide);
         if (this.placementEnds !== null || this.battle.result || this.awaitingPlayback ||
             !k || !automaticKing(k)) return 400;
         this.play({ x: k.x, y: k.y });

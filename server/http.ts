@@ -63,9 +63,11 @@ export function createApp(preset?: Opponent) {
       if ((path === "/api/practice" || path === "/api/practice?debug=1") && req.method === "POST") {
         if (!input || typeof input !== "object" || Array.isArray(input)) return reply(400, { error: "Expected game options" });
         const settings = "settings" in input ? input.settings : DEFAULT_SETTINGS;
-        if (Object.keys(input).some(k => k !== "settings" && k !== "difficulty") || !isWarSettings(settings)) {
+        if (Object.keys(input).some(k => k !== "settings" && k !== "difficulty" && k !== "playerSide") || !isWarSettings(settings)) {
           return reply(400, { error: "Invalid war settings" });
         }
+        const playerSide = "playerSide" in input ? input.playerSide : "gold";
+        if (playerSide !== "gold" && playerSide !== "red") return reply(400, { error: "Invalid player side" });
         const difficulty = "difficulty" in input ? input.difficulty : preset ? "custom" : "easy";
         const opponent = difficulty === "easy" || difficulty === "hard" ? difficulty
           : difficulty === "custom" ? preset : undefined;
@@ -76,7 +78,7 @@ export function createApp(preset?: Opponent) {
           if (now - session.seen > 30 * 60_000) sessions.delete(key);
         }
         if (sessions.size >= 64) sessions.delete(sessions.keys().next().value!);
-        const game = new Practice(path.endsWith("?debug=1"), now, Math.random, settings, opponent);
+        const game = new Practice(path.endsWith("?debug=1"), now, Math.random, settings, opponent, playerSide);
         sessions.set(id, { game, seen: now });
         return reply(201, game.view(id, now));
       }

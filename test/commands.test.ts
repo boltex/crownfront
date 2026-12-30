@@ -9,6 +9,21 @@ const king = { id: "gold0", role: "king", side: "gold", x: 1, y: 3 } as const;
 const keys = new Set<string>();
 const press = (key: string, code = key) => ({ key, code, repeat: false });
 
+test("Red uses screen directions and only withdraws straight right from its own rear column", () => {
+  const settings = { ...DEFAULT_SETTINGS, width: 14 };
+  const edge = { x: 13, y: 3 };
+  const orders: Order[] = [];
+  const input = new KingKeys(order => orders.push(order), () => assert.fail("unexpected confirmation"));
+  input.keyDown(edge, press("ArrowRight"), "red", settings);
+  input.keyUp("ArrowRight");
+  input.keyDown(edge, press("ArrowRight", "Numpad6"), "red", settings);
+  input.keyDown(edge, press("ArrowLeft"), "red", settings);
+  input.keyDown(edge, press("ArrowUp"), "red", settings);
+  assert.deepEqual(orders, ["withdraw", "withdraw", { x: 12, y: 3 }, { x: 12, y: 2 }]);
+  assert.deepEqual(kingOrder({ x: 9, y: 3 }, "6", "Digit6", keys, "red", settings), { x: 10, y: 3 });
+  assert.deepEqual(kingOrder({ x: 0, y: 3 }, "4", "Digit4", keys, "red", settings), { x: -1, y: 3 });
+});
+
 test("arrows preview immediately, combine while held and never confirm on their own", () => {
   const sent: Order[] = [];
   const input = new KingKeys(order => sent.push(order), () => assert.fail("unexpected confirmation"));

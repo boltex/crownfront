@@ -6,10 +6,10 @@ import { Practice } from "../server/practice.js";
 import { smart } from "../server/smart.js";
 import { DEFAULT_SETTINGS } from "../shared/settings.js";
 import { king, legal, square } from "../shared/board.js";
-import { opening } from "../shared/game.js";
+import { buy, opening, place } from "../shared/game.js";
 import type { View } from "../shared/protocol.js";
 import { afterHits, recruitDraw } from "./fixtures.js";
-import { kingOrder } from "../client/commands.js";
+import { dropAt, kingOrder, placementAt, ReserveSelection } from "../client/commands.js";
 import { afterEvent } from "../client/playback.js";
 import { profiles, SQUIRE_ARMOUR } from "../shared/stats.js";
 
@@ -47,6 +47,93 @@ function placeKnight(g: Practice) {
 }
 
 const holdAtHome = { type: "order", confirm: true, order: { x: 0, y: 3 } };
+
+test("Red has a private purse, reserve and placement sequence against Gold", () => {
+  const settings = { ...untimedSettings, startingCoins: { gold: 9, red: 2 } };
+  const game = new Practice(true, 0, () => 0, settings, "hard", "red");
+  const other = new Practice(true, 0, () => 0.99, settings, "hard", "red");
+  const start = game.view("", 0);
+  assert.deepEqual(start, other.view("", 0));
+  assert.equal(start.playerSide, "red");
+  assert.deepEqual(start.battle.coins, { red: 2 });
+  assert.deepEqual(start.battle.units, []);
+  assert.deepEqual(start.battle.reserve.map(u => u.side), ["red"]);
+  const selection = new ReserveSelection();
+  const { battle, playerSide, version } = act(game, { type: "buy", role: "wolf" });
+  assert.deepEqual(battle.coins, { red: 1 });
+  selection.update(battle.reserve, start.battle.reserve, playerSide);
+  assert.equal(selection.id, battle.reserve[2]!.id);
+  const left = { x: 4, y: 3 }, front = { x: 5, y: 3 }, rear = { x: 9, y: 3 };
+  assert.equal(placementAt(battle, left, selection.id, playerSide), undefined);
+  assert.equal(game.apply({ type: "place", version, id: selection.id, to: left }, 0), 400);
+  const first = act(game, placementAt(battle, front, selection.id, playerSide)!).battle;
+  selection.update(first.reserve, battle.reserve, playerSide);
+  assert.equal(selection.id, battle.reserve[1]!.id);
+  const second = act(game, placementAt(first, rear, selection.id, playerSide)!).battle;
+  const wolf = second.units.find(u => u.activation === 1)!;
+  assert.equal(dropAt(second, wolf, left, playerSide), undefined);
+  const swapped = act(game, dropAt(second, wolf, rear, playerSide)!).battle;
+  assert.deepEqual(swapped.units.map(u => [square(u), u.activation]), [["J4", 1], ["F4", 2]]);
+  const revealed = act(game, { type: "deploy" }).battle;
+  assert.equal(revealed.first, "gold");
+  assert.ok(king(revealed.units, "gold"));
+  assert.ok(king(revealed.units, "red"));
+  assert.ok(revealed.units.every(u => u.activation === undefined));
+  assert.notDeepEqual(revealed.units.filter(u => u.side === "gold"),
+    act(other, { type: "deploy" }).battle.units.filter(u => u.side === "gold"));
+});
+
+test("Red can withdraw, receive its levy and surrender at the right coast", () => {
+  const game = new Practice(false, 0, () => 0, { ...untimedSettings, coast: 1 }, "hard", "red");
+  const knight = act(game, { type: "buy", role: "knight" }).battle.reserve.at(-1)!;
+  act(game, { type: "place", id: knight.id, to: { x: 5, y: 3 } });
+  const start = act(game, { type: "deploy" }).battle;
+  assert.equal(square(king(start.units, "red")!), "J4");
+  assert.equal(legal(start, "red", "withdraw"), false);
+  act(game, { type: "order", confirm: true, order: { x: 9, y: 3 } });
+  const withdraw = { type: "order", order: "withdraw", confirm: true };
+  const result = act(game, withdraw).battle;
+  assert.equal(result.result?.winner, "gold");
+  assert.equal(result.front, 1);
+  const next = act(game, { type: "next" }).battle;
+  assert.equal(next.mobilization.red.columns, 2);
+  assert.equal(next.coins.red, budget.red - 1 + next.mobilization.red.levy);
+  assert.ok(next.units.every(u => u.side === "red" || u.source === "survivor"));
+  assert.ok(next.reserve.every(u => u.side === "red"));
+  act(game, { type: "deploy" });
+  assert.deepEqual(act(game, withdraw).battle.result, { winner: "gold", reason: "sea", final: true });
+});
+
+test("Red gets the command window after a forced turn, then can queue, time out and rewind", () => {
+  const game = new Practice(false, 0, () => 0, DEFAULT_SETTINGS, {
+    name: "Fairy",
+    deploy(b, side) {
+      assert.equal(side, "gold");
+      const fairy = buy(b, side, "fairy")!;
+      assert.ok(place(b, side, fairy.id, { x: 4, y: 3 }));
+    },
+    order(b, side) {
+      assert.equal(side, "gold");
+      return king(b.units, side)!;
+    },
+  }, "red");
+  const id = game.view("", 0).battle.reserve[0]!.id;
+  act(game, { type: "place", id, to: { x: 5, y: 3 } });
+  assert.equal(game.view("", DEPLOY_MS).remaining, WINDOW_MS);
+  const time = DEPLOY_MS + WINDOW_MS;
+  const asleep = game.view("", time);
+  assert.equal(king(asleep.battle.units, "red")!.asleep, true);
+  assert.equal(asleep.awaitingPlayback, false);
+  assert.equal(asleep.remaining, null);
+  assert.equal(act(game, { type: "advance" }, time).awaitingPlayback, true);
+  assert.equal(act(game, { type: "ready" }, time).remaining, WINDOW_MS);
+  act(game, { type: "order", order: { x: 6, y: 3 } }, time);
+  const moved = game.view("", time + WINDOW_MS);
+  assert.equal(square(king(moved.battle.units, "red")!), "G4");
+  const rewound = act(game, { type: "rewind" }, time + WINDOW_MS);
+  assert.equal(rewound.playerSide, "red");
+  assert.equal(square(king(rewound.battle.units, "red")!), "F4");
+});
 
 test("Hard draws a private opening and keeps the Smart King and reinforcements across battles", () => {
   const hard = new Practice(false, 0, () => 0, untimedSettings, "hard");
@@ -921,9 +1008,9 @@ test("practice difficulty belongs to the war and command-line presets remain opt
     assert.ok(address && typeof address === "object");
     const root = "http://127.0.0.1:" + address.port;
     const api = root + "/api/practice";
-    const create = (difficulty?: unknown) => fetch(api, {
+    const create = (difficulty?: unknown, playerSide?: unknown) => fetch(api, {
       method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ settings: untimedSettings, difficulty }),
+      body: JSON.stringify({ settings: untimedSettings, difficulty, playerSide }),
     });
     for (const path of ["/", "/?debug=1"]) {
       const html = await (await fetch(root + path)).text();
@@ -934,6 +1021,13 @@ test("practice difficulty belongs to the war and command-line presets remain opt
     }
     assert.equal((await create("custom")).status, preset ? 201 : 400);
     const initial = await (await create()).json() as View;
+    assert.equal(initial.playerSide, "gold");
+    for (const invalid of [null, false, "spectator", ["red"]]) {
+      assert.equal((await create("easy", invalid)).status, 400);
+    }
+    const red = await (await create(undefined, "red")).json() as View;
+    assert.equal(red.playerSide, "red");
+    assert.deepEqual(red.battle.coins, { red: budget.red });
     assert.equal(initial.difficulty, preset ? "custom" : "easy");
     const hard = await (await create("hard")).json() as View;
     const easy = await (await create("easy")).json() as View;
