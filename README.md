@@ -124,6 +124,8 @@ The player view omits health, damage values and advance previews of army behavio
 | `shared/stats.ts`      | Starting HP, damage per hit, weapon and ability ranges, retreat thresholds and support values         |
 | `shared/deployment.ts` | Unit creation, purchases, placement, reserves, front shifts and homeland levies                        |
 | `shared/effects.ts`    | Applying decisions to the live board and recording replay events                                     |
+| `server/match.ts`      | In-memory two-player war with private commands, shared deadlines and playback                         |
+| `server/player.ts`     | Deployment edits, King order validation and board visibility shared with Practice                     |
 | `server/opponent.ts`   | Common opponent interface and private deployment for practice and Arena                             |
 | `server/ai.ts`         | Easy opponent's deployment and king orders for either side                                          |
 | `server/openings.ts`   | First-battle placement order, formation squares and adaptation to the field                          |
@@ -149,6 +151,14 @@ A rule can return `nextState` to replace the piece’s private `roleState` befor
 A rule can return a `nextStep` callback for follow-up actions within the same activation. Each callback reads the board after the preceding action resolves. See `rules.berserker` for an example. A transformation keeps the piece’s identity so the turn queue and replay both follow its change of form.
 
 To add a role, register it in `RECRUITS` if it can be bought or directly in `ROLES` if it can only be summoned or transformed. Add its profile in `shared/stats.ts`, then its rule, traits, icon, Field Guide story and tests. A role that uses existing actions needs no new code in the turn loop.
+
+### Two-player match tests
+
+The browser currently offers local practice against the computer. You can run a complete two-player war in memory with the scenarios in [match.test.ts](test/match.test.ts). To run just those tests, use `npm.cmd run build` followed by `node --test dist/test/match.test.js`.
+
+Create a `Match` with the war settings. Call `view("gold")` or `view("red")` for a player's snapshot, or `view()` for the public board. Pass the trusted seat separately to `apply(side, command, now)`. Each command includes the current shared `phaseId` and that seat's `sequence`. A successful edit advances only its own counter. Both counters restart at zero on a phase change.
+
+The host drives `advanceTo(now)` with monotonic milliseconds. Both players can lock early. Otherwise the deadline places missing Kings or accepts each player's last selection, defaulting to Hold. The server resolves once and schedules playback using the same event durations as the browser. A two-second result interval follows a battle before the next deployment or the end of the war.
 
 ### Crownfront Arena
 

@@ -1,7 +1,6 @@
 import { other, owner, same, shatters, square } from "../shared/board.js";
 import type { Event, LightningArc, Piece } from "../shared/board.js";
-import { DEFAULT_SETTINGS } from "../shared/settings.js";
-import { SHIFT_MS } from "../shared/protocol.js";
+export { eventDuration } from "../shared/protocol.js";
 import type { VisibleUnit } from "../shared/protocol.js";
 
 export const title = (value: string) => value[0]!.toUpperCase() + value.slice(1);
@@ -180,11 +179,6 @@ function bolt({ from, target }: LightningArc, index: number) {
     <path transform="translate(${length} 0)" fill="white" stroke="#59cfff" stroke-width="3"
       d="M0 -26L5 -6 21 -12 9 0 20 12 4 6 0 26 -5 6 -21 12 -9 0 -20 -12 -4 -6Z"/>
   </g>`;
-}
-
-export function eventDuration(event: Event, replay: boolean, actionMs = DEFAULT_SETTINGS.actionMs) {
-  if (event.kind === "shift") return SHIFT_MS;
-  return actionMs * (replay ? 2 : 1) * (event.kind === "kingFall" || event.kind === "capture" ? 2 : 1);
 }
 
 const boulder = `<path d="M-21 -9L-9 -22 10 -20 22 -5 18 12 4 22 -15 16 -23 4Z" fill="#5a5045" stroke="#281e19" stroke-width="4"/>

@@ -1,28 +1,19 @@
-import { automaticKing, inside, king, legal, other } from "../shared/board.js";
+import { automaticKing, king, other } from "../shared/board.js";
 import type { Order, Side } from "../shared/board.js";
-import { buy, deployKing, initiative, nextBattle, opening, place, resolve } from "../shared/game.js";
+import { deployKing, nextBattle, opening, resolve } from "../shared/game.js";
 import { easy } from "./ai.js";
 import { withOpening } from "./openings.js";
 import { smart } from "./smart.js";
 import { deployOpponent } from "./opponent.js";
 import type { Opponent } from "./opponent.js";
-import type { Battle, Unit } from "../shared/game.js";
+import type { Battle } from "../shared/game.js";
 import { DEFAULT_SETTINGS } from "../shared/settings.js";
 import type { WarSettings } from "../shared/settings.js";
-import type { Difficulty, View, VisibleUnit } from "../shared/protocol.js";
+import type { Difficulty, View } from "../shared/protocol.js";
+import { editDeployment, readKingOrder, record, visibleBattle } from "./player.js";
 
 // Mix draws at deployment, so each war gets its own private opening.
 const opponents = { easy, hard: withOpening(smart, "mix") };
-
-function record(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === "object" && !Array.isArray(value);
-}
-
-function readOrder(value: unknown): Order | null {
-  if (value === "withdraw") return value;
-  if (!record(value) || typeof value.x !== "number" || typeof value.y !== "number") return null;
-  return { x: value.x, y: value.y };
-}
 
 export class Practice {
   private battle: Battle;
@@ -88,42 +79,13 @@ export class Practice {
   view(id: string, now: number): View {
     this.expire(now);
     const deploying = this.placementEnds !== null;
-    const { units, reserve, coins, fallen, pillars, events, ...state } = this.battle;
-    // Fixed survivors are already public. Filter before adding debug data so
-    // neither the board nor the developer panel can reveal a new placement.
-    const field = deploying ? units.filter(u => u.side === this.playerSide || u.source === "survivor") : units;
-    const tray = deploying ? reserve.filter(u => u.side === this.playerSide) : reserve;
-    // Read the real queue, but count only our fielded followers. Missing
-    // slots from deaths and reserves must not leave gaps in the preview.
-    const ranks = new Map<Unit, number>();
-    if (deploying) {
-      for (const u of initiative({ ...this.battle, units: field })) {
-        if (u.side === this.playerSide && u.role !== "king") ranks.set(u, ranks.size + 1);
-      }
-    }
-    const visible = (u: Unit): VisibleUnit => {
-      const { id, side, role, x, y, source } = u;
-      const unit: VisibleUnit = { id, side, role, x, y, source };
-      const rank = ranks.get(u);
-      if (rank !== undefined) unit.activation = rank;
-      if (u.asleep) unit.asleep = true;
-      if (u.possession) unit.possessed = true;
-      if (this.debug) {
-        unit.debug = { hp: [...u.hp], max: [...u.max] };
-        if (u.armour) unit.debug.armour = [...u.armour];
-      }
-      return unit;
-    };
     return {
       id, version: this.version, deploying, playerSide: this.playerSide, difficulty: this.difficulty,
       placementRemaining: this.placementEnds === null || this.placementEnds === Infinity ? null : this.placementEnds - now,
       canRewind: this.history.length > 0,
       remaining: this.deadline === null ? null : this.deadline - now,
       awaitingPlayback: this.awaitingPlayback, queued: this.queued,
-      battle: { ...state, coins: deploying ? { [this.playerSide]: coins[this.playerSide] } : { ...coins },
-        fallen: fallen.filter(c => inside(c, state.settings)).map(({ x, y }) => ({ x, y })),
-        pillars: pillars.filter(c => inside(c, state.settings)), events: deploying ? [] : events,
-        units: field.map(visible), reserve: tray.map(visible) },
+      battle: visibleBattle(this.battle, deploying, this.playerSide, this.debug),
     };
   }
 
@@ -133,23 +95,17 @@ export class Practice {
     if (input.version !== this.version) return 409;
     switch (input.type) {
       case "buy":
-        if (this.placementEnds === null || !buy(this.battle, this.playerSide, input.role)) return 400;
+      case "place":
+        if (this.placementEnds === null || !editDeployment(this.battle, this.playerSide, input)) return 400;
         break;
-      case "place": {
-        if (this.placementEnds === null || typeof input.id !== "string") return 400;
-        const to = readOrder(input.to);
-        if (to === "withdraw" || (!to && input.to !== null) || !place(this.battle, this.playerSide, input.id, to)) return 400;
-        break;
-      }
       case "deploy":
         if (this.placementEnds === null || "army" in input) return 400;
         this.begin(now);
         break;
       case "order": {
-        if (input.confirm !== undefined && typeof input.confirm !== "boolean") return 400;
-        const order = readOrder(input.order);
-        if (this.placementEnds !== null || this.battle.result || this.awaitingPlayback || !order ||
-            !legal(this.battle, this.playerSide, order)) return 400;
+        if (this.placementEnds !== null || this.battle.result || this.awaitingPlayback) return 400;
+        const order = readKingOrder(this.battle, this.playerSide, input);
+        if (!order) return 400;
         // An explicit confirmation carries the latest choice, even if the
         // player changed direction immediately before pressing Enter.
         if (input.confirm === true) {

@@ -1,8 +1,13 @@
 import type { Cell, Deployment, Event, Follower, Mobilization, Order, Piece, Result, Side } from "./board.js";
 
-import type { WarSettings } from "./settings.js";
+import { DEFAULT_SETTINGS, type WarSettings } from "./settings.js";
 
 export const SHIFT_MS = 500;
+export function eventDuration(event: Event, replay: boolean, actionMs = DEFAULT_SETTINGS.actionMs) {
+  if (event.kind === "shift") return SHIFT_MS;
+  return actionMs * (replay ? 2 : 1) * (event.kind === "kingFall" || event.kind === "capture" ? 2 : 1);
+}
+
 // The practice seat and opponent are session choices, separate from the rules of the war.
 export type Difficulty = "easy" | "hard" | "custom";
 export type PracticeOptions = { settings: WarSettings; difficulty: Difficulty; playerSide: Side };
@@ -23,33 +28,57 @@ export type VisibleUnit = Piece & {
   activation?: number;
   debug?: { hp: Pools; max: Pools; armour?: [number, number] };
 };
+export type VisibleBattle = {
+  settings: WarSettings;
+  mobilization: Mobilization;
+  units: VisibleUnit[];
+  reserve: VisibleUnit[];
+  // Only the local purse is visible during deployment.
+  coins: Partial<Record<Side, number>>;
+  fallen: Cell[];
+  pillars: Cell[];
+  boulders: Cell[];
+  turn: number;
+  inactiveTurns: number;
+  round: number;
+  front: number;
+  first: Side;
+  events: Event[];
+  result?: Result;
+};
+
 export type View = {
   id: string;
   playerSide: Side;
   difficulty: Difficulty;
   version: number;
-  battle: {
-    settings: WarSettings;
-    mobilization: Mobilization;
-    units: VisibleUnit[];
-    reserve: VisibleUnit[];
-    // Only the local purse is visible during deployment.
-    coins: Partial<Record<Side, number>>;
-    fallen: Cell[];
-    pillars: Cell[];
-    boulders: Cell[];
-    turn: number;
-    inactiveTurns: number;
-    round: number;
-    front: number;
-    first: Side;
-    events: Event[];
-    result?: Result;
-  };
+  battle: VisibleBattle;
   deploying: boolean;
   placementRemaining: number | null;
   canRewind: boolean;
   remaining: number | null;
   awaitingPlayback: boolean;
+  queued: Order | null;
+};
+
+export type MatchPhase = "deployment" | "orders" | "playback" | "result" | "finished";
+export type MatchCommand = Extract<Command, { type: "buy" | "place" | "deploy" | "order" }> & {
+  phaseId: number;
+  sequence: number;
+};
+
+export type PublicMatchView = {
+  phase: MatchPhase;
+  phaseId: number;
+  // Absolute milliseconds on the match clock. Null means there is no timeout.
+  deadline: number | null;
+  battle: VisibleBattle;
+  playbackFrom?: VisibleBattle;
+};
+
+export type PlayerMatchView = PublicMatchView & {
+  playerSide: Side;
+  sequence: number;
+  locked: boolean;
   queued: Order | null;
 };
