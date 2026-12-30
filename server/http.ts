@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { DEFAULT_SETTINGS, isWarSettings } from "../shared/settings.js";
 import { Practice } from "./practice.js";
+import { ReplayArchive } from "./replay.js";
 import { attachRooms } from "./rooms.js";
 import { allowsLan, type Lan } from "./network.js";
 import type { Opponent } from "./opponent.js";
@@ -36,6 +37,7 @@ export function createApp(preset?: Opponent, lan?: Lan) {
     }
     return [path, { content, type }] as const;
   }));
+  const replays = new ReplayArchive();
   const sessions = new Map<string, { game: Practice; seen: number }>();
   const server = createServer(async (req, res) => {
     const path = req.url ?? "/";
@@ -83,7 +85,7 @@ export function createApp(preset?: Opponent, lan?: Lan) {
           if (now - session.seen > 30 * 60_000) sessions.delete(key);
         }
         if (sessions.size >= 64) sessions.delete(sessions.keys().next().value!);
-        const game = new Practice(path.endsWith("?debug=1"), now, Math.random, settings, opponent, playerSide);
+        const game = new Practice(path.endsWith("?debug=1"), now, Math.random, settings, opponent, playerSide, replays);
         sessions.set(id, { game, seen: now });
         return reply(201, game.view(id, now));
       }
@@ -100,6 +102,6 @@ export function createApp(preset?: Opponent, lan?: Lan) {
       reply(500, { error: "Internal error" });
     }
   });
-  attachRooms(server, undefined, lan);
-  return server;
+  attachRooms(server, undefined, lan, replays);
+  return Object.assign(server, { replays });
 }

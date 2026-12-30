@@ -98,6 +98,8 @@ test("two seats deploy privately, play through a front shift and finish the same
   turn(goldHome, "withdraw");
   assert.equal(reference.result?.reason, "withdrawal");
   const next = endPhase(match);
+  const unfinished = match.replay;
+  assert.equal(unfinished, undefined);
   assert.equal(next.phase, "deployment");
   assert.equal(next.battle.front, 1);
   assert.equal(next.battle.round, 2);
@@ -113,8 +115,18 @@ test("two seats deploy privately, play through a front shift and finish the same
   assert.equal(finished.phase, "finished");
   assert.deepEqual(finished.battle.result, { winner: "gold", final: true, reason: "sea" });
   assert.equal(finished.deadline, null);
+  const replay = match.replay;
+  assert.ok(replay);
+  assert.equal(replay.mode, "multiplayer");
+  assert.deepEqual(replay.turns.map(t => [t.start.round, t.start.turn]), [[1, 1], [1, 2], [2, 1]]);
+  assert.equal(replay.turns[1]!.withdrawal?.board.front, 1);
+  assert.equal(replay.turns[1]!.withdrawal?.result.reason, "withdrawal");
+  assert.deepEqual(replay.turns[2]!.events, finished.battle.events);
+  assert.deepEqual(replay.end.result, finished.battle.result);
+  assert.deepEqual(replay.end.board.units, finished.battle.units);
   match.advanceTo(1_000_000);
   assert.deepEqual(match.view(), finished);
+  assert.deepEqual(match.replay, replay);
 });
 
 test("private sequences tolerate interleaved purchases and reject duplicates, foreign edits and locked changes", () => {
@@ -211,6 +223,10 @@ test("early confirmations close timed windows and an unattended war reaches a dr
   match.advanceTo(200_000);
   assert.equal(match.view().phase, "finished");
   assert.equal(match.view().battle.result?.reason, "stalemate");
+  const replay = match.replay!;
+  assert.equal(replay.end.result.reason, "stalemate");
+  assert.equal(replay.turns.length, match.view().battle.turn - 1);
+  assert.ok(replay.turns.every(t => t.events.length === 2));
 });
 
 test("a sleeping King auto-locks and two sleeping Kings play one forced turn with its own playback", () => {
@@ -227,6 +243,7 @@ test("a sleeping King auto-locks and two sleeping Kings play one forced turn wit
     begin(match);
     send(match, "gold", confirm({ x: 4, y: 3 }));
     send(match, "red", confirm({ x: 5, y: 3 }));
+    const first = match.view().battle.events;
     const after = endPhase(match);
     if (!both) {
       assert.equal(after.phase, "orders");
@@ -240,6 +257,8 @@ test("a sleeping King auto-locks and two sleeping Kings play one forced turn wit
     assert.equal(forced.battle.events.filter(e => e.kind === "wake").length, both ? 2 : 1);
     assert.equal(endPhase(match).phase, "orders");
     assert.equal(match.view("red").locked, false);
+    match.awardForfeit("red");
+    assert.deepEqual(match.replay!.turns.map(t => t.events), [first, forced.battle.events]);
   }
 });
 
@@ -267,6 +286,10 @@ test("public snapshots are detached, omit hidden health and cadaver data and sha
       assert.ok(match.view().battle.events.length);
       assert.ok(match.view().battle.mobilization.gold.columns);
       assert.equal(endPhase(match).phase, "finished");
+      const replay = match.replay!;
+      assert.ok(replay.turns.at(-1)!.events.some(e => e.kind === "kingFall"));
+      assert.deepEqual(replay.end.board.fallen, playback.battle.fallen);
+      assert.doesNotMatch(JSON.stringify(replay), /"(hp|max|identity|coin|debug|roleState|slot|sequence|locked|queued)":/);
       return;
     }
   }

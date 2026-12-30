@@ -3,6 +3,7 @@ import { deployKing, nextBattle, opening, resolve, type Battle } from "../shared
 import { eventDuration, type MatchPhase, type PlayerMatchView, type PublicMatchView, type VisibleBattle } from "../shared/protocol.js";
 import { DEFAULT_SETTINGS, isWarSettings, type WarSettings } from "../shared/settings.js";
 import { editDeployment, readKingOrder, record, visibleBattle } from "./player.js";
+import { WarRecorder, type ReplayArchive } from "./replay.js";
 
 export const RESULT_MS = 2000;
 const sides = ["gold", "red"] as const;
@@ -21,12 +22,19 @@ export class Match {
   private deadline: number | null = null;
   private playbackFrom?: VisibleBattle;
   private forfeit?: { winner: Side; deploying: boolean };
+  private readonly recorder: WarRecorder;
 
-  constructor(settings: WarSettings = DEFAULT_SETTINGS, private now = 0) {
+  constructor(settings: WarSettings = DEFAULT_SETTINGS, private now = 0,
+      room = { name: "Multiplayer", gold: "Gold", red: "Red" }, archive?: ReplayArchive) {
     if (!isWarSettings(settings) || !Number.isFinite(now)) throw new Error("Invalid match settings or time");
     this.battle = opening(structuredClone(settings));
+    this.recorder = new WarRecorder(settings, {
+      mode: "multiplayer", name: room.name, players: { gold: { name: room.gold }, red: { name: room.red } },
+    }, archive);
     this.enter("deployment", now, settings.deploySeconds * 1000);
   }
+
+  get replay() { return this.recorder.replay; }
 
   // The room scheduler only needs the current phase and its next wake-up time.
   get timing() {
@@ -38,6 +46,7 @@ export class Match {
   awardForfeit(winner: Side) {
     if (this.timing.decided) return;
     this.forfeit = { winner, deploying: this.phase === "deployment" };
+    this.recorder.forfeit(this.battle, winner, this.forfeit.deploying);
     this.enter("finished", this.now, 0);
   }
 
@@ -110,7 +119,7 @@ export class Match {
     const { events, settings } = this.battle;
     const duration = events.reduce((ms, event) => ms + eventDuration(event, false, settings.actionMs), 0);
     this.enter("playback", at, duration);
-    this.playbackFrom = { ...visibleBattle(start, false), events: [] };
+    this.playbackFrom = this.recorder.record(start, this.battle);
   }
 
   private closePhase(at: number) {

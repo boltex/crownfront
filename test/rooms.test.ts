@@ -4,6 +4,7 @@ import { test, type TestContext } from "node:test";
 import { WebSocket } from "ws";
 import { createServer } from "node:http";
 import { attachRooms } from "../server/rooms.js";
+import { ReplayArchive } from "../server/replay.js";
 import { createApp } from "../server/http.js";
 import type { Command, PlayerMatchView, RoomMessage } from "../shared/protocol.js";
 import { DEFAULT_SETTINGS } from "../shared/settings.js";
@@ -12,8 +13,8 @@ const settings = { ...DEFAULT_SETTINGS, orderSeconds: 0, deploySeconds: 0, actio
 const create = { type: "create", player: "Rosa", name: "Blackwater", settings, playerSide: "red" };
 
 async function host(t: TestContext, grace?: number) {
-  const app = grace === undefined ? createApp() : createServer();
-  if (grace !== undefined) attachRooms(app, grace);
+  const app = grace === undefined ? createApp() : Object.assign(createServer(), { replays: new ReplayArchive() });
+  if (grace !== undefined) attachRooms(app, grace, undefined, app.replays);
   app.listen(0, "127.0.0.1");
   await once(app, "listening");
   const address = app.address();
@@ -49,7 +50,7 @@ async function host(t: TestContext, grace?: number) {
     function act(view: PlayerMatchView, command: Command, war = 1) {
       send({ type: "command", war, command: { ...command, phaseId: view.phaseId, sequence: view.sequence } });
     }
-    return { socket, read, send, act, player, nextMessage };
+    return { socket, read, send, act, player, nextMessage, archive: app.replays };
   };
 }
 
@@ -286,6 +287,7 @@ test("watchers see only revealed information and follow both players into a side
   const during = (await late.read("state")).view;
   assert.equal(during.phase, "orders");
   assert.ok(!("queued" in during));
+  assert.deepEqual(red.archive.ids, []);
   late.send({ type: "leave" });
   for (const client of all) assert.equal((await client.read("room")).info.spectators, 1);
   red.act(orders, { type: "order", order: "withdraw", confirm: true });
@@ -299,6 +301,14 @@ test("watchers see only revealed information and follow both players into a side
       assert.deepEqual(state.view.battle, states[0]!.view.battle);
     }
   }
+  const archive = red.archive;
+  assert.equal(archive.ids.length, 1);
+  const first = archive.get(archive.ids[0]!)!;
+  assert.equal(first.name, create.name);
+  assert.deepEqual(first.players, { red: { name: "Rosa" }, gold: { name: "Aster" } });
+  assert.deepEqual(first.turns[0]!.start.units, orders.battle.units);
+  assert.equal(first.end.result.reason, "sea");
+  assert.doesNotMatch(JSON.stringify(first), /"(code|token|password|queued|sequence|watchers|spectators|locked|phaseId)":/);
   const vote = { type: "rematch", vote: true, war: 1 };
   fan.send(vote);
   await fan.read("declined");
@@ -316,6 +326,16 @@ test("watchers see only revealed information and follow both players into a side
   assert.equal((await fan.read("state")).view.phase, "deployment");
   red.act(initial, { type: "buy", role: "knight" });
   await red.read("declined");
+  red.send({ type: "leave" });
+  await gold.read("room");
+  assert.equal((await gold.player()).phase, "finished");
+  assert.equal(archive.ids.length, 2);
+  assert.deepEqual(archive.get(first.id), first);
+  const second = archive.get(archive.ids[1]!)!;
+  assert.deepEqual(second.players, { gold: first.players.red, red: first.players.gold });
+  assert.equal(second.end.result.reason, "forfeit");
+  assert.equal(second.end.duringDeployment, true);
+  assert.deepEqual(second.turns, []);
 });
 
 test("a disconnect allows recovery before a forfeit claim and never reveals a private formation", { timeout: 5000 }, async t => {
@@ -341,4 +361,11 @@ test("a disconnect allows recovery before a forfeit claim and never reveals a pr
   assert.deepEqual(result.battle.result, { winner: "gold", reason: "forfeit", final: true });
   assert.ok(result.battle.reserve.every(u => u.side === "gold"));
   assert.equal(result.phase, "finished");
+  const replay = gold.archive.get(gold.archive.ids[0]!)!;
+  assert.deepEqual(replay.end.result, result.battle.result);
+  assert.deepEqual(replay.end.board.coins, {});
+  assert.deepEqual(replay.end.board.reserve, []);
+  assert.deepEqual(replay.end.board.units, []);
+  assert.ok(!JSON.stringify(replay).includes(token));
+  assert.doesNotMatch(JSON.stringify(replay), /knight/);
 });

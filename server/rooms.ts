@@ -6,6 +6,7 @@ import { other, type Side } from "../shared/board.js";
 import type { RoomInfo, RoomMessage } from "../shared/protocol.js";
 import { isWarSettings, type WarSettings } from "../shared/settings.js";
 import { Match } from "./match.js";
+import { ReplayArchive } from "./replay.js";
 import { record } from "./player.js";
 import { allowsLan, type Lan } from "./network.js";
 
@@ -53,7 +54,7 @@ class Room {
 
   constructor(readonly code: string, private name: string, private host: Side, private settings: WarSettings,
       readonly check: Awaited<ReturnType<typeof passwordCheck>>, private graceMs: number,
-      private changed: () => void, private remove: () => void) {}
+      private changed: () => void, private remove: () => void, private archive: ReplayArchive) {}
 
   get info(): RoomInfo {
     const seats: RoomInfo["seats"] = {};
@@ -168,7 +169,9 @@ class Room {
     this.war++;
     this.ready = false;
     for (const seat of Object.values(this.seats)) seat.rematch = false;
-    this.match = new Match(this.settings, performance.now());
+    this.match = new Match(this.settings, performance.now(), {
+      name: this.name, gold: this.seats.gold!.name, red: this.seats.red!.name,
+    }, this.archive);
     this.announce();
     this.tick();
   }
@@ -260,7 +263,7 @@ function validName(value: unknown, max: number): value is string {
   return typeof value === "string" && value.trim().length > 0 && value.length <= max && !/[\u0000-\u001f]/.test(value);
 }
 
-export function attachRooms(server: Server, graceMs = 60_000, lan?: Lan) {
+export function attachRooms(server: Server, graceMs = 60_000, lan?: Lan, archive = new ReplayArchive()) {
   const rooms = new Map<string, Room>();
   const lobby = new Set<WebSocket>();
   function list() {
@@ -313,7 +316,7 @@ export function attachRooms(server: Server, graceMs = 60_000, lan?: Lan) {
         let key = roomCode();
         while (rooms.has(key)) key = roomCode();
         const created = new Room(key, input.name.trim(), input.playerSide, input.settings, check, graceMs,
-          changed, () => { rooms.delete(key); changed(); });
+          changed, () => { rooms.delete(key); changed(); }, archive);
         rooms.set(key, created);
         created.join(socket, input.player.trim());
         return;

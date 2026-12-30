@@ -102,6 +102,15 @@ test("Red can withdraw, receive its levy and surrender at the right coast", () =
   assert.ok(next.reserve.every(u => u.side === "red"));
   act(game, { type: "deploy" });
   assert.deepEqual(act(game, withdraw).battle.result, { winner: "gold", reason: "sea", final: true });
+  const replay = game.replay!;
+  assert.equal(replay.players.gold.difficulty, "hard");
+  assert.deepEqual(replay.players.red, { name: "Player" });
+  assert.deepEqual(replay.turns.map(t => [t.start.round, t.start.turn]), [[1, 1], [1, 2], [2, 1]]);
+  assert.deepEqual(replay.turns[0]!.start.units, start.units);
+  assert.deepEqual(replay.turns[1]!.withdrawal?.board.units, result.units);
+  assert.deepEqual(replay.turns[1]!.withdrawal?.result, result.result);
+  assert.equal(replay.end.result.reason, "sea");
+  assert.deepEqual(JSON.parse(JSON.stringify(replay)), replay);
 });
 
 test("Red gets the command window after a forced turn, then can queue, time out and rewind", () => {
@@ -664,11 +673,16 @@ test("rewinding a stalemate leaves withdrawal locked throughout a quiet battle",
   }
   const end = act(g, hold);
   assert.equal(end.battle.inactiveTurns, 12);
+  const recorded = g.replay!;
+  assert.equal(recorded.turns.length, 12);
   assert.deepEqual(end.battle.result, { winner: null, reason: "stalemate", final: true });
   assert.equal(g.apply({ type: "next", version: end.version }, 0), 400);
   assert.equal(act(g, { type: "rewind" }).battle.inactiveTurns, 11);
+  assert.ok(!g.replay);
   assert.equal(g.apply({ type: "order", confirm: true, order: "withdraw", version: g.view("", 0).version }, 0), 400);
   assert.deepEqual(act(g, hold).battle, end.battle);
+  assert.deepEqual(g.replay!.turns, recorded.turns);
+  assert.notEqual(g.replay!.id, recorded.id);
 });
 
 test("unlimited orders stay editable until confirmed, even on the coast and after rewind", () => {
@@ -690,6 +704,7 @@ test("unlimited orders stay editable until confirmed, even on the coast and afte
   assert.equal(g.apply({ ...step, confirm: true, version: revised.version }, 90000), 409);
   assert.equal(act(g, { type: "rewind" }, 91000).queued, null);
   assert.equal(act(g, { ...surrender, confirm: true }, 92000).battle.result?.reason, "sea");
+  assert.deepEqual(g.replay!.turns.map(t => t.events.map(e => e.kind)), [["withdraw"]]);
 });
 
 test("an early confirmation commits the latest choice once and leaves a full clock after playback", () => {

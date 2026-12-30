@@ -51,6 +51,16 @@ The lobby is visible to others on that subnet. HTTP and WebSocket traffic is une
 
 **Leaving and reconnecting.** Refresh the same tab within 60 seconds to reclaim your seat. Timed play continues. After that interval, the remaining player can claim victory. Leaving explicitly during play concedes the war. Before play starts, a departing guest frees the seat and a departing host closes the room. Restarting the server clears all rooms.
 
+## Full-war recordings
+
+The server records Practice and multiplayer wars automatically. It keeps the latest 64 completed wars in memory across room closures and rematches. A restart clears the archive. File export, import and a full-war viewer are planned. **Replay turn** in Practice still plays just the last turn.
+
+Each recording includes the war name, public player names or Practice labels, sides, AI difficulty where applicable, settings, dates and result. Each turn starts with the spectator board and records the actions in resolution order. The server also saves the board after a front shift and at the end of the war, including any terrain that scrolls back into view.
+
+Rewinding in Practice removes the abandoned turns and any superseded ending. A rematch creates a separate recording with the new sides. Forfeiting during deployment keeps unrevealed placements private. The recorder excludes draft orders, credentials and hidden stats, even in developer mode.
+
+For server-side tests, `createApp().replays` exposes an archive with `ids` in completion order and `get(id)` for a detached copy. A standalone `Practice` or `Match` exposes its completed recording through `.replay`. Live HTTP and WebSocket responses do not include the archive.
+
 ## Set up a war
 
 Choose **Gold** (default) or **Red** above the field preview. Gold always starts on the left and Red on the right. The board and controls keep the same orientation. Gold acts first on turn one.
@@ -158,6 +168,8 @@ The player view omits health, damage values and advance previews of army behavio
 | `shared/stats.ts`      | Starting HP, damage per hit, weapon and ability ranges, retreat thresholds and support values         |
 | `shared/deployment.ts` | Unit creation, purchases, placement, reserves, front shifts and homeland levies                        |
 | `shared/effects.ts`    | Applying decisions to the live board and recording replay events                                     |
+| `shared/replay.ts`     | Versioned war recording format, turn snapshots and final results                                       |
+| `server/replay.ts`     | Shared war recorder and in-memory archive for completed games                                         |
 | `server/match.ts`      | In-memory two-player war with private commands, shared deadlines and playback                         |
 | `server/rooms.ts`      | Lobby, WebSocket rooms, admission, seat recovery, deadlines and rematches                             |
 | `server/network.ts`    | LAN address selection and subnet checks for HTTP and WebSocket connections                            |

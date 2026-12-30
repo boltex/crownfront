@@ -11,6 +11,7 @@ import { DEFAULT_SETTINGS } from "../shared/settings.js";
 import type { WarSettings } from "../shared/settings.js";
 import type { Difficulty, View } from "../shared/protocol.js";
 import { editDeployment, readKingOrder, record, visibleBattle } from "./player.js";
+import { WarRecorder, type ReplayArchive } from "./replay.js";
 
 // Mix draws at deployment, so each war gets its own private opening.
 const opponents = { easy, hard: withOpening(smart, "mix") };
@@ -27,15 +28,24 @@ export class Practice {
   private readonly debug: boolean;
   private readonly opponent: Opponent;
   private readonly difficulty: Difficulty;
+  private readonly recorder: WarRecorder;
 
   constructor(debug = false, now = 0, private readonly random = Math.random, settings: WarSettings = DEFAULT_SETTINGS,
-    opponent: keyof typeof opponents | Opponent = "easy", private readonly playerSide: Side = "gold") {
+    opponent: keyof typeof opponents | Opponent = "easy", private readonly playerSide: Side = "gold", archive?: ReplayArchive) {
     this.debug = debug;
     this.opponent = typeof opponent === "string" ? opponents[opponent] : opponent;
     this.difficulty = typeof opponent === "string" ? opponent : "custom";
+    const human = { name: "Player" };
+    const computer = { name: this.opponent.name, difficulty: this.difficulty };
+    this.recorder = new WarRecorder(settings, {
+      mode: "practice", name: "Practice",
+      players: playerSide === "gold" ? { gold: human, red: computer } : { gold: computer, red: human },
+    }, archive);
     this.battle = opening(settings);
     this.placementEnds = this.deploy(now);
   }
+
+  get replay() { return this.recorder.replay; }
 
   private deploy(now: number) {
     deployOpponent(this.battle, other(this.playerSide), this.opponent, this.random);
@@ -52,10 +62,12 @@ export class Practice {
   }
 
   private play(order: Order) {
-    this.history.push(this.battle);
+    const start = this.battle;
+    this.history.push(start);
     if (this.history.length > 100) this.history.shift();
     const reply = this.opponent.order(this.battle, other(this.playerSide), this.random, this.history.map(b => b.events));
-    this.battle = resolve(this.battle, this.playerSide === "gold" ? { gold: order, red: reply } : { gold: reply, red: order });
+    this.battle = resolve(start, this.playerSide === "gold" ? { gold: order, red: reply } : { gold: reply, red: order });
+    this.recorder.record(start, this.battle);
     this.version++;
     this.queued = null;
     // A forced turn needs no order window. Resume the full clock after
@@ -131,6 +143,7 @@ export class Practice {
       case "rewind": {
         const previous = this.history.pop();
         if (!previous) return 400;
+        this.recorder.rewind();
         this.battle = previous;
         this.queued = null;
         this.timed = false;
