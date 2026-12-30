@@ -44,7 +44,7 @@ export type VisibleBattle = {
   front: number;
   first: Side;
   events: Event[];
-  result?: Result;
+  result?: Result | { winner: Side; reason: "forfeit"; final: true };
 };
 
 export type View = {
@@ -84,12 +84,26 @@ export type PlayerMatchView = PublicMatchView & {
 };
 
 export type RoomTicket = { code: string; token: string };
+export type RoomInfo = {
+  code: string;
+  name: string;
+  locked: boolean;
+  host: Side;
+  status: "waiting" | "playing" | "finished";
+  settings: WarSettings;
+  revision: number;
+  war: number;
+  spectators: number;
+  ready: boolean;
+  seats: Partial<Record<Side, { name: string; online: boolean; rematch: boolean; expired: boolean }>>;
+};
 export type RoomRequest =
-  | { type: "create"; playerSide: Side; settings: WarSettings }
-  | { type: "join"; code: string }
+  | { type: "create"; playerSide: Side; settings: WarSettings; name: string; player: string; password: string }
+  | { type: "join" | "watch"; code: string; player: string; password: string }
   | ({ type: "resume" } & RoomTicket);
 export type RoomMessage =
   | ({ type: "seat"; side: Side } & RoomTicket)
-  | { type: "presence"; connected: boolean }
-  | { type: "state"; view: PlayerMatchView; now: number; error?: string }
-  | { type: "error" | "closed"; message: string };
+  | { type: "lobby"; rooms: RoomInfo[] }
+  | { type: "room"; info: RoomInfo; side: Side | "spectator" }
+  | { type: "state"; view: PlayerMatchView | PublicMatchView; now: number; error?: string }
+  | { type: "error" | "closed" | "declined"; message: string };

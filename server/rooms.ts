@@ -1,8 +1,9 @@
-import { randomInt, randomUUID } from "node:crypto";
+import { randomBytes, randomInt, randomUUID, scrypt, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, Server } from "node:http";
+import { promisify } from "node:util";
 import { WebSocket, WebSocketServer } from "ws";
 import { other, type Side } from "../shared/board.js";
-import type { RoomMessage } from "../shared/protocol.js";
+import type { RoomInfo, RoomMessage } from "../shared/protocol.js";
 import { isWarSettings, type WarSettings } from "../shared/settings.js";
 import { Match } from "./match.js";
 import { record } from "./player.js";
@@ -10,7 +11,18 @@ import { record } from "./player.js";
 const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const roomCode = () => Array.from({ length: 6 }, () => alphabet[randomInt(alphabet.length)]).join("");
 const sides = ["gold", "red"] as const;
-type Seat = { token: string; socket?: WebSocket };
+type Seat = {
+  side: Side; name: string; token: string; socket?: WebSocket;
+  rematch: boolean; expired: boolean; grace?: NodeJS.Timeout;
+};
+
+const derive = promisify(scrypt);
+async function passwordCheck(password: string) {
+  if (!password) return;
+  const salt = randomBytes(16);
+  const hash = await derive(password, salt, 32) as Buffer;
+  return async (candidate: string) => timingSafeEqual(hash, await derive(candidate, salt, 32) as Buffer);
+}
 
 function send(socket: WebSocket | undefined, message: RoomMessage) {
   if (socket?.readyState !== WebSocket.OPEN) return;
@@ -18,85 +30,201 @@ function send(socket: WebSocket | undefined, message: RoomMessage) {
   socket.send(JSON.stringify(message));
 }
 
-// A room owns seat credentials and timers. Match alone decides which commands
-// are legal and what each seat can see. A room code can only claim a free seat.
+function parse(text: string, binary: boolean) {
+  if (binary) return;
+  try {
+    const value: unknown = JSON.parse(text);
+    if (record(value)) return value;
+  } catch { /* Invalid input is rejected by the caller. */ }
+}
+
+// Membership, reconnects and votes belong to the room. Only Match resolves
+// turns. Never include private commands, credentials or timestamps in the list.
 class Room {
   private seats: Partial<Record<Side, Seat>> = {};
+  private watchers = new Set<WebSocket>();
   private match?: Match;
   private timer?: NodeJS.Timeout;
-  private expiry?: NodeJS.Timeout;
+  private ready = false;
+  private revision = 1;
+  private war = 0;
+  private removed = false;
 
-  constructor(readonly code: string, private settings: WarSettings, private remove: () => void) {}
+  constructor(readonly code: string, private name: string, private host: Side, private settings: WarSettings,
+      readonly check: Awaited<ReturnType<typeof passwordCheck>>, private graceMs: number,
+      private changed: () => void, private remove: () => void) {}
 
-  join(socket: WebSocket, side: Side) {
-    this.seats[side] = { token: randomUUID() };
-    this.connect(socket, side);
+  get info(): RoomInfo {
+    const seats: RoomInfo["seats"] = {};
+    for (const side of sides) {
+      const seat = this.seats[side];
+      if (seat) seats[side] = { name: seat.name, online: !!seat.socket, rematch: seat.rematch, expired: seat.expired };
+    }
+    return {
+      code: this.code, name: this.name, host: this.host, settings: this.settings, locked: !!this.check,
+      status: !this.match ? "waiting" : this.match.timing.finished ? "finished" : "playing",
+      revision: this.revision, war: this.war, ready: this.ready, spectators: this.watchers.size, seats,
+    };
   }
 
-  get vacancy() {
-    return sides.find(side => !this.seats[side] && this.seats[other(side)]?.socket);
+  private announce() {
+    const info = this.info;
+    for (const seat of Object.values(this.seats)) send(seat.socket, { type: "room", info, side: seat.side });
+    for (const socket of this.watchers) send(socket, { type: "room", info, side: "spectator" });
+    this.changed();
   }
 
-  resume(socket: WebSocket, token: string) {
-    const side = sides.find(s => this.seats[s]?.token === token);
-    if (!side || this.seats[side]!.socket) return false;
-    this.connect(socket, side);
+  join(socket: WebSocket, name: string) {
+    const side = this.seats[this.host] ? other(this.host) : this.host;
+    if (this.match || this.seats[side] || (side !== this.host && !this.seats[this.host]?.socket)) return false;
+    const seat = { side, name, token: randomUUID(), rematch: false, expired: false };
+    this.seats[side] = seat;
+    this.connect(socket, seat);
     return true;
   }
 
-  private connect(socket: WebSocket, side: Side) {
-    clearTimeout(this.expiry);
-    const seat = this.seats[side]!;
-    seat.socket = socket;
-    send(socket, { type: "seat", code: this.code, side, token: seat.token });
-    const opponent = this.seats[other(side)]?.socket;
-    const resuming = !!this.match;
-    if (opponent && !this.match) this.match = new Match(this.settings, performance.now());
-    if (this.match) {
-      send(opponent, { type: "presence", connected: true });
-      send(socket, { type: "presence", connected: !!opponent });
-      this.tick(resuming ? side : undefined);
-    }
+  resume(socket: WebSocket, token: string) {
+    const seat = Object.values(this.seats).find(s => s.token === token);
+    if (!seat || seat.socket || seat.expired) return false;
+    this.connect(socket, seat);
+    return true;
+  }
 
+  private connect(socket: WebSocket, seat: Seat) {
+    clearTimeout(seat.grace);
+    seat.socket = socket;
+    send(socket, { type: "seat", code: this.code, side: seat.side, token: seat.token });
+    this.announce();
+    if (this.match) this.tick(seat.side);
     socket.on("close", () => {
-      if (seat.socket !== socket) return;
-      delete seat.socket;
-      const peer = this.seats[other(side)]?.socket;
-      if (peer) send(peer, { type: "presence", connected: false });
-      else this.expiry = setTimeout(() => this.dispose(), 10 * 60_000).unref();
+      if (seat.socket === socket) this.depart(seat, false);
     });
     socket.on("message", (data, binary) => {
       if (seat.socket !== socket) return;
       const message = parse(data.toString(), binary);
       if (message?.type === "leave") {
-        if (this.match?.timing.finished) socket.close();
-        else this.dispose();
-      } else if (message?.type === "command" && this.match && record(message.command)) {
-        this.tick(side, message.command);
-      } else {
-        send(socket, { type: "error", message: "Unexpected room message." });
+        this.depart(seat, true);
+        socket.close();
+      } else if (!message || !this.handle(seat, message)) {
+        send(socket, { type: "declined", message: "This action is no longer available." });
       }
     });
   }
 
-  // Both sockets receive phase changes. Private edits and acknowledgements
-  // only go to the sender, so even the timing of an order stays private.
+  watch(socket: WebSocket) {
+    this.watchers.add(socket);
+    this.announce();
+    // A spectator gets a detached public snapshot, never a player ticket.
+    if (this.match) send(socket, { type: "state", view: this.match.view(), now: performance.now() });
+    socket.on("message", (data, binary) => {
+      if (parse(data.toString(), binary)?.type === "leave") socket.close();
+      else send(socket, { type: "declined", message: "Spectators can only watch." });
+    });
+    socket.on("close", () => {
+      if (this.watchers.delete(socket)) this.announce();
+    });
+  }
+
+  private handle(seat: Seat, message: Record<string, unknown>) {
+    const peer = this.seats[other(seat.side)];
+    if (!this.match) {
+      if (message.revision !== this.revision) return false;
+      if (message.type === "settings" && seat.side === this.host && isWarSettings(message.settings)) {
+        this.settings = message.settings;
+        this.revision++;
+        this.ready = false;
+      } else if (message.type === "ready" && seat.side !== this.host && typeof message.ready === "boolean") {
+        this.ready = message.ready;
+      } else if (message.type === "start" && seat.side === this.host && this.ready && peer?.socket) {
+        this.start();
+        return true;
+      } else return false;
+      this.announce();
+      return true;
+    }
+
+    // Commands delayed across a rematch cannot apply to the new war, even
+    // when both wars have the same phase number and seat sequence.
+    if (message.war !== this.war) return false;
+    if (message.type === "command" && record(message.command)) {
+      this.tick(seat.side, message.command);
+    } else if (message.type === "claim" && peer?.expired && !this.match.timing.decided) {
+      this.forfeit(seat.side);
+    } else if (message.type === "rematch" && this.match.timing.finished && peer?.socket &&
+        typeof message.vote === "boolean") {
+      seat.rematch = message.vote;
+      if (seat.rematch && peer.rematch) {
+        this.seats = { gold: this.seats.red!, red: this.seats.gold! };
+        for (const side of sides) this.seats[side]!.side = side;
+        this.host = other(this.host);
+        this.start();
+      } else this.announce();
+    } else return false;
+    return true;
+  }
+
+  private start() {
+    this.war++;
+    this.ready = false;
+    for (const seat of Object.values(this.seats)) seat.rematch = false;
+    this.match = new Match(this.settings, performance.now());
+    this.announce();
+    this.tick();
+  }
+
+  private depart(seat: Seat, leaving: boolean) {
+    delete seat.socket;
+    seat.rematch = false;
+    if (!this.match) this.ready = false;
+    if (leaving) return this.expire(seat, true);
+    seat.grace = setTimeout(() => this.expire(seat, false), this.graceMs).unref();
+    this.announce();
+  }
+
+  private expire(seat: Seat, leaving: boolean) {
+    const peer = this.seats[other(seat.side)];
+    seat.expired = true;
+    if (!this.match) {
+      if (seat.side === this.host) return this.dispose();
+      delete this.seats[seat.side];
+    } else {
+      if (!peer || peer.expired) return this.dispose();
+      if (leaving && !this.match.timing.decided) return this.forfeit(peer.side);
+    }
+    this.announce();
+  }
+
+  private forfeit(winner: Side) {
+    clearTimeout(this.timer);
+    this.match!.awardForfeit(winner);
+    this.announce();
+    this.tick();
+  }
+
+  // Only phase changes go to both seats and watchers. Private edits and
+  // acknowledgements go to the sender, keeping even their timing private.
   private tick(sender?: Side, command?: unknown) {
     const match = this.match!;
-    const previous = match.timing.phaseId;
+    const previous = match.timing;
     const now = performance.now();
     let status = 200;
     if (sender && command) status = match.apply(sender, command, now);
     else match.advanceTo(now);
-    const { phaseId, deadline } = match.timing;
+    const { phaseId, deadline, finished } = match.timing;
+    const broadcast = !sender || previous.phaseId !== phaseId;
+    if (finished && !previous.finished) this.announce();
     for (const side of sides) {
       const socket = this.seats[side]?.socket;
-      if (!socket || (sender && side !== sender && previous === phaseId)) continue;
+      if (!socket || (!broadcast && side !== sender)) continue;
       const error = sender !== side || status === 200 ? undefined :
         status === 409 ? "The position has changed. Your board is up to date." : "That action is unavailable.";
       send(socket, { type: "state", view: match.view(side), now, error });
     }
-    if (sender && previous === phaseId) return;
+    if (!broadcast) return;
+    if (this.watchers.size) {
+      const view = match.view();
+      for (const socket of this.watchers) send(socket, { type: "state", view, now });
+    }
     clearTimeout(this.timer);
     if (deadline !== null) this.schedule(deadline);
   }
@@ -109,28 +237,39 @@ class Room {
   }
 
   dispose() {
+    if (this.removed) return;
+    this.removed = true;
     this.remove();
     clearTimeout(this.timer);
-    clearTimeout(this.expiry);
+    const sockets = [...this.watchers];
+    this.watchers.clear();
     for (const seat of Object.values(this.seats)) {
-      const socket = seat.socket;
+      clearTimeout(seat.grace);
+      if (seat.socket) sockets.push(seat.socket);
       delete seat.socket;
+    }
+    for (const socket of sockets) {
       send(socket, { type: "closed", message: "The room was closed." });
-      socket?.close();
+      socket.close();
     }
   }
 }
 
-function parse(text: string, binary: boolean) {
-  if (binary) return;
-  try {
-    const value: unknown = JSON.parse(text);
-    if (record(value)) return value;
-  } catch { /* Invalid input is rejected by the caller. */ }
+function validName(value: unknown, max: number): value is string {
+  return typeof value === "string" && value.trim().length > 0 && value.length <= max && !/[\u0000-\u001f]/.test(value);
 }
 
-export function attachRooms(server: Server) {
+export function attachRooms(server: Server, graceMs = 60_000) {
   const rooms = new Map<string, Room>();
+  const lobby = new Set<WebSocket>();
+  function list() {
+    return [...rooms.values()].map(room => room.info);
+  }
+  function changed() {
+    if (!lobby.size) return;
+    const updates = list();
+    for (const socket of lobby) send(socket, { type: "lobby", rooms: updates });
+  }
   const sockets = new WebSocketServer({
     server, path: "/api/room", maxPayload: 4096,
     verifyClient: ({ origin, req }: { origin: string; req: IncomingMessage }) => origin === "http://" + req.headers.host,
@@ -138,36 +277,58 @@ export function attachRooms(server: Server) {
   sockets.on("connection", socket => {
     socket.on("error", () => socket.terminate());
     const timeout = setTimeout(() => socket.close(), 10_000).unref();
-    socket.once("close", () => clearTimeout(timeout));
-    socket.once("message", (data, binary) => {
+    socket.once("close", () => {
       clearTimeout(timeout);
-      function reject(message: string) {
-        send(socket, { type: "error", message });
-        socket.close();
+      lobby.delete(socket);
+    });
+    function reject(message: string) {
+      send(socket, { type: "error", message });
+      socket.close();
+    }
+    async function enter(input: Record<string, unknown>) {
+      if (input.type === "lobby") {
+        lobby.add(socket);
+        send(socket, { type: "lobby", rooms: list() });
+        return;
       }
-      const input = parse(data.toString(), binary);
-      if (input?.type === "create") {
-        if (!isWarSettings(input.settings) || (input.playerSide !== "gold" && input.playerSide !== "red")) {
-          return reject("Invalid war settings.");
-        }
-        if (rooms.size >= 64) return reject("No more rooms available.");
-        let code = roomCode();
-        while (rooms.has(code)) code = roomCode();
-        const room = new Room(code, input.settings, () => rooms.delete(code));
-        rooms.set(code, room);
-        return room.join(socket, input.playerSide);
-      }
-      if (typeof input?.code !== "string") return reject("Enter a room code.");
-      const room = rooms.get(input.code.trim().toUpperCase());
+      const code = typeof input.code === "string" ? input.code.trim().toUpperCase() : "";
+      const room = rooms.get(code);
       if (input.type === "resume") {
         if (typeof input.token !== "string" || !room?.resume(socket, input.token)) {
-          reject("This seat is unavailable. The room may have closed or the seat is open in another tab.");
+          reject("This seat is no longer available or is open in another tab.");
         }
-      } else if (input.type === "join" && room?.vacancy) {
-        room.join(socket, room.vacancy);
-      } else {
-        reject(room ? "This room has no open seat." : "Room not found. Check the code and try again.");
+        return;
       }
+      if (!validName(input.player, 20)) return reject("Choose a display name of up to 20 characters.");
+      const password = input.password ?? "";
+      if (typeof password !== "string" || password.length > 64) return reject("Invalid password.");
+      if (input.type === "create") {
+        if (!isWarSettings(input.settings) || (input.playerSide !== "gold" && input.playerSide !== "red") ||
+            !validName(input.name, 40)) return reject("Check the war name and settings.");
+        const check = await passwordCheck(password);
+        if (socket.readyState !== WebSocket.OPEN) return;
+        if (rooms.size >= 64) return reject("No more rooms available.");
+        let key = roomCode();
+        while (rooms.has(key)) key = roomCode();
+        const created = new Room(key, input.name.trim(), input.playerSide, input.settings, check, graceMs,
+          changed, () => { rooms.delete(key); changed(); });
+        rooms.set(key, created);
+        created.join(socket, input.player.trim());
+        return;
+      }
+      if (!room || (input.type !== "join" && input.type !== "watch")) return reject("Room not found.");
+      if (room.check && !await room.check(password)) return reject("Incorrect room password.");
+      // Password verification may finish after another guest took the seat.
+      if (socket.readyState !== WebSocket.OPEN) return;
+      if (rooms.get(code) !== room) return reject("This room has closed.");
+      if (input.type === "watch") room.watch(socket);
+      else if (!room.join(socket, input.player.trim())) reject("This room has no open seat.");
+    }
+    socket.once("message", (data, binary) => {
+      clearTimeout(timeout);
+      const input = parse(data.toString(), binary);
+      if (!input) return reject("Invalid request.");
+      void enter(input).catch(() => reject("Unable to open the room."));
     });
   });
   server.on("close", () => {

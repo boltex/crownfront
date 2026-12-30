@@ -21,14 +21,19 @@ The server loads the client and game rules together at startup. After editing th
 
 ## Play in two windows
 
-1. Open [Crownfront](http://127.0.0.1:4317) in two windows on the same computer.
-2. In the first window, choose **Player** under Opponent. Pick your side and war settings, then press **Create room**. For a first test controlling both armies yourself, try **Unlimited** for both clocks.
-3. In the second window, click **Join room** and enter the six-character code. The guest takes the other side and deployment begins immediately.
-4. Each player recruits and places privately. Press **Lock deployment** when ready. Both armies appear when both sides lock or time expires. Choose a King order and press **Enter**, tap the same square again or use **Confirm**. A confirmed order is final for that turn.
+1. Open [Crownfront](http://127.0.0.1:4317) in two windows on the same computer. Choose **Multiplayer** and set a display name in each window.
+2. In the first window, click **Create war**. Keep **Player** selected, choose your side and settings, then press **Create room**. Give the war a name, optionally set a password and click **Open room**. Try **Unlimited** for both clocks if controlling both sides yourself. Easy and Hard start private practice instead.
+3. In the second window, select the war in the live list or filter by its six-character code. Check the rules, enter any required password and join the open side.
+4. The guest presses **Ready** and the host presses **Start war**. Changing settings clears the guest’s readiness. The deployment clock starts only when the host starts the war.
+5. Each player recruits and places privately. Press **Lock deployment** when ready. Both armies appear when both sides lock or time expires. Choose a King order and press **Enter**, tap the same square again or use **Confirm**. A confirmed order is final for that turn.
+
+**Watch a war.** In another window, select the room and click **Watch**. The same password applies. Spectators can join before or during play, even with both seats full. They see fixed survivors during deployment, then the revealed formation, clocks and actions. They cannot see draft orders, private purchases or developer stats.
 
 **Skip playback** shows the outcome locally. Both players get their next order window at the same time. The server runs the clock even with a tab in the background. Pause, step, rewind, quick rematches and developer stats are available in Practice only.
 
-Refresh the same tab to reclaim your seat. The room code alone cannot reclaim an occupied seat. With unlimited time, play waits for a disconnected player. **Leave room** closes an unfinished war for both players. Empty rooms expire after ten minutes. Restarting the server clears all rooms.
+**Rematch.** Both players can vote for a fresh war with the same settings and sides exchanged. Spectators stay in the room. Either player can return to the lobby instead.
+
+**Leaving and reconnecting.** Refresh the same tab within 60 seconds to reclaim your seat. Timed play continues. After that interval, the remaining player can claim victory. Leaving explicitly during play concedes the war. Before play starts, a departing guest frees the seat and a departing host closes the room. Restarting the server clears all rooms.
 
 ## Set up a war
 
@@ -136,7 +141,8 @@ The player view omits health, damage values and advance previews of army behavio
 | `shared/deployment.ts` | Unit creation, purchases, placement, reserves, front shifts and homeland levies                        |
 | `shared/effects.ts`    | Applying decisions to the live board and recording replay events                                     |
 | `server/match.ts`      | In-memory two-player war with private commands, shared deadlines and playback                         |
-| `server/rooms.ts`      | WebSocket connections, room codes, seat recovery and deadline scheduling                              |
+| `server/rooms.ts`      | Lobby, WebSocket rooms, admission, seat recovery, deadlines and rematches                             |
+| `client/lobby.ts`      | War list, settings preview, waiting room and spectator controls                                        |
 | `client/room.ts`       | Hosting, joining and reconnecting a browser window                                                    |
 | `server/player.ts`     | Deployment edits, King order validation and board visibility shared with Practice                     |
 | `server/opponent.ts`   | Common opponent interface and private deployment for practice and Arena                             |
@@ -248,6 +254,6 @@ Run `npm.cmd test` after a change. Combat tests use the configured profiles to c
 
 ## Scope
 
-The Node host listens on loopback for **local practice and two-window WebSocket rooms**. There are no accounts, saved campaigns, public lobby or spectator controls yet. Practice checks deadlines on requests and waits for the browser after playback. Two-player rooms schedule deadlines on the server. The observation cutoff in the simulation has no effect on live battles.
+The Node host listens on loopback for **local practice and multiplayer rooms on one computer**. Lobby names, settings and player names are visible to anyone using that server. Rooms live in memory. Accounts, saved campaigns and public hosting are outside this build. Practice checks deadlines on requests and waits for the browser after playback. Two-player rooms schedule deadlines on the server.
 
 The artwork, recruitment prices, terrain layout, opponent and coast distance are provisional.

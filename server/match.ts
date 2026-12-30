@@ -20,6 +20,7 @@ export class Match {
   private phaseId = 0;
   private deadline: number | null = null;
   private playbackFrom?: VisibleBattle;
+  private forfeit?: { winner: Side; deploying: boolean };
 
   constructor(settings: WarSettings = DEFAULT_SETTINGS, private now = 0) {
     if (!isWarSettings(settings) || !Number.isFinite(now)) throw new Error("Invalid match settings or time");
@@ -29,7 +30,15 @@ export class Match {
 
   // The room scheduler only needs the current phase and its next wake-up time.
   get timing() {
-    return { phaseId: this.phaseId, deadline: this.deadline, finished: this.phase === "finished" };
+    return { phaseId: this.phaseId, deadline: this.deadline, finished: this.phase === "finished", decided: !!this.battle.result?.final || !!this.forfeit };
+  }
+
+  // Network departures never change the engine's victory rules or expose
+  // a formation that was still private when a player left.
+  awardForfeit(winner: Side) {
+    if (this.timing.decided) return;
+    this.forfeit = { winner, deploying: this.phase === "deployment" };
+    this.enter("finished", this.now, 0);
   }
 
   // The public view is also the spectator snapshot. No command counters,
@@ -39,9 +48,10 @@ export class Match {
   view(side?: Side): PublicMatchView | PlayerMatchView {
     const snapshot: PublicMatchView = {
       phase: this.phase, phaseId: this.phaseId, deadline: this.deadline,
-      battle: visibleBattle(this.battle, this.phase === "deployment", side),
+      battle: visibleBattle(this.battle, this.phase === "deployment" || !!this.forfeit?.deploying, side),
       ...(this.playbackFrom && { playbackFrom: this.playbackFrom }),
     };
+    if (this.forfeit) snapshot.battle.result = { winner: this.forfeit.winner, reason: "forfeit", final: true };
     // In-memory callers must not acquire references to the live board or order.
     return structuredClone(side ? { ...snapshot, playerSide: side, ...this.seats[side] } : snapshot);
   }

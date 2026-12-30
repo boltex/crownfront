@@ -3,7 +3,7 @@ import {
   pillarsAfter, recruitCount, RECRUITS, ROLES, same, square, steps
 } from "../shared/board.js";
 import type { Cell, Order } from "../shared/board.js";
-import type { Command, PlayerMatchView, PracticeOptions, View, VisibleUnit } from "../shared/protocol.js";
+import type { Command, PlayerMatchView, PracticeOptions, PublicMatchView, View, VisibleUnit } from "../shared/protocol.js";
 import { fieldCells, stalemateLimit } from "../shared/settings.js";
 import type { WarSettings } from "../shared/settings.js";
 import { setupForm } from "./setup.js";
@@ -25,7 +25,8 @@ const guide = el("guide") as HTMLDialogElement;
 const button = (id: string) => el(id) as HTMLButtonElement;
 const withdraw = button("withdraw");
 const sounds = new BattleSounds();
-type RoomView = PlayerMatchView & Pick<View, "id" | "deploying" | "remaining" | "placementRemaining">;
+type RoomView = (PlayerMatchView | (PublicMatchView & { watching: true; playerSide: "gold"; locked: true; queued: null }))
+  & Pick<View, "id" | "deploying" | "remaining" | "placementRemaining">;
 let view: View | RoomView;
 let livePlayback: AbortController | undefined;
 function acceptingInput() {
@@ -180,7 +181,7 @@ const keys = new KingKeys(order => {
 
 // Capture king commands even when focus is outside the board.
 document.addEventListener("keydown", e => {
-  if (!el("setup").hidden || guide.open || e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  if (el("game").hidden || guide.open || e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
   if (playing || (view && "awaitingPlayback" in view && view.awaitingPlayback)) {
     if (e.key.startsWith("Arrow") && (e.target === document.body || e.target instanceof HTMLButtonElement)) {
       e.preventDefault();
@@ -345,7 +346,7 @@ function drawBoard() {
     const active = commander && u === commander;
     const pillar = at(pillars, cell);
     const placement = navigating ? placementAt(battle, cell, selection.id, view.playerSide) : undefined;
-    const outsideZone = deploying && !inDeploymentZone(battle, view.playerSide, cell);
+    const outsideZone = deploying && !("watching" in view) && !inDeploymentZone(battle, view.playerSide, cell);
     const choice = commander && legal(view.battle, view.playerSide, cell);
     const swap = choice && !active && u?.side === view.playerSide;
     button.className = ["cell", (cell.x + cell.y) % 2 ? "dark" : "",
@@ -431,7 +432,7 @@ function describeUnit(u: VisibleUnit) {
 function drawReserve() {
   const tray = el("reserve");
   const { battle, deploying } = view;
-  tray.hidden = !deploying && !battle.reserve.length;
+  tray.hidden = (deploying && "watching" in view) || (!deploying && !battle.reserve.length);
   tray.replaceChildren();
   for (const unit of battle.reserve) {
     if (deploying && unit.side !== view.playerSide) continue;
@@ -492,6 +493,11 @@ document.addEventListener("keydown", event => {
 });
 
 function deployment() {
+  if ("watching" in view) {
+    el("phase").textContent = "Armies deploying";
+    el("hint").textContent = "Both formations are private until the battle begins.";
+    return;
+  }
   if (!acceptingInput()) {
     el("phase").textContent = "Army ready";
     el("hint").textContent = "Waiting for the other army. Both formations will be revealed together.";
@@ -560,19 +566,20 @@ function battlePanel() {
   } else if (result) {
     el("phase").textContent = result.winner === null ? "The war ends in a draw"
       : title(result.winner) + " wins the " + (result.final ? "war" : "battle");
-    const loser = result.winner === view.playerSide ? "The " + title(other(view.playerSide)) + " king" : "Your king";
+    const loser = result.winner && ("watching" in view || result.winner === view.playerSide)
+      ? "The " + title(other(result.winner)) + " king" : "Your king";
     el("hint").textContent = {
       draw: "Both kings were dead at the end of the turn.",
       stalemate: "Stalemate after " + battle.inactiveTurns + " consecutive turns without progress.",
       regicide: loser + " was still fallen at the end of the turn.",
+      forfeit: "Victory by forfeit.",
       capture: loser + " was led off the field by a Ghost. Victory by capture.",
       sea: loser + " went into the sea. There was no land left to retreat to.",
       withdrawal: loser + " withdrew to the reserve." +
         (Math.abs(battle.front) === battle.settings.coast ? " The coast is here. The next retreat into the sea loses the war." : ""),
     }[result.reason];
     if ("phase" in view) {
-      if (view.phase === "finished") actionButton("New war", () => rooms.leave());
-      else if (!result.final) el("hint").textContent += " Deployment begins shortly.";
+      if (!result.final) el("hint").textContent += " Deployment begins shortly.";
     } else {
       if (result.final) actionButton("New war", showSetup);
       else actionButton("Deploy next battle", () => void send({ type: "next" }));
@@ -581,6 +588,9 @@ function battlePanel() {
         type: "new", options: { settings: battle.settings, difficulty, playerSide },
       }), false);
     }
+  } else if ("watching" in view) {
+    el("phase").textContent = "Kings choosing orders";
+    el("hint").textContent = title(battle.first) + " acts first this turn.";
   } else if ("phase" in view && view.locked) {
     el("phase").textContent = k && automaticKing(k) ? "Your king is asleep" : "Order locked";
     el("hint").textContent = "Waiting for the opposing king.";
@@ -606,7 +616,7 @@ function battlePanel() {
         : !withdraw.hidden ? " Use the " + (view.playerSide === "gold" ? "left" : "right") + " arrow to withdraw to reserve." : "");
   }
   if (battle.events.length) report("Turn " + pad(battle.turn - 1) + " report", battle.events.map(describe));
-  else if (k) describeUnit(k);
+  else if (k && !("watching" in view)) describeUnit(k);
 }
 
 function showInactivity(turns: number, engaged: boolean) {
@@ -635,9 +645,9 @@ function render() {
   el("meter").style.setProperty("--gain", Math.max(0, front) / (coast || 1) * 100 + "%");
   el("round").textContent = "Battle " + pad(round);
   const k = king(draft, view.playerSide);
-  const order = !view.deploying && !result && k && !automaticKing(k) && !("phase" in view && view.phase === "playback")
+  const order = !("watching" in view) && !view.deploying && !result && k && !automaticKing(k) && !("phase" in view && view.phase === "playback")
     ? " · " + orderLabel(view.queued) : "";
-  el("turn").textContent = view.deploying ? "" : "Turn " + pad(result ? turn - 1 : turn) + order;
+  el("turn").textContent = view.deploying || result?.reason === "forfeit" ? "" : "Turn " + pad(result ? turn - 1 : turn) + order;
   el("placement").hidden = view.placementRemaining === null;
   el("shop").hidden = !view.deploying || !acceptingInput();
   document.body.classList.toggle("deploying", view.deploying);
@@ -748,7 +758,8 @@ function prepareScreen(previous: View | RoomView | undefined, creating: boolean)
     el("join-room").hidden = true;
     el("room-status").hidden = !live;
     button("undo").hidden = button("replay").hidden = live;
-    el("reset-label").textContent = live ? "Leave room" : "New war";
+    el("reset-label").textContent = "watching" in view ? "Stop watching" : live ? "Leave room" : "New war";
+    if (live) rooms.labelSeats();
     el("setup").hidden = true;
     el("game").hidden = button("reset").hidden = false;
     el("alert").textContent = "";
@@ -778,23 +789,26 @@ function renderSnapshot() {
 // A phase push supersedes unfinished local animations, even in a background
 // tab. Serialise the cleanup before drawing the next snapshot.
 let drawing = Promise.resolve();
-function receive(code: string, state: PlayerMatchView, now: number, error?: string) {
+function receive(code: string, state: PlayerMatchView | PublicMatchView, now: number, error?: string) {
   // A stale command may be declined just after the playback push. Both
   // snapshots describe the same turn, so keep its animation running.
-  if (livePlayback && "phase" in view && view.phaseId === state.phaseId) return;
+  if (livePlayback && "phase" in view && view.id === code && view.phaseId === state.phaseId) return;
   livePlayback?.abort();
   const arrived = performance.now();
   drawing = drawing.then(async () => {
     const previous = view;
-    const creating = !el("setup").hidden;
+    const creating = el("game").hidden || previous.id !== code;
     const changed = creating || !("phase" in previous) || previous.phaseId !== state.phaseId;
-    const queued = !changed && !state.locked && !error ? pendingOrder : null;
+    const queued = !changed && "locked" in state && !state.locked && !error ? pendingOrder : null;
     busy = false;
     sendingOrder = pendingOrder = null;
     if (changed) keys.clear();
     replayStart = null;
     const remaining = state.deadline === null ? null : Math.max(0, state.deadline - now - (performance.now() - arrived));
-    view = { ...state, id: code, deploying: state.phase === "deployment",
+    // The public camera keeps Gold on the left. It has no seat sequence
+    // or private order and cannot enter the player command path.
+    const screen = "playerSide" in state ? state : { ...state, watching: true, playerSide: "gold", locked: true, queued: null } as const;
+    view = { ...screen, id: code, deploying: state.phase === "deployment",
       placementRemaining: state.phase === "deployment" ? remaining : null,
       remaining: state.phase === "orders" ? remaining : null };
     prepareScreen(previous, creating);
@@ -819,14 +833,14 @@ function receive(code: string, state: PlayerMatchView, now: number, error?: stri
   });
 }
 
-function exitRoom(message: string) {
+function exitRoom() {
   livePlayback?.abort();
   drawing = drawing.then(() => {
     busy = false;
     sendingOrder = pendingOrder = null;
     showSetup();
-    el("setup-error").textContent = message;
   });
+  return drawing;
 }
 
 function showSetup() {
@@ -859,7 +873,7 @@ async function send(command: Command | { type: "new"; options: PracticeOptions }
   const alert = el(creating && !el("setup").hidden ? "setup-error" : "alert");
   alert.textContent = "";
   if (command !== "refresh" && command.type !== "new" && "phase" in view) {
-    if (!acceptingInput() || !rooms.send(view, command)) {
+    if ("watching" in view || !acceptingInput() || !rooms.send(view, command)) {
       busy = false;
       sendingOrder = null;
     }
@@ -957,7 +971,7 @@ button("replay").onclick = async () => {
 el("undo").onclick = () => void send({ type: "rewind" });
 el("reset").onclick = () => {
   if (!("phase" in view)) return showSetup();
-  if (view.phase === "finished" || confirm("Close this room for both players?")) rooms.leave();
+  if ("watching" in view || view.battle.result?.final || confirm("Leave the room and concede this war?")) void rooms.leave();
 };
 el("help").onclick = () => {
   keys.clear();
@@ -965,5 +979,5 @@ el("help").onclick = () => {
 };
 soundControl();
 scenery();
-const rooms = setupRooms(receive, exitRoom);
-setupForm(options => void send({ type: "new", options }), rooms.host);
+const editRules = setupForm(options => void send({ type: "new", options }), (settings, side) => rooms.host(settings, side));
+const rooms = setupRooms(receive, exitRoom, editRules);

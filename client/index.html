@@ -12,11 +12,54 @@
   <header>
     <div class="brand"><svg aria-hidden="true"><use href="/icons.svg#king"/></svg>Crownfront</div>
     <nav>
-      <button id="join-room"><svg aria-hidden="true"><use href="/icons.svg#swords"/></svg>Join room</button>
+      <button id="join-room"><svg aria-hidden="true"><use href="/icons.svg#swords"/></svg><span id="join-label">Multiplayer</span></button>
       <button id="help"><svg aria-hidden="true"><use href="/icons.svg#book"/></svg>Field guide</button>
       <button id="reset" hidden><svg aria-hidden="true"><use href="/icons.svg#rewind"/></svg><span id="reset-label">New war</span></button>
     </nav>
   </header>
+  <main id="lobby" hidden>
+    <div class="lobby-heading">
+      <div>
+        <div class="eyebrow">Multiplayer</div>
+        <h1 id="lobby-title">War lobby</h1>
+      </div>
+      <button class="primary" id="create-war"><svg aria-hidden="true"><use href="/icons.svg#swords"/></svg>Create war</button>
+    </div>
+    <section class="room-list">
+      <div id="browse">
+        <div class="lobby-fields">
+          <label>Display name<input id="player-name" maxlength="20" autocomplete="nickname" required></label>
+          <label>Room code<input id="room-input" maxlength="6" placeholder="Find by code" autocomplete="off" spellcheck="false"></label>
+        </div>
+        <div class="eyebrow" id="list-status" role="status"></div>
+        <div id="wars"></div>
+      </div>
+      <div id="waiting" hidden>
+        <div class="row">
+          <div><small>Room code</small><output id="room-code"></output></div>
+          <button class="secondary" id="copy-code">Copy code</button>
+        </div>
+        <div id="armies"></div>
+        <p id="waiting-hint" role="status"></p>
+        <button class="primary" id="ready-room"></button>
+        <button class="secondary" id="leave-waiting"></button>
+      </div>
+    </section>
+    <aside id="war-details">
+      <div class="ornament" id="room-state">War details</div>
+      <h2 id="war-title"></h2>
+      <div id="war-summary"></div>
+      <div id="admission" hidden>
+        <label id="password-label">Room password<input type="password" id="room-password" maxlength="64" autocomplete="off"></label>
+        <div class="row">
+          <button class="primary" id="take-seat">Join</button>
+          <button class="secondary" id="watch-room">Watch</button>
+        </div>
+      </div>
+      <button class="secondary" id="edit-rules" hidden>Edit settings</button>
+      <p id="lobby-error" role="alert"></p>
+    </aside>
+  </main>
   <main id="setup">
     <section class="preview" aria-labelledby="new-title">
       <div class="ornament" id="mode">Practice</div>
@@ -129,25 +172,24 @@
       </div>
       <div id="details"></div>
       <div id="actions"></div>
+      <div id="room-actions" hidden></div>
       <div id="debug" hidden></div>
       <div id="alert" role="alert"></div>
     </aside>
   </main>
   <dialog id="room-dialog" aria-labelledby="room-title">
     <div class="ornament">Multiplayer</div>
-    <h2 id="room-title">Join a room</h2>
+    <h2 id="room-title">Create war</h2>
     <p id="room-hint"></p>
-    <form id="join-form">
-      <input id="room-input" required maxlength="6" minlength="6" placeholder="ABC234" aria-label="Room code" autocomplete="off" spellcheck="false">
-      <button class="primary">Join room</button>
+    <form id="host-form">
+      <label>Display name<input id="host-name" maxlength="20" required autocomplete="nickname"></label>
+      <label>War name<input id="war-name" maxlength="40" required autocomplete="off"></label>
+      <label>Password (optional)<input id="host-password" type="password" maxlength="64" autocomplete="new-password"></label>
+      <button class="primary">Open room</button>
     </form>
-    <div id="invite" hidden>
-      <output id="room-code"></output>
-      <button class="primary" id="copy-code">Copy code</button>
-    </div>
-    <p id="room-error" role="alert"></p>
     <button id="cancel-room" class="secondary">Cancel</button>
   </dialog>
+  <dialog id="edit-dialog" aria-label="Edit war settings"></dialog>
   <dialog id="guide">
     <form method="dialog"><button aria-label="Close guide">×</button></form>
     <div class="eyebrow">Leaves from the royal archive</div>

@@ -1,36 +1,36 @@
-import { other, type Side } from "../shared/board.js";
-import type { Command, PlayerMatchView, RoomMessage, RoomRequest, RoomTicket } from "../shared/protocol.js";
+import type { Side } from "../shared/board.js";
+import type { Command, PlayerMatchView, PublicMatchView, RoomInfo, RoomMessage, RoomRequest, RoomTicket } from "../shared/protocol.js";
 import type { WarSettings } from "../shared/settings.js";
+import { lobbyUI } from "./lobby.js";
 
 const el = (id: string) => document.getElementById(id)!;
+const input = (id: string) => el(id) as HTMLInputElement;
 const dialog = el("room-dialog") as HTMLDialogElement;
-const form = el("join-form") as HTMLFormElement;
-const input = el("room-input") as HTMLInputElement;
+const form = el("host-form") as HTMLFormElement;
 const storageKey = "crownfront.seat";
 
-// Only a room code is shared. Keep the reconnect credential in this tab,
-// away from invite links, the clipboard and the other player's messages.
-export function setupRooms(update: (code: string, view: PlayerMatchView, now: number, error?: string) => void,
-    exit: (message: string) => void) {
+export function setupRooms(update: (id: string, view: PlayerMatchView | PublicMatchView, now: number, error?: string) => void,
+    exit: () => Promise<void>, edit: Parameters<typeof lobbyUI>[3]) {
   let socket: WebSocket | undefined;
   let ticket: RoomTicket | undefined;
   let retry: number | undefined;
-  let inGame = false;
-  let opponentOnline = false;
+  let info: RoomInfo | undefined;
+  let side: Side | "spectator" = "spectator";
+  let browsing = false;
+  const ui = lobbyUI(connect, send, () => void leave(), edit);
 
-  function panel(title: string, hint: string, mode: "join" | "wait" | "connect") {
-    el("room-title").textContent = title;
-    el("room-hint").textContent = hint;
-    el("room-error").textContent = "";
-    form.hidden = mode !== "join";
-    el("invite").hidden = mode !== "wait";
-    el("cancel-room").textContent = inGame ? "Leave room" : "Cancel";
-    if (!dialog.open) dialog.showModal();
-    if (mode === "join") input.select();
+  function send(message: object) {
+    if (socket?.readyState !== WebSocket.OPEN) return false;
+    socket.send(JSON.stringify(message));
+    return true;
   }
 
-  function status() {
-    el("room-status").textContent = "Room " + ticket!.code + (opponentOnline ? "" : " · Opponent offline");
+  function panel(title: string, hint: string, host = false) {
+    el("room-title").textContent = title;
+    el("room-hint").textContent = hint;
+    form.hidden = !host;
+    el("cancel-room").textContent = info ? "Leave room" : "Cancel";
+    if (!dialog.open) dialog.showModal();
   }
 
   function disconnect() {
@@ -39,118 +39,156 @@ export function setupRooms(update: (code: string, view: PlayerMatchView, now: nu
     socket = undefined;
   }
 
-  function leave(message = "") {
-    if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "leave" }));
+  function setup(human: boolean) {
     disconnect();
-    sessionStorage.removeItem(storageKey);
-    ticket = undefined;
-    dialog.close();
-    if (inGame) exit(message);
-    else el("setup-error").textContent = message;
-    inGame = false;
+    browsing = false;
+    el("lobby").hidden = true;
+    el("setup").hidden = false;
+    el("join-label").textContent = human ? "Back to lobby" : "Multiplayer";
+    const opponent = human ? "player" : "easy";
+    const choice = document.querySelector<HTMLInputElement>('#difficulty input[value="' + opponent + '"]')!;
+    if (human || document.querySelector('#difficulty input:checked[value="player"]')) {
+      choice.checked = true;
+      choice.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    el("setup-error").textContent = "";
+    window.scrollTo(0, 0);
   }
 
-  function connect(request: RoomRequest) {
+  function browse(message = "") {
+    browsing = true;
+    ui.browse();
+    el("lobby-error").textContent = message;
+    connect({ type: "lobby" });
+  }
+
+  async function leave(message = "") {
+    if (info) send({ type: "leave" });
     disconnect();
+    sessionStorage.removeItem(storageKey);
+    ticket = info = undefined;
+    dialog.close();
+    (el("edit-dialog") as HTMLDialogElement).close();
+    if (!el("game").hidden) await exit();
+    el("room-actions").hidden = true;
+    browse(message);
+  }
+
+  function connect(request: RoomRequest | { type: "lobby" }) {
+    disconnect();
+    if (request.type !== "lobby") {
+      browsing = false;
+      panel(request.type === "resume" ? "Reconnecting" : "Opening room",
+        request.type === "resume" ? "Restoring your seat. The server clock continues." : "Connecting to the war room…");
+    }
     const address = new URL("/api/room", location.href);
     address.protocol = location.protocol === "https:" ? "wss:" : "ws:";
     const ws = socket = new WebSocket(address);
     ws.onopen = () => {
-      if (ws === socket) ws.send(JSON.stringify(request));
+      if (ws === socket) send(request);
     };
     ws.onmessage = event => {
       if (ws !== socket) return;
       const message: RoomMessage = JSON.parse(event.data);
       switch (message.type) {
-        case "seat": {
+        case "lobby":
+          ui.list(message.rooms);
+          break;
+        case "seat":
           ticket = { code: message.code, token: message.token };
           sessionStorage.setItem(storageKey, JSON.stringify(ticket));
-          const guest = other(message.side) === "gold" ? "Gold" : "Red";
-          if (request.type === "create" || (request.type === "resume" && !inGame)) {
-            panel("Waiting for " + guest, "Open Crownfront in a second window and choose Join room. Deployment starts when the code is entered.", "wait");
-            el("room-code").textContent = ticket.code;
-            el("copy-code").textContent = "Copy code";
+          break;
+        case "room":
+          dialog.close();
+          info = message.info;
+          side = message.side;
+          el("lobby-error").textContent = "";
+          if (info.status === "waiting") ui.waiting(info, side);
+          else {
+            el("lobby").hidden = true;
+            ui.showGame(info, side);
           }
           break;
-        }
-        case "presence":
-          opponentOnline = message.connected;
-          status();
-          break;
         case "state":
-          dialog.close();
-          inGame = true;
-          status();
-          update(ticket!.code, message.view, message.now, message.error);
+          if (!info) return;
+          update(info.code + "-" + info.war, message.view, message.now, message.error);
+          break;
+        case "declined":
+          el(el("game").hidden ? "lobby-error" : "alert").textContent = message.message;
           break;
         case "error":
-          if (request.type === "join" && !ticket) {
-            disconnect();
-            join();
-            el("room-error").textContent = message.message;
-          } else leave(message.message);
-          break;
         case "closed":
-          leave(message.message);
+          void leave(message.message);
           break;
       }
     };
     ws.onclose = () => {
       if (socket !== ws) return;
-      if (!ticket) return leave("Could not reach the room server.");
-      panel("Reconnecting", "Restoring your seat. The server clock continues while you reconnect.", "connect");
-      retry = window.setTimeout(resume, 1000);
+      if (browsing) {
+        el("list-status").textContent = "Reconnecting…";
+        retry = window.setTimeout(() => connect({ type: "lobby" }), 1500);
+      } else if (ticket) {
+        panel("Reconnecting", "Restoring your seat. The server clock continues.");
+        retry = window.setTimeout(resume, 1000);
+      } else void leave("Connection lost. Select a room to try again.");
     };
   }
 
-  function join() {
-    panel("Join a room", "Enter the six-character code from the other player to start deployment.", "join");
-  }
   function resume() {
     const stored = sessionStorage.getItem(storageKey);
     if (!stored) return;
     ticket = JSON.parse(stored) as RoomTicket;
-    panel("Reconnecting", "Restoring your seat.", "connect");
     connect({ type: "resume", ...ticket });
   }
-  el("join-room").onclick = () => {
-    input.value = "";
-    join();
-  };
-  input.oninput = () => { el("room-error").textContent = ""; };
-  form.onsubmit = event => {
-    event.preventDefault();
-    panel("Joining room", "Looking for an open seat…", "connect");
-    connect({ type: "join", code: input.value.trim() });
-  };
-  el("copy-code").onclick = async () => {
-    try {
-      await navigator.clipboard.writeText(ticket!.code);
-      el("copy-code").textContent = "Copied";
-    } catch {
-      el("room-error").textContent = "Select the code above to copy it.";
-    }
-  };
-  el("cancel-room").onclick = () => leave();
+  el("join-room").onclick = () => browsing ? setup(false) : browse();
+  el("create-war").onclick = () => setup(true);
+
+  function cancel() {
+    if (!form.hidden) dialog.close();
+    else void leave();
+  }
+  el("cancel-room").onclick = cancel;
   dialog.oncancel = event => {
     event.preventDefault();
-    if (!inGame) leave();
+    if (!info) cancel();
   };
   window.addEventListener("pagehide", disconnect);
-  window.addEventListener("pageshow", event => { if (event.persisted) resume(); });
+  window.addEventListener("pageshow", event => {
+    if (!event.persisted) return;
+    if (ticket) resume();
+    else if (info) void leave();
+    else if (browsing) browse();
+  });
   resume();
 
   return {
     host(settings: WarSettings, playerSide: Side) {
-      panel("Creating room", "Preparing your invitation…", "connect");
-      connect({ type: "create", settings, playerSide });
+      const player = input("host-name");
+      const name = input("war-name");
+      player.value = input("player-name").value;
+      name.value = player.value + "’s war";
+      input("host-password").value = "";
+      panel("Create war", "Invite another player to take the opposing crown.", true);
+      name.select();
+      form.onsubmit = event => {
+        event.preventDefault();
+        if (!player.value.trim()) return player.focus();
+        if (!name.value.trim()) return name.focus();
+        input("player-name").value = player.value.trim();
+        sessionStorage.setItem("crownfront.name", player.value.trim());
+        connect({ type: "create", settings, playerSide, player: player.value.trim(), name: name.value.trim(),
+          password: input("host-password").value });
+        input("host-password").value = "";
+      };
     },
     send(view: PlayerMatchView, command: Command) {
-      if (socket?.readyState !== WebSocket.OPEN) return false;
+      if (!info || side === "spectator") return false;
       const { phaseId, sequence } = view;
-      socket.send(JSON.stringify({ type: "command", command: { ...command, phaseId, sequence } }));
-      return true;
+      return send({ type: "command", war: info.war, command: { ...command, phaseId, sequence } });
     },
     leave,
+    labelSeats() {
+      if (info) ui.showGame(info, side);
+    },
   };
 }

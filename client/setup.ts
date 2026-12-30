@@ -61,9 +61,9 @@ function economyRow(key: "startingCoins" | "income", name: string) {
     else gold.value = red.value;
   };
   return {
-    reset() {
-      gold.value = String(DEFAULT_SETTINGS[key].gold);
-      red.value = String(DEFAULT_SETTINGS[key].red);
+    load(settings: WarSettings) {
+      gold.value = String(settings[key].gold);
+      red.value = String(settings[key].red);
       setLink(gold.value === red.value);
     },
     read: () => ({ gold: gold.valueAsNumber, red: red.valueAsNumber }),
@@ -146,19 +146,24 @@ export function setupForm(start: (options: PracticeOptions) => void, host: (sett
       deploySeconds: Number(deploy.value), orderSeconds: Number(orders.value), actionMs: Number(speed.value),
     };
   }
+  const editor = el("edit-dialog") as HTMLDialogElement;
+  let saveEdit: ((settings: WarSettings) => void) | undefined;
+  function load(settings: WarSettings) {
+    for (const key of Object.keys(fields) as (keyof typeof fields)[]) fields[key].value = String(settings[key]);
+    startingCoins.load(settings);
+    income.load(settings);
+    deploy.value = String(settings.deploySeconds);
+    orders.value = String(settings.orderSeconds);
+    speed.value = String(settings.actionMs);
+    el("setup-error").textContent = "";
+    preview(settings);
+  }
   function reset() {
     seats.querySelector<HTMLInputElement>('input[value="gold"]')!.checked = true;
     const initial = preset.disabled ? levels.querySelector<HTMLInputElement>('input[value="easy"]')! : preset;
     initial.checked = true;
     describeOpponent();
-    for (const key of Object.keys(fields) as (keyof typeof fields)[]) fields[key].value = String(DEFAULT_SETTINGS[key]);
-    startingCoins.reset();
-    income.reset();
-    deploy.value = String(DEFAULT_SETTINGS.deploySeconds);
-    orders.value = String(DEFAULT_SETTINGS.orderSeconds);
-    speed.value = String(DEFAULT_SETTINGS.actionMs);
-    el("setup-error").textContent = "";
-    preview(DEFAULT_SETTINGS);
+    load(DEFAULT_SETTINGS);
   }
   reset();
   el("defaults").onclick = reset;
@@ -171,8 +176,34 @@ export function setupForm(start: (options: PracticeOptions) => void, host: (sett
     event.preventDefault();
     const settings = read();
     if (!isWarSettings(settings)) return;
+    if (saveEdit) {
+      saveEdit(settings);
+      editor.close();
+      return;
+    }
     const opponent = difficulty();
     if (opponent === "player") host(settings, playerSide());
     else start({ settings, difficulty: opponent, playerSide: playerSide() });
+  };
+  // Reuse the exact same input limits and linked purses in the waiting room.
+  return (settings: WarSettings, save: (settings: WarSettings) => void) => {
+    const previous = read();
+    saveEdit = save;
+    load(settings);
+    editor.append(form);
+    el("start-label").textContent = "Save settings";
+    const defaults = el("defaults");
+    const original = defaults.innerHTML;
+    defaults.textContent = "Cancel";
+    defaults.onclick = () => editor.close();
+    editor.onclose = () => {
+      el("setup").append(form);
+      saveEdit = undefined;
+      defaults.innerHTML = original;
+      defaults.onclick = reset;
+      describeOpponent();
+      load(previous);
+    };
+    editor.showModal();
   };
 }

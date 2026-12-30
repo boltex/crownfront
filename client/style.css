@@ -535,7 +535,7 @@ button.reserve-unit[aria-pressed="true"] {
 #room-dialog form { float: none }
 #room-dialog button { font-size: 15px; line-height: 1.4; padding: 11px }
 #room-dialog h2 { margin-block: 20px 10px }
-#room-code, #room-input {
+#room-code {
   display: block; width: 100%; height: auto; background: #081919; border: 1px solid var(--line);
   border-radius: 5px; color: var(--brass); font: 600 30px/1.5 monospace; text-align: center;
   letter-spacing: .19em; text-transform: uppercase; padding: 9px 0 9px .19em; margin: 16px 0; user-select: all;
@@ -628,4 +628,86 @@ button.reserve-unit[aria-pressed="true"] {
   .pair.sides { position: static; clear: both; margin-left: auto; width: fit-content; padding-top: 6px }
   #defaults { font-size: 12px; gap: 4px }
   #start { width: 48% }
+}
+
+/* Multiplayer lobby and waiting room */
+#lobby {
+  width: min(92%, 1020px); grid-template-columns: minmax(0, 1.45fr) minmax(350px, 1fr);
+  gap: 28px; align-items: start; margin: clamp(24px, 6vh, 68px) auto;
+}
+.lobby-heading { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 14px }
+.lobby-heading h1 { margin: 6px 0 0; font-size: clamp(34px, 5vw, 52px) }
+#create-war { width: auto; padding-inline: 26px }
+.room-list { min-width: 0; padding: 24px; border: 1px solid var(--line); border-radius: 7px; background: #0b1d1ec9 }
+.lobby-fields { display: grid; grid-template-columns: 1.2fr 1fr; gap: 16px; margin-bottom: 24px }
+#lobby label, #host-form label {
+  display: grid; gap: 6px; font-size: 13px; text-align: left; color: #dfdccd; cursor: text; min-width: 0;
+}
+#lobby input, #host-form input {
+  margin: 0; padding: 11px 12px; font: 15px "Segoe UI", sans-serif; width: 100%; height: auto;
+  background: #081919; border: 1px solid #eac48466; border-radius: 4px; color: var(--paper); min-width: 0;
+}
+#lobby #room-input { text-transform: uppercase; letter-spacing: .12em; font-weight: 600; text-align: left; user-select: text }
+#room-input::placeholder { text-transform: none; font-weight: 400; letter-spacing: 0 }
+#wars { margin-top: 12px; max-height: 50vh; overflow-y: auto; scrollbar-color: #a88e58 transparent }
+#wars h2 { margin: 36px 0 8px; font-size: 26px }
+.war-row {
+  display: block; width: 100%; padding: 17px 15px; text-align: left; background: #162b2b;
+  border: 1px solid var(--line); border-radius: 5px; margin: 0 0 9px;
+}
+.war-row[aria-pressed="true"] { border-color: var(--brass); background: linear-gradient(110deg,#3f4030,#20302a); box-shadow: inset 3px 0 var(--brass) }
+.war-row:focus-visible { outline-offset: -4px }
+.war-name, .war-meta, .army, .lineup, .rule-row { display: flex; align-items: center; justify-content: space-between; gap: 12px }
+.war-name strong, .army strong { font: 22px var(--serif); overflow-wrap: anywhere }
+.war-name span, .army span { font-size: 12px; color: var(--brass); white-space: nowrap }
+.war-meta { margin-top: 7px; font-size: 14px; color: #ccd3c8; overflow-wrap: anywhere }
+.war-meta span:last-child { white-space: nowrap }
+#war-details h2 { text-align: center; font-size: 29px; overflow-wrap: anywhere; margin-bottom: 20px }
+.lineup { padding: 16px 0; margin: 0 0 14px; border-block: 1px solid var(--line); font: 20px var(--serif); overflow-wrap: anywhere }
+.lineup small, .army small { color: inherit; margin: 0 0 6px }
+.rule-row { color: #cbd3c7; font-size: 14px; padding: 4px 0 }
+.rule-row span { margin-right: auto }
+.rule-row strong { font-weight: 550 }
+#admission, #edit-rules { margin-top: 19px }
+#admission button { margin: 0; min-height: 46px }
+#password-label { margin-bottom: 15px }
+#lobby-error:empty { display: none }
+#lobby-error { color: var(--red); margin: 16px 0 0 }
+#room-actions p { font-size: 14px; margin: 12px 0 0 }
+#room-status { overflow-wrap: anywhere }
+.team small { max-width: 100px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+#host-form label { margin-bottom: 14px }
+#waiting .row { justify-content: space-between; margin-bottom: 24px }
+#room-code { font-size: 27px; background: none; padding: 0; margin: 5px 0 0; border: 0; letter-spacing: .2em }
+#copy-code { width: auto; padding: 9px 16px }
+.army { border: 1px solid currentColor; border-radius: 5px; padding: 16px; margin-bottom: 12px; text-align: left }
+.army.gold { background: #c79b4510 }
+.army.red { background: #b94c4215; justify-content: space-between }
+#waiting-hint { margin: 20px 0; font-size: 14px }
+#edit-dialog { width: min(96vw, 480px); padding: 0 }
+#edit-dialog form { float: none; width: 100%; box-shadow: none }
+#edit-dialog button { font: inherit; padding: 8px 2px }
+#edit-dialog #start { padding: 12px }
+@media (min-width: 881px) and (max-height: 920px) {
+  #lobby { margin: 20px auto; gap: 18px 28px }
+  #lobby h1 { font-size: 40px }
+  #war-details { padding: 20px 24px }
+  #war-details h2 { margin: 12px auto; font-size: 26px }
+  .lineup { padding: 10px 0; margin-bottom: 10px }
+  .rule-row { padding: 3px 0 }
+  #admission { margin-top: 12px }
+}
+@media (max-width: 880px) {
+  #lobby { grid-template-columns: 1fr; max-width: 550px; gap: 16px }
+  #wars { max-height: 32vh }
+  .room-list { padding: 16px }
+}
+@media (max-width: 540px) {
+  #create-war { padding: 12px; font-size: 14px }
+  .lobby-fields { gap: 8px }
+  .war-row { padding: 12px }
+  .war-name { flex-wrap: wrap; gap: 4px }
+  .war-meta { font-size: 12px }
+  .rule-row { gap: 6px; font-size: 13px }
+  .team small { max-width: 60px }
 }

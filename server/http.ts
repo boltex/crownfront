@@ -14,6 +14,7 @@ const files = new Map<string, [string, string]>([
   ["/favicon.svg", ["client/favicon.svg", "image/svg+xml"]],
   ["/client/main.js", ["dist/client/main.js", "text/javascript"]],
   ["/client/room.js", ["dist/client/room.js", "text/javascript"]],
+  ["/client/lobby.js", ["dist/client/lobby.js", "text/javascript"]],
   ["/client/setup.js", ["dist/client/setup.js", "text/javascript"]],
   ["/shared/settings.js", ["dist/shared/settings.js", "text/javascript"]],
   ["/client/audio.js", ["dist/client/audio.js", "text/javascript"]],
