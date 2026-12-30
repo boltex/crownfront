@@ -89,13 +89,14 @@ function preview(settings: WarSettings) {
   el("span").textContent = coast ? total + " columns coast to coast" : "Single battle · Withdrawal ends the war";
 }
 
-export function setupForm(start: (options: PracticeOptions) => void) {
+export function setupForm(start: (options: PracticeOptions) => void, host: (settings: WarSettings, side: Side) => void) {
   const form = el("settings") as HTMLFormElement;
   const seats = el("seats");
   const playerSide = () => seats.querySelector<HTMLInputElement>("input:checked")!.value as Side;
   function describeSeats() {
-    el("gold-preview").textContent = playerSide() === "gold" ? "You" : "AI";
-    el("red-preview").textContent = playerSide() === "red" ? "You" : "AI";
+    const rival = difficulty() === "player" ? "Guest" : "AI";
+    el("gold-preview").textContent = playerSide() === "gold" ? "You" : rival;
+    el("red-preview").textContent = playerSide() === "red" ? "You" : rival;
   }
   seats.onchange = describeSeats;
   const levels = el("difficulty");
@@ -104,12 +105,17 @@ export function setupForm(start: (options: PracticeOptions) => void) {
     preset.disabled = false;
     preset.closest("label")!.hidden = false;
   }
-  const difficulty = () => levels.querySelector<HTMLInputElement>("input:checked")!.value as Difficulty;
+  const difficulty = () => levels.querySelector<HTMLInputElement>("input:checked")!.value as Difficulty | "player";
   function describeOpponent() {
+    describeSeats();
+    const human = difficulty() === "player";
+    el("mode").textContent = human ? "Multiplayer" : "Practice";
+    el("start-label").textContent = human ? "Create room" : "Start war";
     el("difficulty-hint").textContent = {
       easy: "Random recruits and a cautious King.",
       hard: "Planned formations and a King who anticipates your moves.",
       custom: "Uses the opponent configured at server startup.",
+      player: "Create a room and share its code with another player.",
     }[difficulty()];
   }
   levels.onchange = describeOpponent;
@@ -142,7 +148,6 @@ export function setupForm(start: (options: PracticeOptions) => void) {
   }
   function reset() {
     seats.querySelector<HTMLInputElement>('input[value="gold"]')!.checked = true;
-    describeSeats();
     const initial = preset.disabled ? levels.querySelector<HTMLInputElement>('input[value="easy"]')! : preset;
     initial.checked = true;
     describeOpponent();
@@ -165,6 +170,9 @@ export function setupForm(start: (options: PracticeOptions) => void) {
   form.onsubmit = event => {
     event.preventDefault();
     const settings = read();
-    if (isWarSettings(settings)) start({ settings, difficulty: difficulty(), playerSide: playerSide() });
+    if (!isWarSettings(settings)) return;
+    const opponent = difficulty();
+    if (opponent === "player") host(settings, playerSide());
+    else start({ settings, difficulty: opponent, playerSide: playerSide() });
   };
 }

@@ -82,3 +82,14 @@ export type PlayerMatchView = PublicMatchView & {
   locked: boolean;
   queued: Order | null;
 };
+
+export type RoomTicket = { code: string; token: string };
+export type RoomRequest =
+  | { type: "create"; playerSide: Side; settings: WarSettings }
+  | { type: "join"; code: string }
+  | ({ type: "resume" } & RoomTicket);
+export type RoomMessage =
+  | ({ type: "seat"; side: Side } & RoomTicket)
+  | { type: "presence"; connected: boolean }
+  | { type: "state"; view: PlayerMatchView; now: number; error?: string }
+  | { type: "error" | "closed"; message: string };

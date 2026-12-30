@@ -17,13 +17,24 @@ npm.cmd start
 
 Open [Crownfront on localhost](http://127.0.0.1:4317). Stop the server with Ctrl+C. If the port is taken, set `$env:PORT = 4318` before starting and open that port instead. On systems without Windows command shims, use `npm` in place of `npm.cmd`.
 
-The server loads the client and game rules together at startup. After editing the game, restart with `npm.cmd start` and reload the page to use the new build. Each load opens **New war**. The deployment clock starts when you press **Start war**.
+The server loads the client and game rules together at startup. After editing the game, restart with `npm.cmd start` and reload the page to use the new build. Run `npm.cmd ci` first if the dependencies changed. In Practice the deployment clock starts when you press **Start war**.
+
+## Play in two windows
+
+1. Open [Crownfront](http://127.0.0.1:4317) in two windows on the same computer.
+2. In the first window, choose **Player** under Opponent. Pick your side and war settings, then press **Create room**. For a first test controlling both armies yourself, try **Unlimited** for both clocks.
+3. In the second window, click **Join room** and enter the six-character code. The guest takes the other side and deployment begins immediately.
+4. Each player recruits and places privately. Press **Lock deployment** when ready. Both armies appear when both sides lock or time expires. Choose a King order and press **Enter**, tap the same square again or use **Confirm**. A confirmed order is final for that turn.
+
+**Skip playback** shows the outcome locally. Both players get their next order window at the same time. The server runs the clock even with a tab in the background. Pause, step, rewind, quick rematches and developer stats are available in Practice only.
+
+Refresh the same tab to reclaim your seat. The room code alone cannot reclaim an occupied seat. With unlimited time, play waits for a disconnected player. **Leave room** closes an unfinished war for both players. Empty rooms expire after ten minutes. Restarting the server clears all rooms.
 
 ## Set up a war
 
 Choose **Gold** (default) or **Red** above the field preview. Gold always starts on the left and Red on the right. The board and controls keep the same orientation. Gold acts first on turn one.
 
-Choose **Easy** or **Hard** under the field preview. Both use the same rules and the budgets you set. Change the field to preview its size, starting pillars and distance between the seas. The crowns mark the automatic starting squares. You can place your king anywhere in your half during the opening deployment.
+Choose **Easy** or **Hard** to practise against the computer, or **Player** to host a room. All use the same rules and the budgets you set. Change the field to preview its size, starting pillars and distance between the seas. The crowns mark the automatic starting squares. You can place your king anywhere in your half during the opening deployment.
 
 | Setting                 | Default    | Choices                                                                         |
 | ----------------------- | ---------- | ------------------------------------------------------------------------------- |
@@ -125,6 +136,8 @@ The player view omits health, damage values and advance previews of army behavio
 | `shared/deployment.ts` | Unit creation, purchases, placement, reserves, front shifts and homeland levies                        |
 | `shared/effects.ts`    | Applying decisions to the live board and recording replay events                                     |
 | `server/match.ts`      | In-memory two-player war with private commands, shared deadlines and playback                         |
+| `server/rooms.ts`      | WebSocket connections, room codes, seat recovery and deadline scheduling                              |
+| `client/room.ts`       | Hosting, joining and reconnecting a browser window                                                    |
 | `server/player.ts`     | Deployment edits, King order validation and board visibility shared with Practice                     |
 | `server/opponent.ts`   | Common opponent interface and private deployment for practice and Arena                             |
 | `server/ai.ts`         | Easy opponent's deployment and king orders for either side                                          |
@@ -154,7 +167,7 @@ To add a role, register it in `RECRUITS` if it can be bought or directly in `ROL
 
 ### Two-player match tests
 
-The browser currently offers local practice against the computer. You can run a complete two-player war in memory with the scenarios in [match.test.ts](test/match.test.ts). To run just those tests, use `npm.cmd run build` followed by `node --test dist/test/match.test.js`.
+The [match tests](test/match.test.ts) run a two-player war in memory. The [room tests](test/rooms.test.ts) exercise real WebSocket connections and server timers. Run both with `npm.cmd run build` followed by `node --test dist/test/match.test.js dist/test/rooms.test.js`.
 
 Create a `Match` with the war settings. Call `view("gold")` or `view("red")` for a player's snapshot, or `view()` for the public board. Pass the trusted seat separately to `apply(side, command, now)`. Each command includes the current shared `phaseId` and that seat's `sequence`. A successful edit advances only its own counter. Both counters restart at zero on a phase change.
 
@@ -235,6 +248,6 @@ Run `npm.cmd test` after a change. Combat tests use the configured profiles to c
 
 ## Scope
 
-This is **single-player local practice**. The Node host listens on loopback. There are no accounts, saved campaigns or human matchmaking yet. The server stores wars in memory and checks deadlines on requests. A sleeping tab can miss one order before playback waits for the browser to return. The observation cutoff in the simulation has no effect on live battles.
+The Node host listens on loopback for **local practice and two-window WebSocket rooms**. There are no accounts, saved campaigns, public lobby or spectator controls yet. Practice checks deadlines on requests and waits for the browser after playback. Two-player rooms schedule deadlines on the server. The observation cutoff in the simulation has no effect on live battles.
 
 The artwork, recruitment prices, terrain layout, opponent and coast distance are provisional.

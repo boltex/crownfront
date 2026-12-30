@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { DEFAULT_SETTINGS, isWarSettings } from "../shared/settings.js";
 import { Practice } from "./practice.js";
+import { attachRooms } from "./rooms.js";
 import type { Opponent } from "./opponent.js";
 
 const files = new Map<string, [string, string]>([
@@ -12,6 +13,7 @@ const files = new Map<string, [string, string]>([
   ["/icons.svg", ["client/icons.svg", "image/svg+xml"]],
   ["/favicon.svg", ["client/favicon.svg", "image/svg+xml"]],
   ["/client/main.js", ["dist/client/main.js", "text/javascript"]],
+  ["/client/room.js", ["dist/client/room.js", "text/javascript"]],
   ["/client/setup.js", ["dist/client/setup.js", "text/javascript"]],
   ["/shared/settings.js", ["dist/shared/settings.js", "text/javascript"]],
   ["/client/audio.js", ["dist/client/audio.js", "text/javascript"]],
@@ -33,7 +35,7 @@ export function createApp(preset?: Opponent) {
     return [path, { content, type }] as const;
   }));
   const sessions = new Map<string, { game: Practice; seen: number }>();
-  return createServer(async (req, res) => {
+  const server = createServer(async (req, res) => {
     const path = req.url ?? "/";
     res.setHeader("Cache-Control", "no-store");
     res.setHeader("X-Content-Type-Options", "nosniff");
@@ -95,4 +97,6 @@ export function createApp(preset?: Opponent) {
       reply(500, { error: "Internal error" });
     }
   });
+  attachRooms(server);
+  return server;
 }

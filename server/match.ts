@@ -27,6 +27,11 @@ export class Match {
     this.enter("deployment", now, settings.deploySeconds * 1000);
   }
 
+  // The room scheduler only needs the current phase and its next wake-up time.
+  get timing() {
+    return { phaseId: this.phaseId, deadline: this.deadline, finished: this.phase === "finished" };
+  }
+
   // The public view is also the spectator snapshot. No command counters,
   // lock status or draft orders cross from one seat to the other.
   view(): PublicMatchView;

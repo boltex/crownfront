@@ -530,6 +530,27 @@ button.reserve-unit[aria-pressed="true"] {
 }
 .levels input:focus-visible + span { outline: 2px solid #fff1ae; outline-offset: 2px }
 #difficulty-hint { margin: 8px 0 0; font-size: 13px; color: #d0d7ca }
+#join-room { color: var(--brass) }
+#room-dialog { width: min(92vw, 410px); text-align: center }
+#room-dialog form { float: none }
+#room-dialog button { font-size: 15px; line-height: 1.4; padding: 11px }
+#room-dialog h2 { margin-block: 20px 10px }
+#room-code, #room-input {
+  display: block; width: 100%; height: auto; background: #081919; border: 1px solid var(--line);
+  border-radius: 5px; color: var(--brass); font: 600 30px/1.5 monospace; text-align: center;
+  letter-spacing: .19em; text-transform: uppercase; padding: 9px 0 9px .19em; margin: 16px 0; user-select: all;
+}
+#room-error:empty { display: none }
+#room-error { margin: 12px 0; color: var(--red) }
+#room-status { color: var(--brass); font-size: 13px }
+@media (max-width: 460px) {
+  .levels span { width: 20vw }
+  .preview-teams label { gap: 3px }
+  .preview-teams small { letter-spacing: .07em }
+  .brand { letter-spacing: .04em; gap: 4px }
+  .brand svg { width: 20px }
+  nav { gap: 9px }
+}
 #settings { --value-width: 100px; padding: 26px 32px; min-width: 0 }
 #settings fieldset { position: relative; padding: 0; margin: 0; border: 0; min-width: 0 }
 #settings fieldset + fieldset, .setup-actions {

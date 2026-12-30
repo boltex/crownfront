@@ -3,10 +3,11 @@ import {
   pillarsAfter, recruitCount, RECRUITS, ROLES, same, square, steps
 } from "../shared/board.js";
 import type { Cell, Order } from "../shared/board.js";
-import type { Command, PracticeOptions, View, VisibleUnit } from "../shared/protocol.js";
+import type { Command, PlayerMatchView, PracticeOptions, View, VisibleUnit } from "../shared/protocol.js";
 import { fieldCells, stalemateLimit } from "../shared/settings.js";
 import type { WarSettings } from "../shared/settings.js";
 import { setupForm } from "./setup.js";
+import { setupRooms } from "./room.js";
 import { dropAt, KingKeys, placementAt, ReserveSelection, sameOrder } from "./commands.js";
 import { afterEvent, animateEvent, describe, eventDuration, PlaybackGate, title } from "./playback.js";
 import { BattleSounds } from "./audio.js";
@@ -24,7 +25,12 @@ const guide = el("guide") as HTMLDialogElement;
 const button = (id: string) => el(id) as HTMLButtonElement;
 const withdraw = button("withdraw");
 const sounds = new BattleSounds();
-let view: View;
+type RoomView = PlayerMatchView & Pick<View, "id" | "deploying" | "remaining" | "placementRemaining">;
+let view: View | RoomView;
+let livePlayback: AbortController | undefined;
+function acceptingInput() {
+  return !("phase" in view) || (!view.locked && (view.phase === "deployment" || view.phase === "orders"));
+}
 let draft: VisibleUnit[] = [];
 let fallen: Cell[] = [];
 let pillars: Cell[] = [];
@@ -175,13 +181,13 @@ const keys = new KingKeys(order => {
 // Capture king commands even when focus is outside the board.
 document.addEventListener("keydown", e => {
   if (!el("setup").hidden || guide.open || e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-  if (playing || view?.awaitingPlayback) {
+  if (playing || (view && "awaitingPlayback" in view && view.awaitingPlayback)) {
     if (e.key.startsWith("Arrow") && (e.target === document.body || e.target instanceof HTMLButtonElement)) {
       e.preventDefault();
     }
     return;
   }
-  if (!view || view.deploying || view.battle.result || (busy && !sendingOrder)) return;
+  if (!view || !acceptingInput() || view.deploying || view.battle.result || (busy && !sendingOrder)) return;
   if (e.target instanceof HTMLElement && (e.target.isContentEditable || e.target.matches("input, textarea, select"))) return;
   // Leave focused toolbar buttons and playback controls to the browser.
   if ((e.key === " " || e.key === "Enter") && e.target instanceof HTMLButtonElement && !board.contains(e.target)) {
@@ -266,7 +272,7 @@ board.onpointermove = board.onpointerdown = event => {
 board.onpointerleave = () => placementCursor.remove();
 
 function choose(cell: Cell) {
-  if (!view || (busy && !sendingOrder) || playing || view.battle.result) return;
+  if (!view || !acceptingInput() || (busy && !sendingOrder) || playing || view.battle.result) return;
   if (view.deploying) {
     const command = placementAt(view.battle, cell, selection.id, view.playerSide);
     if (command) return void send(command);
@@ -278,11 +284,12 @@ function choose(cell: Cell) {
 function drawBoard() {
   const { deploying, battle, queued } = view;
   const { width, height } = battle.settings;
-  navigating = deploying;
+  const activeWindow = acceptingInput();
+  navigating = deploying && activeWindow;
   cells[cursorIndex]!.button.tabIndex = navigating ? 0 : -1;
   if (navigating) board.classList.remove("keyboard-order");
   const royal = king(draft, view.playerSide);
-  const commander = !deploying && !playing && !battle.result && royal && !automaticKing(royal) ? royal : undefined;
+  const commander = activeWindow && !deploying && !playing && !battle.result && royal && !automaticKing(royal) ? royal : undefined;
   board.setAttribute("aria-label", playing || battle.result ? "Board" : deploying
     ? "Board. Use arrows to navigate and Enter to place a piece or return it to reserve."
     : commander ? "Board. Select with arrows or the number pad. Space or 5 selects Hold. Enter confirms." : "Board. Automatic turn.");
@@ -337,9 +344,9 @@ function drawBoard() {
     }
     const active = commander && u === commander;
     const pillar = at(pillars, cell);
-    const placement = deploying ? placementAt(battle, cell, selection.id, view.playerSide) : undefined;
+    const placement = navigating ? placementAt(battle, cell, selection.id, view.playerSide) : undefined;
     const outsideZone = deploying && !inDeploymentZone(battle, view.playerSide, cell);
-    const choice = !playing && !deploying && !battle.result && legal(view.battle, view.playerSide, cell);
+    const choice = commander && legal(view.battle, view.playerSide, cell);
     const swap = choice && !active && u?.side === view.playerSide;
     button.className = ["cell", (cell.x + cell.y) % 2 ? "dark" : "",
       outsideZone ? "outside-zone" : "",
@@ -428,12 +435,12 @@ function drawReserve() {
   tray.replaceChildren();
   for (const unit of battle.reserve) {
     if (deploying && unit.side !== view.playerSide) continue;
-    const item = document.createElement(deploying ? "button" : "span");
+    const item = document.createElement(deploying && acceptingInput() ? "button" : "span");
     item.className = "reserve-unit " + unit.side;
     item.innerHTML = icon(unit.role);
     item.title = title(unit.side) + " " + title(unit.role);
     item.setAttribute("aria-label", item.title + " · Reserve position " + (tray.childElementCount + 1));
-    if (deploying) {
+    if (deploying && acceptingInput()) {
       item.setAttribute("aria-pressed", String(unit.id === selection.id));
       item.onclick = event => {
         if (busy) return;
@@ -485,6 +492,11 @@ document.addEventListener("keydown", event => {
 });
 
 function deployment() {
+  if (!acceptingInput()) {
+    el("phase").textContent = "Army ready";
+    el("hint").textContent = "Waiting for the other army. Both formations will be revealed together.";
+    return;
+  }
   el("phase").textContent = "Deploy your pieces";
   const { coins, reserve } = view.battle;
   const balance = coins[view.playerSide]!;
@@ -506,7 +518,7 @@ function deployment() {
     (draft.some(u => u.activation) ? " Placement sets activation order." : "") +
     (placed ? " Drag to move or swap. Tap to return to reserve." : "") +
     (fixed ? " Survivors (◆) stay put." : "");
-  actionButton(icon("swords") + " Begin battle", () => {
+  actionButton(icon("swords") + ("phase" in view ? " Lock deployment" : " Begin battle"), () => {
     sounds.unlock();
     soundControl();
     void send({ type: "deploy" });
@@ -542,7 +554,10 @@ function battlePanel() {
   const { battle, remaining } = view;
   const { result } = battle;
   const k = king(draft, view.playerSide);
-  if (result) {
+  if ("phase" in view && view.phase === "playback") {
+    el("phase").textContent = "Turn resolved";
+    el("hint").textContent = "The next phase starts when the shared playback clock ends.";
+  } else if (result) {
     el("phase").textContent = result.winner === null ? "The war ends in a draw"
       : title(result.winner) + " wins the " + (result.final ? "war" : "battle");
     const loser = result.winner === view.playerSide ? "The " + title(other(view.playerSide)) + " king" : "Your king";
@@ -555,12 +570,20 @@ function battlePanel() {
       withdrawal: loser + " withdrew to the reserve." +
         (Math.abs(battle.front) === battle.settings.coast ? " The coast is here. The next retreat into the sea loses the war." : ""),
     }[result.reason];
-    if (result.final) actionButton("New war", showSetup);
-    else actionButton("Deploy next battle", () => void send({ type: "next" }));
-    const { difficulty, playerSide } = view;
-    actionButton("Quick rematch", () => void send({
-      type: "new", options: { settings: battle.settings, difficulty, playerSide },
-    }), false);
+    if ("phase" in view) {
+      if (view.phase === "finished") actionButton("New war", () => rooms.leave());
+      else if (!result.final) el("hint").textContent += " Deployment begins shortly.";
+    } else {
+      if (result.final) actionButton("New war", showSetup);
+      else actionButton("Deploy next battle", () => void send({ type: "next" }));
+      const { difficulty, playerSide } = view;
+      actionButton("Quick rematch", () => void send({
+        type: "new", options: { settings: battle.settings, difficulty, playerSide },
+      }), false);
+    }
+  } else if ("phase" in view && view.locked) {
+    el("phase").textContent = k && automaticKing(k) ? "Your king is asleep" : "Order locked";
+    el("hint").textContent = "Waiting for the opposing king.";
   } else if (k && automaticKing(k)) {
     el("phase").textContent = "Your king is asleep";
     el("hint").textContent = "Your king will miss this action and wake up.";
@@ -572,6 +595,7 @@ function battlePanel() {
     }, false);
     actionButton("Play next turn", () => void send({ type: "advance" }));
   } else if (k) {
+    if ("phase" in view) actionButton("Confirm · " + orderLabel(view.queued), confirmOrder);
     el("phase").textContent = "Command your king";
     const lead = title(battle.first) + " acts first. ";
     const controls = "Select with arrows, the number pad or a tap. Space or 5 selects Hold. " +
@@ -611,12 +635,13 @@ function render() {
   el("meter").style.setProperty("--gain", Math.max(0, front) / (coast || 1) * 100 + "%");
   el("round").textContent = "Battle " + pad(round);
   const k = king(draft, view.playerSide);
-  const order = !view.deploying && !result && k && !automaticKing(k) ? " · " + orderLabel(view.queued) : "";
+  const order = !view.deploying && !result && k && !automaticKing(k) && !("phase" in view && view.phase === "playback")
+    ? " · " + orderLabel(view.queued) : "";
   el("turn").textContent = view.deploying ? "" : "Turn " + pad(result ? turn - 1 : turn) + order;
   el("placement").hidden = view.placementRemaining === null;
-  el("shop").hidden = !view.deploying;
+  el("shop").hidden = !view.deploying || !acceptingInput();
   document.body.classList.toggle("deploying", view.deploying);
-  button("undo").disabled = !view.canRewind;
+  button("undo").disabled = !("canRewind" in view && view.canRewind);
   button("replay").disabled = !replayStart || view.remaining !== null;
   button("reset").disabled = false;
   drawReserve();
@@ -625,8 +650,8 @@ function render() {
   drawBoard();
   if (view.deploying) deployment();
   else battlePanel();
-  el("debug").hidden = !debug;
-  if (debug) {
+  el("debug").hidden = !debug || "phase" in view;
+  if (debug && !("phase" in view)) {
     el("debug").textContent = "Developer · HP / max · L C F E\n" + draft.map(u => {
       const values = u.debug;
       if (!values) return square(u) + "  pending";
@@ -637,10 +662,10 @@ function render() {
   }
 }
 
-async function playback(start: View["battle"], events: View["battle"]["events"], replay: boolean) {
+async function playback(start: View["battle"], events: View["battle"]["events"], replay: boolean,
+    controller = new AbortController(), elapsed = 0) {
   keys.clear();
   automaticAt = null;
-  const controller = new AbortController();
   const gate = new PlaybackGate();
   let atBoundary = false;
   playing = true;
@@ -664,6 +689,7 @@ async function playback(start: View["battle"], events: View["battle"]["events"],
     gate.step();
     updateControls();
   }, false);
+  pause.hidden = step.hidden = "phase" in view;
   function updateControls() {
     pause.textContent = gate.paused ? "Resume playback" : "Pause after action";
     pause.setAttribute("aria-pressed", String(gate.paused));
@@ -690,8 +716,12 @@ async function playback(start: View["battle"], events: View["battle"]["events"],
       el("hint").textContent = lines.at(-1)!;
       report("Action " + lines.length + " of " + events.length, lines);
       const duration = eventDuration(event, replay, start.settings.actionMs);
-      sounds.play(event, duration);
-      await animateEvent(event, controller.signal, duration);
+      if (elapsed < duration) {
+        sounds.play(event, duration - elapsed);
+        await animateEvent(event, controller.signal, duration - elapsed);
+        if (controller.signal.aborted) break;
+      }
+      elapsed = Math.max(0, elapsed - duration);
       if (breaksStalemate(event)) showInactivity(0, true);
       draft = afterEvent(draft, event);
       fallen = fallenAfter(fallen, event);
@@ -709,6 +739,96 @@ async function playback(start: View["battle"], events: View["battle"]["events"],
   }
 }
 
+function prepareScreen(previous: View | RoomView | undefined, creating: boolean) {
+  if (creating) {
+    buildField(view.battle.settings);
+    el(view.playerSide + "-seat").textContent = "You";
+    el(other(view.playerSide) + "-seat").textContent = "phase" in view ? "Player" : view.difficulty + " AI";
+    const live = "phase" in view;
+    el("join-room").hidden = true;
+    el("room-status").hidden = !live;
+    button("undo").hidden = button("replay").hidden = live;
+    el("reset-label").textContent = live ? "Leave room" : "New war";
+    el("setup").hidden = true;
+    el("game").hidden = button("reset").hidden = false;
+    el("alert").textContent = "";
+    window.scrollTo(0, 0);
+  }
+  const now = performance.now();
+  deadline = view.remaining === null ? null : now + view.remaining;
+  placementDeadline = view.placementRemaining === null ? null : now + view.placementRemaining;
+  updateClock();
+  const sameDeployment = previous?.deploying && previous.id === view.id && view.deploying;
+  if (view.deploying && !sameDeployment && view.battle.round > 1) {
+    cells[cursorIndex]!.button.tabIndex = -1;
+    const { width, height } = view.battle.settings;
+    cursorIndex = width * Math.floor((height - 1) / 2) + home(view.playerSide, view.battle.settings);
+  }
+  selection.update(view.deploying ? view.battle.reserve : [], sameDeployment ? previous.battle.reserve : undefined, view.playerSide);
+}
+
+function renderSnapshot() {
+  draft = structuredClone(view.battle.units);
+  fallen = view.battle.fallen;
+  pillars = view.battle.pillars;
+  boulders = view.battle.boulders;
+  render();
+}
+
+// A phase push supersedes unfinished local animations, even in a background
+// tab. Serialise the cleanup before drawing the next snapshot.
+let drawing = Promise.resolve();
+function receive(code: string, state: PlayerMatchView, now: number, error?: string) {
+  // A stale command may be declined just after the playback push. Both
+  // snapshots describe the same turn, so keep its animation running.
+  if (livePlayback && "phase" in view && view.phaseId === state.phaseId) return;
+  livePlayback?.abort();
+  const arrived = performance.now();
+  drawing = drawing.then(async () => {
+    const previous = view;
+    const creating = !el("setup").hidden;
+    const changed = creating || !("phase" in previous) || previous.phaseId !== state.phaseId;
+    const queued = !changed && !state.locked && !error ? pendingOrder : null;
+    busy = false;
+    sendingOrder = pendingOrder = null;
+    if (changed) keys.clear();
+    replayStart = null;
+    const remaining = state.deadline === null ? null : Math.max(0, state.deadline - now - (performance.now() - arrived));
+    view = { ...state, id: code, deploying: state.phase === "deployment",
+      placementRemaining: state.phase === "deployment" ? remaining : null,
+      remaining: state.phase === "orders" ? remaining : null };
+    prepareScreen(previous, creating);
+    el("alert").textContent = error ?? "";
+    if (state.playbackFrom && changed) {
+      cancelDrag();
+      el("shop").hidden = el("placement").hidden = true;
+      document.body.classList.remove("deploying");
+      el("round").textContent = "Battle " + pad(state.battle.round);
+      drawReserve();
+      const { events, settings } = state.battle;
+      const total = events.reduce((ms, event) => ms + eventDuration(event, false, settings.actionMs), 0);
+      livePlayback = new AbortController();
+      await playback(state.playbackFrom, events, false, livePlayback, Math.max(0, total - (remaining ?? 0)));
+      livePlayback = undefined;
+    }
+    renderSnapshot();
+    if (queued) void send(queued);
+  }).catch(error => {
+    console.error(error);
+    el("alert").textContent = "Could not display this turn. Reload to recover your seat.";
+  });
+}
+
+function exitRoom(message: string) {
+  livePlayback?.abort();
+  drawing = drawing.then(() => {
+    busy = false;
+    sendingOrder = pendingOrder = null;
+    showSetup();
+    el("setup-error").textContent = message;
+  });
+}
+
 function showSetup() {
   if (playing || busy) return;
   cancelDrag();
@@ -716,6 +836,7 @@ function showSetup() {
   pendingOrder = deadline = placementDeadline = automaticAt = null;
   el("game").hidden = button("reset").hidden = true;
   el("setup").hidden = false;
+  el("join-room").hidden = false;
   document.body.classList.remove("deploying");
   window.scrollTo(0, 0);
 }
@@ -737,12 +858,19 @@ async function send(command: Command | { type: "new"; options: PracticeOptions }
   busy = true;
   const alert = el(creating && !el("setup").hidden ? "setup-error" : "alert");
   alert.textContent = "";
-  if (creating) button("start").disabled = true;
+  if (command !== "refresh" && command.type !== "new" && "phase" in view) {
+    if (!acceptingInput() || !rooms.send(view, command)) {
+      busy = false;
+      sendingOrder = null;
+    }
+    return;
+  }
+  if (creating) button("start").disabled = button("join-room").disabled = true;
   try {
     const url = "/api/practice" + (creating ? (debug ? "?debug=1" : "") : "/" + view.id);
     const response = await fetch(url, command === "refresh" ? {} : {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(creating ? command.options : { version: view.version, ...command }),
+      body: JSON.stringify(creating ? command.options : { version: "version" in previous ? previous.version : undefined, ...command }),
     });
     if (response.status === 404) throw new Error("This practice session expired. Start a new war.");
     if (!response.ok && response.status !== 409) throw new Error("Order declined. Try again.");
@@ -750,26 +878,7 @@ async function send(command: Command | { type: "new"; options: PracticeOptions }
     if (typeof command === "object" && command.type === "rewind") automaticPaused = true;
     const royal = king(view.battle.units, view.playerSide);
     if (view.deploying || !royal || !automaticKing(royal)) automaticPaused = false;
-    if (creating) {
-      buildField(view.battle.settings);
-      el(view.playerSide + "-seat").textContent = "You";
-      el(other(view.playerSide) + "-seat").textContent = view.difficulty + " AI";
-      el("setup").hidden = true;
-      el("game").hidden = button("reset").hidden = false;
-      el("alert").textContent = "";
-      window.scrollTo(0, 0);
-    }
-    const now = performance.now();
-    deadline = view.remaining === null ? null : now + view.remaining;
-    placementDeadline = view.placementRemaining === null ? null : now + view.placementRemaining;
-    updateClock();
-    const sameDeployment = previous?.deploying && previous.id === view.id && view.deploying;
-    if (view.deploying && !sameDeployment && view.battle.round > 1) {
-      cells[cursorIndex]!.button.tabIndex = -1;
-      const { width, height } = view.battle.settings;
-      cursorIndex = width * Math.floor((height - 1) / 2) + home(view.playerSide, view.battle.settings);
-    }
-    selection.update(view.deploying ? view.battle.reserve : [], sameDeployment ? previous.battle.reserve : undefined, view.playerSide);
+    prepareScreen(previous, creating);
     if (previous?.id === view.id && previous.battle.round === view.battle.round &&
       previous.battle.turn + 1 === view.battle.turn) {
       replayStart = previous.battle;
@@ -783,11 +892,7 @@ async function send(command: Command | { type: "new"; options: PracticeOptions }
       await send({ type: "ready" });
       return;
     }
-    draft = structuredClone(view.battle.units);
-    fallen = view.battle.fallen;
-    pillars = view.battle.pillars;
-    boulders = view.battle.boulders;
-    render();
+    renderSnapshot();
     if (response.status === 409) {
       pendingOrder = null;
       el("alert").textContent = previous.deploying
@@ -803,7 +908,7 @@ async function send(command: Command | { type: "new"; options: PracticeOptions }
       : error instanceof Error ? error.message : "Please reload.";
   } finally {
     busy = false;
-    if (creating) button("start").disabled = false;
+    if (creating) button("start").disabled = button("join-room").disabled = false;
     const next = pendingOrder;
     sendingOrder = pendingOrder = null;
     if (isOrder && next && view.battle.turn === previous.battle.turn) void send(next);
@@ -832,7 +937,7 @@ function updateClock() {
     clock.setAttribute("aria-valuenow", String(seconds));
     clock.setAttribute("aria-valuetext", seconds + (seconds === 1 ? " second left" : " seconds left"));
   }
-  if (!left && !busy) void send("refresh");
+  if (!left && !busy && !("phase" in view)) void send("refresh");
 }
 
 setInterval(() => {
@@ -850,11 +955,15 @@ button("replay").onclick = async () => {
   render();
 };
 el("undo").onclick = () => void send({ type: "rewind" });
-el("reset").onclick = showSetup;
+el("reset").onclick = () => {
+  if (!("phase" in view)) return showSetup();
+  if (view.phase === "finished" || confirm("Close this room for both players?")) rooms.leave();
+};
 el("help").onclick = () => {
   keys.clear();
   guide.showModal();
 };
 soundControl();
 scenery();
-setupForm(options => void send({ type: "new", options }));
+const rooms = setupRooms(receive, exitRoom);
+setupForm(options => void send({ type: "new", options }), rooms.host);
