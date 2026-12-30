@@ -55,9 +55,9 @@ export function setupRooms(update: (id: string, view: PlayerMatchView | PublicMa
     window.scrollTo(0, 0);
   }
 
-  function browse(message = "") {
+  function browse(message = "", invite = "") {
     browsing = true;
-    ui.browse();
+    ui.browse(invite);
     el("lobby-error").textContent = message;
     connect({ type: "lobby" });
   }
@@ -159,7 +159,17 @@ export function setupRooms(update: (id: string, view: PlayerMatchView | PublicMa
     else if (info) void leave();
     else if (browsing) browse();
   });
-  resume();
+  // An invite selects a room for review. Only the tab's own credential
+  // can reclaim a seat, and joining or watching remains an explicit choice.
+  function openInvite() {
+    const code = /^#room=([A-Z2-9]{6})$/i.exec(location.hash)?.[1];
+    if (!code || info || !el("game").hidden || dialog.open) return;
+    history.replaceState(null, "", location.pathname + location.search);
+    browse("", code.toUpperCase());
+  }
+  window.addEventListener("hashchange", openInvite);
+  if (sessionStorage.getItem(storageKey)) resume();
+  else openInvite();
 
   return {
     host(settings: WarSettings, playerSide: Side) {

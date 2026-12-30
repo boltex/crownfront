@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { DEFAULT_SETTINGS, isWarSettings } from "../shared/settings.js";
 import { Practice } from "./practice.js";
 import { attachRooms } from "./rooms.js";
+import { allowsLan, type Lan } from "./network.js";
 import type { Opponent } from "./opponent.js";
 
 const files = new Map<string, [string, string]>([
@@ -25,7 +26,7 @@ const files = new Map<string, [string, string]>([
   ["/shared/protocol.js", ["dist/shared/protocol.js", "text/javascript"]],
 ]);
 
-export function createApp(preset?: Opponent) {
+export function createApp(preset?: Opponent, lan?: Lan) {
   // Keep the browser and the loaded rules on the same build, even if a
   // later test run recompiles the client while this server is still running.
   const assets = new Map([...files].map(([path, [file, type]]) => {
@@ -46,6 +47,7 @@ export function createApp(preset?: Opponent) {
       res.end(JSON.stringify(data));
     }
     try {
+      if (lan && !allowsLan(lan, req)) return reply(403, { error: "Use the local network address printed by the server." });
       const asset = assets.get(path);
       if (req.method === "GET" && asset) {
         res.writeHead(200, { "Content-Type": asset.type + "; charset=utf-8" });
@@ -98,6 +100,6 @@ export function createApp(preset?: Opponent) {
       reply(500, { error: "Internal error" });
     }
   });
-  attachRooms(server);
+  attachRooms(server, undefined, lan);
   return server;
 }

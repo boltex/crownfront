@@ -15,9 +15,25 @@ npm.cmd ci
 npm.cmd start
 ```
 
-Open [Crownfront on localhost](http://127.0.0.1:4317). Stop the server with Ctrl+C. If the port is taken, set `$env:PORT = 4318` before starting and open that port instead. On systems without Windows command shims, use `npm` in place of `npm.cmd`.
+Open [Crownfront on localhost](http://127.0.0.1:4317). Stop the server with Ctrl+C. If the port is taken, set `$env:PORT = 4319` before starting and open that port instead. On systems without Windows command shims, use `npm` in place of `npm.cmd`.
 
 The server loads the client and game rules together at startup. After editing the game, restart with `npm.cmd start` and reload the page to use the new build. Run `npm.cmd ci` first if the dependencies changed. In Practice the deployment clock starts when you press **Start war**.
+
+## Play on two computers over a LAN
+
+On a trusted home network, run this on **one computer** after installing the dependencies. Other players and spectators only need a browser.
+
+```powershell
+npm.cmd run lan
+```
+
+1. Open the **same address printed in the terminal** on both computers. The LAN server uses port 4318 by default. A separate localhost server has its own lobby.
+2. Choose **Multiplayer** and **Create war** on the host. Keep **Player** selected and open a room.
+3. On the other computer, choose **Multiplayer** and select the war, or open the **Room link** from the host’s waiting room. The link selects the room without sharing the password or claiming a seat. Join or watch, then follow the ready and start steps below.
+
+The server listens on one private IPv4 address and accepts connections from that subnet. If several addresses match, pick the host’s Wi-Fi or Ethernet address with `npm.cmd run lan -- --address <IPv4>`. If the page only loads on the host, check that the computers can reach one another and that the host firewall allows incoming TCP connections on the chosen port. Guest Wi-Fi may isolate devices.
+
+The lobby is visible to others on that subnet. HTTP and WebSocket traffic is unencrypted, so use a disposable room password and keep the server off the public internet. Stop sharing with Ctrl+C. Stopping the server ends its wars.
 
 ## Play in two windows
 
@@ -142,6 +158,7 @@ The player view omits health, damage values and advance previews of army behavio
 | `shared/effects.ts`    | Applying decisions to the live board and recording replay events                                     |
 | `server/match.ts`      | In-memory two-player war with private commands, shared deadlines and playback                         |
 | `server/rooms.ts`      | Lobby, WebSocket rooms, admission, seat recovery, deadlines and rematches                             |
+| `server/network.ts`    | LAN address selection and subnet checks for HTTP and WebSocket connections                            |
 | `client/lobby.ts`      | War list, settings preview, waiting room and spectator controls                                        |
 | `client/room.ts`       | Hosting, joining and reconnecting a browser window                                                    |
 | `server/player.ts`     | Deployment edits, King order validation and board visibility shared with Practice                     |
@@ -254,6 +271,6 @@ Run `npm.cmd test` after a change. Combat tests use the configured profiles to c
 
 ## Scope
 
-The Node host listens on loopback for **local practice and multiplayer rooms on one computer**. Lobby names, settings and player names are visible to anyone using that server. Rooms live in memory. Accounts, saved campaigns and public hosting are outside this build. Practice checks deadlines on requests and waits for the browser after playback. Two-player rooms schedule deadlines on the server.
+The Node host listens on loopback by default. LAN play is opt-in. Lobby names, settings and player names are visible to anyone using that server. Rooms live in memory. Accounts, saved campaigns and public hosting are outside this build. Practice checks deadlines on requests and waits for the browser after playback. Two-player rooms schedule deadlines on the server.
 
 The artwork, recruitment prices, terrain layout, opponent and coast distance are provisional.

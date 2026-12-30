@@ -137,9 +137,10 @@ export function lobbyUI(connect: (request: RoomRequest) => void, send: (message:
     el("edit-rules").hidden = el("admission").hidden = true;
   }
 
-  function browse() {
+  function browse(invite = "") {
     show(false);
-    code.value = password.value = "";
+    code.value = invite;
+    password.value = "";
     selected = undefined;
     el("lobby-title").textContent = "War lobby";
     list([]);
@@ -156,6 +157,12 @@ export function lobbyUI(connect: (request: RoomRequest) => void, send: (message:
     const online = !!guest?.online && !!info.seats[info.host]?.online;
     el("lobby-title").textContent = "Waiting room";
     el("room-code").textContent = info.code;
+    // Share just the lobby code. Selecting the link works on plain HTTP
+    // even when the browser does not expose the clipboard API.
+    el("invite").hidden = location.hostname === "127.0.0.1" || location.hostname === "localhost";
+    const link = input("room-link");
+    link.value = location.origin + "/#room=" + info.code;
+    link.onclick = () => link.select();
     el("armies").replaceChildren();
     for (const team of sides) {
       const seat = info.seats[team];

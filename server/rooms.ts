@@ -7,6 +7,7 @@ import type { RoomInfo, RoomMessage } from "../shared/protocol.js";
 import { isWarSettings, type WarSettings } from "../shared/settings.js";
 import { Match } from "./match.js";
 import { record } from "./player.js";
+import { allowsLan, type Lan } from "./network.js";
 
 const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const roomCode = () => Array.from({ length: 6 }, () => alphabet[randomInt(alphabet.length)]).join("");
@@ -259,7 +260,7 @@ function validName(value: unknown, max: number): value is string {
   return typeof value === "string" && value.trim().length > 0 && value.length <= max && !/[\u0000-\u001f]/.test(value);
 }
 
-export function attachRooms(server: Server, graceMs = 60_000) {
+export function attachRooms(server: Server, graceMs = 60_000, lan?: Lan) {
   const rooms = new Map<string, Room>();
   const lobby = new Set<WebSocket>();
   function list() {
@@ -272,7 +273,8 @@ export function attachRooms(server: Server, graceMs = 60_000) {
   }
   const sockets = new WebSocketServer({
     server, path: "/api/room", maxPayload: 4096,
-    verifyClient: ({ origin, req }: { origin: string; req: IncomingMessage }) => origin === "http://" + req.headers.host,
+    verifyClient: ({ origin, req }: { origin: string; req: IncomingMessage }) =>
+      (!lan || allowsLan(lan, req)) && origin === "http://" + req.headers.host,
   });
   sockets.on("connection", socket => {
     socket.on("error", () => socket.terminate());

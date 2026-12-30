@@ -680,6 +680,8 @@ button.reserve-unit[aria-pressed="true"] {
 #waiting .row { justify-content: space-between; margin-bottom: 24px }
 #room-code { font-size: 27px; background: none; padding: 0; margin: 5px 0 0; border: 0; letter-spacing: .2em }
 #copy-code { width: auto; padding: 9px 16px }
+#invite { margin: -6px 0 18px }
+#lobby #room-link { font: 14px monospace; color: var(--brass); cursor: text }
 .army { border: 1px solid currentColor; border-radius: 5px; padding: 16px; margin-bottom: 12px; text-align: left }
 .army.gold { background: #c79b4510 }
 .army.red { background: #b94c4215; justify-content: space-between }

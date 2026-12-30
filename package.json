@@ -10,6 +10,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "start": "npm run build && node dist/server/main.js",
+    "lan": "npm run build && node dist/server/main.js --lan",
     "simulate": "npm run build && node dist/test/simulate.js",
     "arena": "npm run --silent build && node dist/tools/arena/cli.js",
     "test": "npm run build && node --test \"dist/test/*.test.js\""
