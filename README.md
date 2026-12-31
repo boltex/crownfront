@@ -234,6 +234,7 @@ The player view omits health, damage values and advance previews of army behavio
 | `server/evaluation.ts` | Position scoring shared by the Smart King and reinforcement planner                                  |
 | `server/forecast.ts`   | Estimates of enemy condition based on public events                                                   |
 | `tools/arena/`         | Complete computer wars, reproducible seeds, traces and summary statistics                            |
+| `tools/network/`       | Local online server trials with delayed players, spectators, recovery and resource measurements       |
 | `shared/protocol.ts`   | Protocol types, action timing and public snapshots                                                   |
 | `server/`              | Local HTTP host, deployment validation, timer, history and developer sessions                        |
 | `client/lore.ts`       | Stories for the Field Guide and piece selection cards                                                |
@@ -259,6 +260,32 @@ The [match tests](test/match.test.ts) run a two-player war in memory. The [room 
 Create a `Match` with the war settings. Call `view("gold")` or `view("red")` for a player's snapshot, or `view()` for the public board. Pass the trusted seat separately to `apply(side, command, now)`. Each command includes the current shared `phaseId` and that seat's `sequence`. A successful edit advances only its own counter. Both counters restart at zero on a phase change.
 
 The host drives `advanceTo(now)` with monotonic milliseconds. Both players can lock early. Otherwise the deadline places missing Kings or accepts each player's last selection, defaulting to Hold. The server resolves once and schedules playback using the same event durations as the browser. A two-second result interval follows a battle before the next deployment or the end of the war.
+
+### Network trials
+
+Run the online server and scripted clients together on this computer. The runner starts a separate Node process on a temporary loopback port and stops it after the trial. It needs no running game, DNS, certificates or environment settings. Existing games stay separate.
+
+```powershell
+npm.cmd run network
+npm.cmd run network -- --help
+```
+
+The default trial starts three rooms, one spectator per room and one Hard Practice session. It delays Gold's messages by a simulated 20 ms round trip and Red's by 250 ms. Both armies buy and deploy four followers. Their Kings hold at the coast, then Red surrenders on turn three so the runner can compare the recording against live playback. The server uses its normal five-second order clock and 100 ms actions.
+
+Red disconnects for one second after the server acknowledges its first draft order. The runner checks the restored seat, order, sequence and deadline, or catches up to the current phase if the deadline passed. It checks spectator privacy, compares public boards, downloads every completed war and verifies the events with the replay reader. A failed check exits with an error.
+
+| What to try | Command |
+|---|---|
+| Baseline without simulated delays, drops or AI | `npm.cmd run network -- --gold-ms 0 --red-ms 0 --drop-ms 0 --practice 0` |
+| Reconnect after an accepted surrender passes its deadline | `npm.cmd run network -- --turns 1 --drop-ms 5500` |
+| Fill all 96 WebSocket slots while AI and replay downloads compete for CPU | `npm.cmd run network -- --rooms 12 --spectators 6 --followers 12 --turns 4 --practice 4 --downloads 2` |
+| Emit JSON for comparison between runs | `npm.cmd run --silent network -- --json` |
+
+**Reading the report.** Draft RTT measures the time from choosing an order to receiving its acknowledgement. The usable window is the time left on the server when an immediate draft arrives. It includes the effect of delivery delays in both directions and any time already lost to a disconnect. Resume time starts when the client tries to reconnect, excluding the deliberate outage. The median is p50. The p95 column shows the 95th percentile. Check the minimum usable window for the worst timing.
+
+**Server load.** Each Hard session plays an order when the first room opens an order window and again during final downloads. Hard openings can vary. With `--downloads`, the server also prepares a longer seeded Arena recording before timing begins and compresses it on demand during each order window. CPU is averaged over the timed trial relative to one core. Peak resident memory covers the server process lifetime, including startup. Event loop delay uses a 10 ms sampling interval.
+
+This exercises real HTTP, WebSockets and game clocks on loopback with simulated proxy headers and separate client addresses. The added delays apply to player messages. Spectators, HTTP transfers and handshakes run at local speed. The utility has no remote target option. It does not model TLS, browser rendering, packet loss or a VPS network. Repeat runs on the intended host before drawing capacity conclusions.
 
 ### Crownfront Arena
 

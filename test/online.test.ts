@@ -157,13 +157,17 @@ test("connection caps apply per address and globally and release slots on close"
   await assert.rejects(connect(), /401/);
   const b = await connect(other);
   await assert.rejects(connect({ "x-real-ip": "192.0.2.3" }), /401/);
+  a.send(create);
+  await a.read("seat");
+  b.send({ type: "lobby" });
+  assert.equal((await b.read("lobby")).rooms[0]!.seats.gold!.online, true);
   a.socket.close();
-  await once(a.socket, "close");
+  // The client close event can precede the server's slot release. Wait for
+  // the lobby to observe the server-side departure before reconnecting.
+  assert.equal((await b.read("lobby")).rooms[0]!.seats.gold!.online, false);
   const next = await connect();
-  for (const c of [b, next]) {
-    c.send({ type: "lobby" });
-    await c.read("lobby");
-  }
+  next.send({ type: "lobby" });
+  await next.read("lobby");
 });
 
 test("passwords, spectator limits and hosting quotas apply independently of the player seats", async t => {
