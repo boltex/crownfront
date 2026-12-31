@@ -9,6 +9,7 @@ import { Practice } from "./practice.js";
 import { ReplayArchive } from "./replay.js";
 import { attachRooms } from "./rooms.js";
 import { allowsLan, type Lan } from "./network.js";
+import { Online } from "./online.js";
 import type { Opponent } from "./opponent.js";
 
 const compress = promisify(gzip);
@@ -36,7 +37,9 @@ const files = new Map<string, [string, string]>([
   ["/shared/protocol.js", ["dist/shared/protocol.js", "text/javascript"]],
 ]);
 
-export function createApp(preset?: Opponent, lan?: Lan) {
+export function createApp(preset?: Opponent, network?: Lan | Online) {
+  const online = network instanceof Online ? network : undefined;
+  const lan = network instanceof Online ? undefined : network;
   // Keep the browser and the loaded rules on the same build, even if a
   // later test run recompiles the client while this server is still running.
   const assets = new Map([...files].map(([path, [file, type]]) => {
@@ -46,19 +49,33 @@ export function createApp(preset?: Opponent, lan?: Lan) {
     }
     return [path, { content, type }] as const;
   }));
-  const replays = new ReplayArchive();
-  const sessions = new Map<string, { game: Practice; seen: number }>();
-  const server = createServer(async (req, res) => {
+  const replays = new ReplayArchive(online?.limits);
+  const sessions = new Map<string, { game: Practice; seen: number; ip?: string }>();
+  function expireSessions(now: number) {
+    for (const [key, session] of sessions) {
+      if (now - session.seen >= (online?.limits.idleMs ?? 30 * 60_000)) sessions.delete(key);
+    }
+  }
+  const server = createServer(online ? {
+    headersTimeout: 10_000, requestTimeout: 15_000, connectionsCheckingInterval: 5000,
+  } : {}, async (req, res) => {
     const path = req.url ?? "/";
     res.setHeader("Cache-Control", "no-store");
     res.setHeader("X-Content-Type-Options", "nosniff");
-    res.setHeader("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'");
+    res.setHeader("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'" +
+      (online ? "; connect-src 'self' wss://" + online.host : ""));
     function reply(code: number, data: unknown) {
       res.writeHead(code, { "Content-Type": "application/json" });
       res.end(JSON.stringify(data));
     }
     try {
       if (lan && !allowsLan(lan, req)) return reply(403, { error: "Use the local network address printed by the server." });
+      const visitor = online?.client(req);
+      if (online && !visitor) return reply(403, { error: "Use the configured HTTPS address." });
+      if (visitor && !visitor.http.take()) return reply(429, { error: "Too many requests. Please wait." });
+      if (online && (path === "/?debug=1" || path === "/api/practice?debug=1")) {
+        return reply(404, { error: "Developer mode is unavailable." });
+      }
       const asset = assets.get(path);
       if (req.method === "GET" && asset) {
         res.writeHead(200, { "Content-Type": asset.type + "; charset=utf-8" });
@@ -68,21 +85,27 @@ export function createApp(preset?: Opponent, lan?: Lan) {
       let input: unknown;
       if (req.method === "POST") {
         if (req.headers["content-type"] !== "application/json") return reply(415, { error: "Expected JSON" });
-        let body = "";
-        req.setEncoding("utf8");
+        const body: Buffer[] = [];
+        let bytes = 0;
         for await (const chunk of req) {
-          body += chunk;
-          if (body.length > 4096) return reply(413, { error: "Request too long" });
+          bytes += chunk.length;
+          if (bytes > 4096) return reply(413, { error: "Request too long" });
+          body.push(chunk);
         }
-        input = JSON.parse(body);
+        input = JSON.parse(Buffer.concat(body).toString());
       }
       // Keep the access key out of URLs, filenames and the file itself.
       if (path === "/api/replay" && req.method === "POST") {
+        if (visitor && !visitor.replay.take()) return reply(429, { error: "Please wait before downloading again." });
+        if (online && online.downloads >= online.limits.downloads) return reply(503, { error: "Downloads busy." });
         const key = input && typeof input === "object" && "key" in input && input.key;
         const json = typeof key === "string" && replays.download(key);
         if (!json) return reply(404, { error: "Replay unavailable" });
         if (Buffer.byteLength(json) > MAX_REPLAY_BYTES) return reply(413, { error: "Replay too large" });
-        const file = await compress(json);
+        if (online) online.downloads++;
+        let file;
+        try { file = await compress(json); }
+        finally { if (online) online.downloads--; }
         if (file.length > MAX_REPLAY_FILE_BYTES) return reply(413, { error: "Replay too large" });
         res.writeHead(200, { "Content-Type": "application/octet-stream",
           "Content-Disposition": 'attachment; filename="Crownfront.cfr"', "Content-Length": file.length });
@@ -103,15 +126,24 @@ export function createApp(preset?: Opponent, lan?: Lan) {
         if (!opponent) return reply(400, { error: "Invalid opponent difficulty" });
         const id = randomUUID();
         const now = performance.now();
-        for (const [key, session] of sessions) {
-          if (now - session.seen > 30 * 60_000) sessions.delete(key);
-        }
-        if (sessions.size >= 64) sessions.delete(sessions.keys().next().value!);
+        expireSessions(now);
+        if (online && visitor) {
+          if (!visitor.practice.take()) return reply(429, { error: "Please wait before starting another war." });
+          // Quick rematches can reuse this tab's slot. Never evict another
+          // player simply because the two of them share an IP address.
+          const previous = req.headers["x-replace-practice"];
+          if (typeof previous === "string" && sessions.get(previous)?.ip === visitor.ip) sessions.delete(previous);
+          const count = [...sessions.values()].filter(s => s.ip === visitor.ip).length;
+          if (count >= online.limits.sessionsPerIP || sessions.size >= online.limits.sessions) {
+            return reply(503, { error: "No Practice slots available. Try again later." });
+          }
+        } else if (sessions.size >= 64) sessions.delete(sessions.keys().next().value!);
         const game = new Practice(path.endsWith("?debug=1"), now, Math.random, settings, opponent, playerSide, replays);
-        sessions.set(id, { game, seen: now });
+        sessions.set(id, { game, seen: now, ip: visitor?.ip });
         return reply(201, game.view(id, now));
       }
       const id = /^\/api\/practice\/([a-f0-9-]+)$/.exec(path)?.[1];
+      if (online) expireSessions(performance.now());
       const session = id && sessions.get(id);
       if (!session) return reply(404, { error: "No such game" });
       if (req.method !== "GET" && req.method !== "POST") return reply(405, { error: "Invalid method" });
@@ -124,6 +156,11 @@ export function createApp(preset?: Opponent, lan?: Lan) {
       reply(500, { error: "Internal error" });
     }
   });
-  attachRooms(server, undefined, lan, replays);
+  if (online) {
+    server.maxConnections = online.limits.sockets + 128;
+    const sweep = setInterval(() => expireSessions(performance.now()), 60_000).unref();
+    server.once("close", () => clearInterval(sweep));
+  }
+  attachRooms(server, undefined, network, replays);
   return Object.assign(server, { replays });
 }

@@ -14,6 +14,7 @@ export function setupRooms(update: (id: string, view: PlayerMatchView | PublicMa
   let socket: WebSocket | undefined;
   let ticket: RoomTicket | undefined;
   let retry: number | undefined;
+  let retryDelay = 1000;
   let info: RoomInfo | undefined;
   let side: Side | "spectator" = "spectator";
   let browsing = false;
@@ -89,6 +90,7 @@ export function setupRooms(update: (id: string, view: PlayerMatchView | PublicMa
     };
     ws.onmessage = event => {
       if (ws !== socket) return;
+      retryDelay = 1000;
       const message: RoomMessage = JSON.parse(event.data);
       switch (message.type) {
         case "lobby":
@@ -124,12 +126,14 @@ export function setupRooms(update: (id: string, view: PlayerMatchView | PublicMa
     };
     ws.onclose = () => {
       if (socket !== ws) return;
+      const delay = retryDelay;
+      retryDelay = Math.min(delay * 2, 8000);
       if (browsing) {
         el("list-status").textContent = "Reconnecting…";
-        retry = window.setTimeout(() => connect({ type: "lobby" }), 1500);
+        retry = window.setTimeout(() => connect({ type: "lobby" }), Math.max(1500, delay));
       } else if (ticket) {
         panel("Reconnecting", "Restoring your seat. The server clock continues.");
-        retry = window.setTimeout(resume, 1000);
+        retry = window.setTimeout(resume, delay);
       } else void leave("Connection lost. Select a room to try again.");
     };
   }

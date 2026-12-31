@@ -13,6 +13,7 @@ export async function requestReplay(key: string, button: HTMLButtonElement, watc
     if (!response.ok) {
       const message = response.status === 404 ? "This recording is no longer available."
         : response.status === 413 ? "This war exceeds the replay file size limit."
+        : response.status === 429 || response.status === 503 ? "Downloads are busy. Please try again shortly."
         : "Could not download the replay. Try again.";
       if (button.isConnected) el("alert").textContent = message;
       return;

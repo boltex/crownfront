@@ -35,6 +35,32 @@ The server listens on one private IPv4 address and accepts connections from that
 
 The lobby is visible to others on that subnet. HTTP and WebSocket traffic is unencrypted, so use a disposable room password and keep the server off the public internet. Stop sharing with Ctrl+C. Stopping the server ends its wars.
 
+## Online mode behind a local HTTPS proxy
+
+For development and private playtesting. The existing localhost and LAN commands work independently of this mode. To start the upstream process in PowerShell, supply your proxy's public HTTPS origin.
+
+```powershell
+$env:CROWNFRONT_ORIGIN = "https://play.example.org"
+$env:CROWNFRONT_MAX_SPECTATORS = "8"
+npm.cmd run online
+```
+
+Replace the example origin with the exact browser origin, including any nonstandard port. The spectator setting is optional. Zero closes spectator admission. Online mode rejects missing or invalid origins, LAN selection and custom AI presets. It disables developer mode. The process binds to `127.0.0.1` on `PORT` (default 4317). Direct browser requests to that port are refused. Run `npm.cmd test` to exercise the proxy boundary locally without DNS or certificates.
+
+The proxy must run on the same trusted host and serve the whole site under one HTTPS origin. It must validate the public host, forward the matching `Host` and original browser `Origin`, **overwrite** `X-Forwarded-Proto` with `https` and **overwrite** `X-Real-IP` with the connecting client's single IP. Crownfront ignores `X-Forwarded-For`. Forward WebSocket upgrades at `/api/room` and allow idle connections beyond the 20-second ping interval. Keep the upstream port private. Avoid logging Practice session URLs or credential headers.
+
+The lobby is visible to everyone admitted by the proxy. Apply access control there for a closed alpha, including the WebSocket and API routes. Room passwords control individual rooms. This command does not provision certificates, configure a proxy or publish a site.
+
+| Initial online limits | Per server | Per client IP |
+|---|---:|---:|
+| WebSockets including lobbies and spectators | 96 | 12 |
+| Hosted rooms | 12 | 3 |
+| Practice sessions | 16 | 4 |
+| Concurrent room password operations | 4 | |
+| Concurrent replay compressions | 2 | |
+
+These are protective limits for a single process, pending load tests. Users sharing an internet connection share the IP limits. New Practice wars can replace the same tab's previous session. Idle Practice sessions expire after 30 minutes. Missing a WebSocket pong triggers the usual disconnection rules. The server limits request bursts, upgrades, messages, room creation, password guesses, Practice starts and replay downloads independently. See [online.ts](server/online.ts) for the settings.
+
 ## Play in two windows
 
 1. Open [Crownfront](http://127.0.0.1:4317) in two windows on the same computer. Choose **Multiplayer** and set a display name in each window.
@@ -76,7 +102,7 @@ Each recording includes the war name, public player names or Practice labels, si
 
 Rewinding in Practice removes the abandoned turns and any superseded ending. A rematch creates a separate recording with the new sides. Forfeiting during deployment keeps unrevealed placements private. The recorder excludes draft orders, credentials and hidden stats, even in developer mode.
 
-The server keeps the latest 64 completed wars in memory across room closures and rematches. A restart clears that archive. Downloaded files remain on your device. The file format is gzip-compressed JSON, limited to 8 MiB compressed and 32 MiB expanded. Import checks the format version, settings, board and event structure, and turn sequence. These checks do not authenticate the author or verify the outcome.
+The server keeps up to 64 completed wars in memory across room closures and rematches. Online mode also limits the completed archive to 64 MiB of JSON, evicting the oldest first, and each recording to 16 MiB. An oversized war continues without a downloadable recording. A restart clears the archive. Downloaded files remain on your device. The file format is gzip-compressed JSON, limited to 8 MiB compressed and 32 MiB expanded. Import checks the format version, settings, board and event structure, and turn sequence. These checks do not authenticate the author or verify the outcome.
 
 For server-side tests, `createApp().replays` exposes an archive with `ids` in completion order and `get(id)` for a detached copy. A standalone `Practice` or `Match` exposes its completed recording through `.replay`. Only the finished game view carries the download key. It is separate from the public file ID, room code and seat credentials. The archive has no public listing.
 
@@ -196,6 +222,7 @@ The player view omits health, damage values and advance previews of army behavio
 | `server/match.ts`      | In-memory two-player war with private commands, shared deadlines and playback                         |
 | `server/rooms.ts`      | Lobby, WebSocket rooms, admission, seat recovery, deadlines and rematches                             |
 | `server/network.ts`    | LAN address selection and subnet checks for HTTP and WebSocket connections                            |
+| `server/online.ts`     | HTTPS proxy checks, per-address budgets, connection limits and WebSocket heartbeats                     |
 | `client/lobby.ts`      | War list, settings preview, waiting room and spectator controls                                        |
 | `client/room.ts`       | Hosting, joining and reconnecting a browser window                                                    |
 | `server/player.ts`     | Deployment edits, King order validation and board visibility shared with Practice                     |

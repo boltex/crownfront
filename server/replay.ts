@@ -12,11 +12,17 @@ const gameVersion: string = JSON.parse(readFileSync(new URL("../../package.json"
 // One archive per server, independent of expiring sessions and room rematches.
 // Reads are detached. Neither its IDs nor its contents go into live messages.
 export class ReplayArchive {
-  private wars = new Map<string, { war: Replay; key: string }>();
+  private wars = new Map<string, { war: Replay | Buffer; key: string }>();
+  private bytes = 0;
+
+  constructor(readonly limits?: { archiveBytes: number; recordingBytes: number }) {}
 
   get ids() { return [...this.wars.keys()]; }
 
-  get(id: string) { return structuredClone(this.wars.get(id)?.war); }
+  get(id: string): Replay | undefined {
+    const war = this.wars.get(id)?.war;
+    return Buffer.isBuffer(war) ? JSON.parse(war.toString()) : structuredClone(war);
+  }
 
   // A file contains its recording ID. Keep download access independent of
   // that ID, the room code and the credentials that restore a player's seat.
@@ -24,16 +30,28 @@ export class ReplayArchive {
 
   download(key: string) {
     for (const entry of this.wars.values()) {
-      if (entry.key === key) return JSON.stringify(entry.war);
+      if (entry.key === key) return Buffer.isBuffer(entry.war) ? entry.war : JSON.stringify(entry.war);
     }
   }
 
   save(war: Replay) {
-    this.wars.set(war.id, { war, key: randomUUID() });
-    if (this.wars.size > 64) this.wars.delete(this.wars.keys().next().value!);
+    this.remove(war.id);
+    const data = this.limits ? Buffer.from(JSON.stringify(war)) : war;
+    if (Buffer.isBuffer(data) && this.limits) {
+      if (data.length > Math.min(this.limits.archiveBytes, this.limits.recordingBytes)) return;
+      this.bytes += data.length;
+    }
+    this.wars.set(war.id, { war: data, key: randomUUID() });
+    while (this.wars.size > 64 || this.bytes > (this.limits?.archiveBytes ?? Infinity)) {
+      this.remove(this.wars.keys().next().value!);
+    }
   }
 
-  remove(id: string) { this.wars.delete(id); }
+  remove(id: string) {
+    const data = this.wars.get(id)?.war;
+    if (Buffer.isBuffer(data)) this.bytes -= data.length;
+    this.wars.delete(id);
+  }
 }
 
 function checkpoint(view: VisibleBattle): ReplayBoard {
@@ -45,7 +63,9 @@ function checkpoint(view: VisibleBattle): ReplayBoard {
 // The server's spectator projection also applies to debug Practice sessions.
 export class WarRecorder {
   private readonly startedAt = new Date().toISOString();
-  private readonly turns: ReplayTurn[] = [];
+  private readonly turns: (ReplayTurn | Buffer)[] = [];
+  private bytes = 0;
+  private skipped = 0;
   private completedId?: string;
 
   constructor(private settings: WarSettings, private info: ReplayInfo, private archive = new ReplayArchive()) {
@@ -65,7 +85,16 @@ export class WarRecorder {
     if (result && !result.final) {
       turn.withdrawal = { board: checkpoint(visibleBattle(after, false)), result };
     }
-    this.turns.push(structuredClone(turn));
+    if (this.archive.limits) {
+      // Store online turns as measured UTF-8 bytes. An oversize war keeps
+      // playing. Never publish a partial file, even after a Practice rewind.
+      const data = this.skipped ? undefined : Buffer.from(JSON.stringify(turn));
+      if (!data || this.bytes + data.length > this.archive.limits.recordingBytes) this.skipped++;
+      else {
+        this.bytes += data.length;
+        this.turns.push(data);
+      }
+    } else this.turns.push(structuredClone(turn));
     if (result?.final) {
       this.finish({ board: checkpoint(visibleBattle(after, false)), result: { ...result, final: true } });
     }
@@ -77,7 +106,11 @@ export class WarRecorder {
   rewind() {
     if (this.completedId) this.archive.remove(this.completedId);
     this.completedId = undefined;
-    this.turns.pop();
+    if (this.skipped) this.skipped--;
+    else {
+      const turn = this.turns.pop();
+      if (Buffer.isBuffer(turn)) this.bytes -= turn.length;
+    }
   }
 
   forfeit(battle: Battle, winner: Side, deploying: boolean) {
@@ -89,11 +122,13 @@ export class WarRecorder {
   }
 
   private finish(end: Replay["end"]) {
+    if (this.skipped) return;
     this.completedId = randomUUID();
     this.archive.save({
       ...this.info, formatVersion: REPLAY_VERSION, gameVersion, id: this.completedId,
       startedAt: this.startedAt, finishedAt: new Date().toISOString(), settings: this.settings,
-      turns: this.turns.slice(), end: structuredClone(end),
+      turns: this.turns.map(turn => Buffer.isBuffer(turn) ? JSON.parse(turn.toString()) : turn),
+      end: structuredClone(end),
     });
   }
 }

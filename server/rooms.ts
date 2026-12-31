@@ -9,6 +9,7 @@ import { Match } from "./match.js";
 import { ReplayArchive } from "./replay.js";
 import { record } from "./player.js";
 import { allowsLan, type Lan } from "./network.js";
+import { Bucket, Online, type Visitor } from "./online.js";
 
 const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const roomCode = () => Array.from({ length: 6 }, () => alphabet[randomInt(alphabet.length)]).join("");
@@ -102,7 +103,7 @@ class Room {
       if (seat.socket === socket) this.depart(seat, false);
     });
     socket.on("message", (data, binary) => {
-      if (seat.socket !== socket) return;
+      if (socket.readyState !== WebSocket.OPEN || seat.socket !== socket) return;
       const message = parse(data.toString(), binary);
       if (message?.type === "leave") {
         this.depart(seat, true);
@@ -119,6 +120,7 @@ class Room {
     // A spectator gets a detached public snapshot, never a player ticket.
     if (this.match) send(socket, { type: "state", view: this.match.view(), now: performance.now() });
     socket.on("message", (data, binary) => {
+      if (socket.readyState !== WebSocket.OPEN) return;
       if (parse(data.toString(), binary)?.type === "leave") socket.close();
       else send(socket, { type: "declined", message: "Spectators can only watch." });
     });
@@ -263,7 +265,8 @@ function validName(value: unknown, max: number): value is string {
   return typeof value === "string" && value.trim().length > 0 && value.length <= max && !/[\u0000-\u001f]/.test(value);
 }
 
-export function attachRooms(server: Server, graceMs = 60_000, lan?: Lan, archive = new ReplayArchive()) {
+export function attachRooms(server: Server, graceMs = 60_000, network?: Lan | Online, archive = new ReplayArchive()) {
+  const online = network instanceof Online ? network : undefined;
   const rooms = new Map<string, Room>();
   const lobby = new Set<WebSocket>();
   function list() {
@@ -274,13 +277,37 @@ export function attachRooms(server: Server, graceMs = 60_000, lan?: Lan, archive
     const updates = list();
     for (const socket of lobby) send(socket, { type: "lobby", rooms: updates });
   }
-  const sockets = new WebSocketServer({
+  const admitted = new WeakMap<IncomingMessage, Visitor>();
+  const sockets: WebSocketServer = new WebSocketServer({
     server, path: "/api/room", maxPayload: 4096,
-    verifyClient: ({ origin, req }: { origin: string; req: IncomingMessage }) =>
-      (!lan || allowsLan(lan, req)) && origin === "http://" + req.headers.host,
+    verifyClient: ({ origin, req }: { origin: string; req: IncomingMessage }) => {
+      if (!(network instanceof Online)) {
+        return (!network || allowsLan(network, req)) && origin === "http://" + req.headers.host;
+      }
+      const visitor = network.client(req, true);
+      if (!visitor || !visitor.upgrades.take() || visitor.sockets >= network.limits.socketsPerIP ||
+          sockets.clients.size >= network.limits.sockets) return false;
+      admitted.set(req, visitor);
+      return true;
+    },
   });
-  sockets.on("connection", socket => {
+  online?.monitor(sockets);
+  sockets.on("connection", (socket, req) => {
     socket.on("error", () => socket.terminate());
+    const visitor = admitted.get(req);
+    if (visitor) {
+      visitor.sockets++;
+      socket.once("close", () => { visitor.sockets--; });
+      // Register before any command listeners. They ignore closing sockets,
+      // including the message that crossed the limit.
+      const messages = new Bucket(40, 15);
+      const check = () => {
+        if (!messages.take() || !visitor.messages.take()) socket.terminate();
+      };
+      socket.on("message", check);
+      socket.on("ping", check);
+      socket.on("pong", check);
+    }
     const timeout = setTimeout(() => socket.close(), 10_000).unref();
     socket.once("close", () => {
       clearTimeout(timeout);
@@ -310,27 +337,51 @@ export function attachRooms(server: Server, graceMs = 60_000, lan?: Lan, archive
       if (input.type === "create") {
         if (!isWarSettings(input.settings) || (input.playerSide !== "gold" && input.playerSide !== "red") ||
             !validName(input.name, 40)) return reject("Check the war name and settings.");
-        const check = await passwordCheck(password);
+        if (visitor && !visitor.create.take()) return reject("Please wait before creating another room.");
+        const full = () => rooms.size >= (online?.limits.rooms ?? 64) ||
+          (online && visitor && visitor.rooms >= online.limits.roomsPerIP);
+        if (full()) return reject("No more rooms available.");
+        if (online && password && online.passwordJobs >= online.limits.passwordJobs) return reject("Server busy. Try again.");
+        let check;
+        if (online && password) online.passwordJobs++;
+        try { check = await passwordCheck(password); }
+        finally { if (online && password) online.passwordJobs--; }
         if (socket.readyState !== WebSocket.OPEN) return;
-        if (rooms.size >= 64) return reject("No more rooms available.");
+        if (full()) return reject("No more rooms available.");
         let key = roomCode();
         while (rooms.has(key)) key = roomCode();
+        if (visitor) visitor.rooms++;
         const created = new Room(key, input.name.trim(), input.playerSide, input.settings, check, graceMs,
-          changed, () => { rooms.delete(key); changed(); }, archive);
+          changed, () => {
+            rooms.delete(key);
+            if (visitor) visitor.rooms--;
+            changed();
+          }, archive);
         rooms.set(key, created);
         created.join(socket, input.player.trim());
         return;
       }
       if (!room || (input.type !== "join" && input.type !== "watch")) return reject("Room not found.");
-      if (room.check && !await room.check(password)) return reject("Incorrect room password.");
+      if (room.check) {
+        if (online && (online.passwordJobs >= online.limits.passwordJobs || !visitor?.passwords.take())) {
+          return reject("Please wait before trying another room password.");
+        }
+        if (online) online.passwordJobs++;
+        try {
+          if (!await room.check(password)) return reject("Incorrect room password.");
+        } finally { if (online) online.passwordJobs--; }
+      }
       // Password verification may finish after another guest took the seat.
       if (socket.readyState !== WebSocket.OPEN) return;
       if (rooms.get(code) !== room) return reject("This room has closed.");
-      if (input.type === "watch") room.watch(socket);
-      else if (!room.join(socket, input.player.trim())) reject("This room has no open seat.");
+      if (input.type === "watch") {
+        if (online && room.info.spectators >= online.limits.spectators) return reject("No spectator seats available.");
+        room.watch(socket);
+      } else if (!room.join(socket, input.player.trim())) reject("This room has no open seat.");
     }
     socket.once("message", (data, binary) => {
       clearTimeout(timeout);
+      if (socket.readyState !== WebSocket.OPEN) return;
       const input = parse(data.toString(), binary);
       if (!input) return reject("Invalid request.");
       void enter(input).catch(() => reject("Unable to open the room."));

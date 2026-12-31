@@ -596,7 +596,7 @@ function battlePanel() {
     if (key) {
       const watch = actionButton(icon("replay") + " Watch replay", () => void requestReplay(key, watch, watchReplay), false);
       const save = actionButton(icon("download") + " Download replay", () => void requestReplay(key, save), false);
-    }
+    } else if (result.final) el("hint").textContent += " Recording unavailable.";
   } else if ("watching" in view) {
     el("phase").textContent = "Kings choosing orders";
     el("hint").textContent = title(battle.first) + " acts first this turn.";
@@ -946,10 +946,13 @@ async function send(command: Command | { type: "new"; options: PracticeOptions }
   try {
     const url = "/api/practice" + (creating ? (debug ? "?debug=1" : "") : "/" + view.id);
     const response = await fetch(url, command === "refresh" ? {} : {
-      method: "POST", headers: { "Content-Type": "application/json" },
+      method: "POST", headers: { "Content-Type": "application/json",
+        ...(creating && previous && "version" in previous && { "X-Replace-Practice": previous.id }) },
       body: JSON.stringify(creating ? command.options : { version: "version" in previous ? previous.version : undefined, ...command }),
     });
     if (response.status === 404) throw new Error("This practice session expired. Start a new war.");
+    if (response.status === 429) throw new Error("Too many requests. Wait a moment and try again.");
+    if (response.status === 503) throw new Error("Practice is full. Try again later.");
     if (!response.ok && response.status !== 409) throw new Error("Order declined. Try again.");
     view = await response.json() as View;
     if (typeof command === "object" && command.type === "rewind") automaticPaused = true;
@@ -981,7 +984,7 @@ async function send(command: Command | { type: "new"; options: PracticeOptions }
     placementDeadline = null;
     updateClock();
     button("reset").disabled = false;
-    alert.textContent = error instanceof TypeError ? "Can't reach the local server. Check the terminal and reload."
+    alert.textContent = error instanceof TypeError ? "Can't reach the server. Check your connection and reload."
       : error instanceof Error ? error.message : "Please reload.";
   } finally {
     busy = false;
