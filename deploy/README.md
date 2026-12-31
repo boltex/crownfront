@@ -128,21 +128,51 @@ Expect 401 first and the page title after entering the password. The renewal hoo
 
 ## Updates and rollback
 
-**Every game process restart ends current wars and clears in-memory recordings.** Schedule maintenance. Staging can happen in advance. Inspect any changes under `deploy/` before switching. The activation script changes only the application release.
+**A restart ends active wars, removes waiting rooms and clears undownloaded replays.**
+Ask players to save their replays first. Both commands show the current and target
+releases and ask before restarting, even if nobody is connected. They do not count
+players. Only `y` or `yes` confirms. Enter, any other answer or end of input cancels.
+
+### Update
+
+Use your ordinary SSH account. If the checkout predates these commands, run
+`git pull --ff-only origin master` once inside `~/crownfront` to get the scripts.
+Pulling alone leaves the running game untouched.
 
 ```bash
 cd "$HOME/crownfront"
-git pull --ff-only origin master
-git log -1 --oneline
-OLD=$(basename "$(readlink /opt/crownfront/current)")
-REV=$(git rev-parse HEAD)
-echo "Save the previous revision for rollback: $OLD"
-bash deploy/stage.sh && bash deploy/activate.sh "$REV"
+bash deploy/update.sh
 ```
 
-Repeat the HTTPS and lobby checks, then have testers reload the page. If the new build starts but fails those checks, run `bash deploy/activate.sh "$OLD"` with the saved revision. Keep at least the previous working release. Rollback restores code only.
+The script fast-forwards a clean `master` checkout to `origin/master`, shows the
+commits since the active release, and flags deployment file changes. Review those
+before confirming. The build and tests run while the old release serves players.
+If you cancel, rerun the same command later. It reuses a staged build of the
+same revision. If that revision is already live, there is no restart.
+
+After confirmation, the activation script checks the new server locally and
+attempts to restore the old release if startup fails. Repeat the HTTPS and lobby
+checks after a successful switch and have testers refresh their browsers.
+
+### Roll back
+
+```bash
+cd "$HOME/crownfront"
+bash deploy/rollback.sh
+```
+
+The first successful update records the former live release in
+`/opt/crownfront/previous`. Keep both `current` and `previous` releases on disk.
+Rollback works in a new SSH session without GitHub access or a rebuild. It swaps
+the two releases on success, so a second rollback will switch back. The checkout
+stays on `master`. To select an older staged release explicitly, use
+`bash deploy/activate.sh FULL_COMMIT_HASH`. It also asks before replacing a release.
+Neither command changes server configuration or restores lost games.
 
 For configuration changes, back up installed files outside the checkout with their original permissions. Re-render and compare before replacing the affected files. Run `sudo nginx -t` before each Nginx reload and `sudo systemctl daemon-reload` after changing the unit. Restart the game for unit or environment changes. Restore compatible configuration separately when rolling back.
+
+Run `bash deploy/release.test.sh` to rehearse these commands with temporary Git
+repositories, simulated builds and a simulated game service. It needs no sudo access.
 
 ## Diagnostics
 

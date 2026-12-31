@@ -3,7 +3,7 @@
 # restarting the service require sudo. A restart clears in-memory games.
 set -euo pipefail
 base=/opt/crownfront
-if [[ $# != 1 || ! $1 =~ ^[0-9a-f]{40}$ ]]; then
+if [[ $# -lt 1 || $# -gt 2 || ! $1 =~ ^[0-9a-f]{40}$ ]]; then
     echo "Pass the full Git revision of a staged release." >&2
     exit 2
 fi
@@ -13,24 +13,42 @@ if [[ ! -f $target/dist/server/main.js || ! -f $target/client/index.html || ! -d
     exit 1
 fi
 
-# Read one setting without evaluating the environment file as shell code.
-origin=$(sudo sed -n 's/^CROWNFRONT_ORIGIN=//p' /etc/crownfront/online.env)
-[[ $origin =~ ^https://[a-z0-9.-]+$ ]] || { echo "Invalid online origin" >&2; exit 1; }
+# Serialize switches across SSH sessions, including the health check and recovery.
+exec 9<"$base"
+flock -n 9 || { echo "Another release switch is in progress." >&2; exit 1; }
 old=$(readlink "$base/current" || true)
 if [[ -n $old && ! $old =~ ^/opt/crownfront/releases/[0-9a-f]{40}$ ]]; then
     echo "Unexpected current release link. Check $base/current." >&2
+    exit 1
+fi
+if [[ $# == 2 && $old != "$base/releases/$2" ]]; then
+    echo "The active release changed. Run the command again to review it." >&2
     exit 1
 fi
 if [[ $target == "$old" ]]; then
     echo "That release is already selected."
     exit 0
 fi
+if [[ -n $old ]]; then
+    echo "Current: $old"
+    echo "Target:  $target"
+    echo "Restarting ends all live games and waiting rooms and clears undownloaded replays."
+    printf 'Restart Crownfront and switch releases? [y/N] '
+    if ! read -r answer || [[ ! $answer =~ ^([yY]|[yY][eE][sS])$ ]]; then
+        echo "Cancelled. The running game is unchanged."
+        exit 0
+    fi
+fi
 
-switch_to() {
+# Read one setting without evaluating the environment file as shell code.
+origin=$(sudo sed -n 's/^CROWNFRONT_ORIGIN=//p' /etc/crownfront/online.env)
+[[ $origin =~ ^https://[a-z0-9.-]+$ ]] || { echo "Invalid online origin" >&2; exit 1; }
+
+set_link() {
     local temp
     temp=$(sudo mktemp -d "$base/.switch.XXXXXXXX")
-    sudo ln -s "$1" "$temp/current"
-    sudo mv -Tf "$temp/current" "$base/current"
+    sudo ln -s "$2" "$temp/$1"
+    sudo mv -Tf "$temp/$1" "$base/$1"
     sudo rmdir "$temp"
 }
 
@@ -48,15 +66,20 @@ start_and_check() {
     return 1
 }
 
-echo "Previous release ${old:-none}"
-switch_to "$target"
+set_link current "$target"
 if start_and_check; then
     echo "Crownfront started at $target"
+    # Only a healthy switch advances the rollback pointer. A rollback swaps
+    # the two links, so a second rollback can undo the first.
+    if [[ -n $old ]]; then
+        set_link previous "$old"
+        echo "Saved $old for rollback."
+    fi
     exit 0
 fi
 echo "Startup failed. Check sudo journalctl -u crownfront.service" >&2
 if [[ -n $old ]]; then
-    switch_to "$old"
+    set_link current "$old"
     sudo systemctl reset-failed crownfront.service || true
     if start_and_check; then
         echo "Restored $old" >&2

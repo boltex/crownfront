@@ -39,6 +39,8 @@ The lobby is visible to others on that subnet. HTTP and WebSocket traffic is une
 
 For a private Ubuntu 24.04 playtest, follow the [deployment guide](deploy/README.md). It covers the Nginx sign-in, HTTPS and WebSockets, the systemd service, tested releases and rollback. Preview the configuration locally with `node deploy/render.mjs play.example.org`.
 
+After the first deployment, use `bash deploy/update.sh` or `bash deploy/rollback.sh` in the server checkout. Both [release commands](deploy/README.md#updates-and-rollback) ask before restarting the game. Save replays before confirming.
+
 For development and private playtesting. The existing localhost and LAN commands work independently of this mode. To start the upstream process in PowerShell, supply your proxy's public HTTPS origin.
 
 ```powershell
