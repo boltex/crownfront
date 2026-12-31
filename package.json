@@ -15,7 +15,7 @@
     "simulate": "npm run build && node dist/test/simulate.js",
     "arena": "npm run --silent build && node dist/tools/arena/cli.js",
     "network": "npm run --silent build && node dist/tools/network/cli.js",
-    "test": "npm run build && node --test \"dist/test/*.test.js\""
+    "test": "npm run build && node --test \"dist/test/*.test.js\" deploy/config.test.mjs"
   },
   "devDependencies": {
     "@types/node": "24.7.0",

@@ -37,6 +37,8 @@ The lobby is visible to others on that subnet. HTTP and WebSocket traffic is une
 
 ## Online mode behind a local HTTPS proxy
 
+For a private Ubuntu 24.04 playtest, follow the [deployment guide](deploy/README.md). It covers the Nginx sign-in, HTTPS and WebSockets, the systemd service, tested releases and rollback. Preview the configuration locally with `node deploy/render.mjs play.example.org`.
+
 For development and private playtesting. The existing localhost and LAN commands work independently of this mode. To start the upstream process in PowerShell, supply your proxy's public HTTPS origin.
 
 ```powershell
