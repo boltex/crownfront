@@ -1,33 +1,21 @@
-import { createHash, randomBytes } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
+import { codeDigest, newCode } from "./codes.js";
 
-const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const lifetime = 7 * 24 * 60 * 60 * 1000;
-
-// 24 independent five-bit symbols. Hyphens and case are for human readers.
-function newCode() {
-  const symbols = Array.from(randomBytes(24), byte => alphabet[byte & 31]).join("");
-  return "CF-" + symbols.match(/.{4}/g)!.join("-");
-}
-
-function digest(code: string) {
-  const compact = code.replace(/[\s-]/g, "").toUpperCase();
-  return createHash("sha256").update(compact).digest();
-}
 
 // Call from a write transaction after verifying the administrator.
 export function issueInvitation(db: DatabaseSync, adminId: string, now: number) {
-  const code = newCode();
+  const code = newCode("CF");
   const expiresAt = now + lifetime;
   const result = db.prepare(`INSERT INTO invitations (code_hash, created_by, created_at, expires_at)
-    VALUES (?, ?, ?, ?)`).run(digest(code), adminId, now, expiresAt);
+    VALUES (?, ?, ?, ?)`).run(codeDigest(code), adminId, now, expiresAt);
   return { id: Number(result.lastInsertRowid), code, expiresAt };
 }
 
 export function availableInvitation(db: DatabaseSync, code: string, now: number) {
   if (typeof code !== "string" || !code || code.length > 128) return;
   return db.prepare(`SELECT id FROM invitations WHERE code_hash = ? AND expires_at > ?
-    AND used_at IS NULL AND revoked_at IS NULL`).get(digest(code), now)?.id;
+    AND used_at IS NULL AND revoked_at IS NULL`).get(codeDigest(code), now)?.id;
 }
 
 export function revokeInvitation(db: DatabaseSync, id: number, now: number) {

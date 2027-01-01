@@ -11,6 +11,7 @@ import { attachRooms } from "./rooms.js";
 import { allowsLan, type Lan } from "./network.js";
 import { Online } from "./online.js";
 import type { Opponent } from "./opponent.js";
+import type { AuthApi } from "./accounts/http.js";
 
 const compress = promisify(gzip);
 const files = new Map<string, [string, string]>([
@@ -37,7 +38,8 @@ const files = new Map<string, [string, string]>([
   ["/shared/protocol.js", ["dist/shared/protocol.js", "text/javascript"]],
 ]);
 
-export function createApp(preset?: Opponent, network?: Lan | Online) {
+export function createApp(preset?: Opponent, network?: Lan | Online, auth?: AuthApi) {
+  if (network && auth) throw new Error("The account preview is restricted to localhost.");
   const online = network instanceof Online ? network : undefined;
   const lan = network instanceof Online ? undefined : network;
   // Keep the browser and the loaded rules on the same build, even if a
@@ -93,6 +95,9 @@ export function createApp(preset?: Opponent, network?: Lan | Online) {
           body.push(chunk);
         }
         input = JSON.parse(Buffer.concat(body).toString());
+      }
+      if (auth && path.startsWith("/api/auth/")) {
+        return await auth.handle(req, res, input, reply);
       }
       // Keep the access key out of URLs, filenames and the file itself.
       if (path === "/api/replay" && req.method === "POST") {

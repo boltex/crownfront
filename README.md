@@ -48,6 +48,7 @@ commands require the administrator's account password.
 |---|---|
 | `status` | Show the database path, schema version, registration mode and account count. |
 | `revoke Keeper 1` | Revoke pending invitation number 1. |
+| `recover Keeper Rowan` | Issue a single-use reset code for active player Rowan after verifying their identity. |
 | `backup data/snapshot.sqlite` | Save a consistent snapshot to a new file without upgrading the source. |
 | `--help` | Show all available commands. |
 
@@ -59,8 +60,49 @@ To test a restore, point `CROWNFRONT_DB` at a **copy** of a snapshot and run
 
 `CROWNFRONT_REGISTRATION` controls local player registration. The default
 `invite` requires a code, `closed` blocks registrations and `open` allows
-registration without a code after the administrator is created. These settings
-do not open any network endpoints.
+registration without a code after the administrator is created.
+
+### Local authentication preview
+
+Run `npm.cmd run auth` to start the game with the account API on the loopback
+interface. Visit [the session endpoint](http://127.0.0.1:4317/api/auth/session)
+to check the server. A fresh browser receives `{"session":null,"registration":"invite"}`
+by default. The game page still has no sign-in controls. Account sessions do not
+yet control access to games, WebSockets or replays. The normal local, LAN and
+online commands leave these routes disabled.
+
+The preview uses the CLI database and registration settings. Back up any existing
+test data before upgrading. Older releases cannot open the new schema. Use
+`npm.cmd run build` followed by `node --test dist/test/auth.test.js` to exercise
+the complete sign-in flow with temporary databases.
+
+All paths below start with `/api/auth/`. Send POSTs from the exact local origin
+printed on startup with `Content-Type: application/json`, `X-Crownfront: 1` and a
+JSON object. Send an empty object when no arguments are needed. Keep passwords,
+codes and session secrets out of URLs, command arguments and browser storage.
+
+| Request | Body fields and behaviour |
+|---|---|
+| GET `session` | Current session or null, plus registration mode |
+| POST `register` | `username`, `password`, and `code` in invite mode. Sign in separately. |
+| POST `login` | `username`, `password`, optional boolean `remember`. Rotates this browser's cookie. |
+| GET `sessions` | Active sessions for the signed-in account, with a flag for the current device |
+| POST `revoke` | `id` from the device list. Other accounts' sessions cannot be revoked. |
+| POST `logout` or `logout-all` | Sign out this device or all devices |
+| POST `change-password` | `password` and `newPassword` while signed in |
+| POST `reset-password` | Administrator-issued `code` and `newPassword` |
+
+Sign-in sets a host-only, Secure, HttpOnly, SameSite=Strict cookie. Only a hash
+of its random secret is saved in SQLite. Device IDs cannot authenticate requests.
+Regular sessions use a browser-session cookie and expire after an idle hour or
+12 hours total. Remembered sessions expire after seven idle days or 30 days total.
+Activity is recorded at most once per minute. The preview permits two simultaneous
+password operations and throttles bursts globally and per sign-in name.
+
+Give a recovery code privately to the verified player. It expires after 15 minutes
+and a new code replaces the previous one. This flow cannot reset an administrator.
+Changing or resetting a password invalidates all sessions and outstanding recovery
+codes for that account. The player signs in again with the new password.
 
 ## Play on two computers over a LAN
 

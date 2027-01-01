@@ -26,9 +26,10 @@ function database(t: TestContext) {
 
 test("a previous schema upgrades once and keeps its accounts through backup and restore", async t => {
   const file = temporaryFile(t);
-  const original = openDatabase(file);
-  // Simulate an installation that only has the original accounts table.
-  original.exec("DROP TABLE invitations; PRAGMA user_version = 1");
+  const original = new DatabaseSync(file);
+  // Build an actual v1 fixture, independent of later tables and triggers.
+  original.exec("PRAGMA application_id = 0x43524654; PRAGMA user_version = 1");
+  original.exec(migrations[0]!);
   const first = await new Accounts(original).bootstrap(admin, password);
   original.close();
   const before = file + ".before.sqlite";

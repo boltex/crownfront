@@ -6,10 +6,14 @@ import { withReinforcements } from "./reinforcements.js";
 import { smart } from "./smart.js";
 import { selectLan } from "./network.js";
 import { Online } from "./online.js";
+import { AuthApi } from "./accounts/http.js";
+import { registrationMode } from "./accounts/accounts.js";
+import { openDatabase } from "./database/database.js";
 
 const { values } = parseArgs({ options: {
   smart: { type: "boolean" }, opening: { type: "string" }, reinforcements: { type: "string" },
   lan: { type: "boolean" }, online: { type: "boolean" }, address: { type: "string" },
+  accounts: { type: "boolean" },
 } });
 const preset = values.smart || values.opening !== undefined || values.reinforcements !== undefined
   ? withOpening(withReinforcements(values.smart ? smart : easy, values.reinforcements), values.opening)
@@ -19,11 +23,20 @@ function start() {
     throw new Error("--online cannot be combined with LAN or custom opponent options.");
   }
   if (!values.lan && values.address !== undefined) throw new Error("--address requires --lan.");
+  if (values.accounts && (values.lan || values.online)) {
+    throw new Error("--accounts is only available on localhost.");
+  }
   const lan = values.lan ? selectLan(values.address) : undefined;
   const online = values.online ? Online.fromEnv(process.env) : undefined;
   const host = lan?.address ?? "127.0.0.1";
   const port = Number(process.env.PORT ?? (lan ? 4318 : 4317));
-  const server = createApp(preset, online ?? lan);
+  const mode = values.accounts ? registrationMode(process.env.CROWNFRONT_REGISTRATION) : undefined;
+  const db = mode ? openDatabase(process.env.CROWNFRONT_DB ?? "data/crownfront.sqlite") : undefined;
+  const server = createApp(preset, online ?? lan, db && mode ? new AuthApi(db, mode) : undefined);
+  if (db) {
+    server.once("close", () => db.close());
+    console.log("Local account API enabled at /api/auth/ · registration " + mode);
+  }
   server.on("error", error => {
     console.error("Cannot start Crownfront on " + host + ":" + port + ". " + error.message);
     process.exitCode = 1;

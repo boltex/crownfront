@@ -3,6 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { write } from "../database/database.js";
 import { availableInvitation, issueInvitation, listInvitations, revokeInvitation } from "./invitations.js";
 import { hashPassword, verifyPassword } from "./passwords.js";
+import { codeDigest, newCode } from "./codes.js";
 
 export type Registration = "closed" | "invite" | "open";
 export function registrationMode(value = "invite"): Registration {
@@ -10,9 +11,11 @@ export function registrationMode(value = "invite"): Registration {
   throw new Error("CROWNFRONT_REGISTRATION must be closed, invite or open.");
 }
 
+export class RegistrationError extends Error {}
+
 export function checkUsername(name: string) {
   if (typeof name !== "string" || !/^[a-zA-Z0-9_-]{3,20}$/.test(name)) {
-    throw new Error("Use 3 to 20 letters (A-Z), digits, underscores or hyphens for the username.");
+    throw new RegistrationError("Use 3 to 20 letters (A-Z), digits, underscores or hyphens for the username.");
   }
 }
 
@@ -27,7 +30,7 @@ export class Accounts {
       (id, username, display_name, role, password_hash, created_at)
       VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(username) DO NOTHING`)
       .run(id, username, username, role, hash, now);
-    if (!result.changes) throw new Error("That username is unavailable.");
+    if (!result.changes) throw new RegistrationError("That username is unavailable.");
     return { id, username, displayName: username, role };
   }
 
@@ -47,15 +50,15 @@ export class Accounts {
   private invitation(code: string, now: number) {
     if (this.mode === "open" && !code) return;
     const id = availableInvitation(this.db, code, now);
-    if (!id) throw new Error("Invitation invalid, expired or already used.");
+    if (!id) throw new RegistrationError("Invitation invalid, expired or already used.");
     return id;
   }
 
   async register(username: string, password: string, code = "") {
-    if (this.mode === "closed") throw new Error("Registration is closed.");
+    if (this.mode === "closed") throw new RegistrationError("Registration is closed.");
     checkUsername(username);
     if (!this.db.prepare("SELECT 1 FROM accounts WHERE role = 'admin'").get()) {
-      throw new Error("Bootstrap the administrator before registering players.");
+      throw new RegistrationError("Bootstrap the administrator before registering players.");
     }
     // Reject invalid codes cheaply. Hash outside the transaction, then check
     // again under the writer lock in case someone redeemed or revoked it.
@@ -95,5 +98,23 @@ export class Accounts {
 
   revoke(admin: string, password: string, invitationId: number) {
     return this.asAdmin(admin, password, (_, now) => revokeInvitation(this.db, invitationId, now));
+  }
+
+  // The operator verifies the player's identity privately before issuing a
+  // code. Reissuing replaces the old code and never discloses the password.
+  recoveryCode(admin: string, password: string, player: string) {
+    checkUsername(player);
+    return this.asAdmin(admin, password, (id, now) => {
+      const target = this.db.prepare(`SELECT id FROM accounts
+        WHERE username = ? AND role = 'player' AND status = 'active'`).get(player);
+      if (!target) throw new Error("An active player account is required.");
+      const code = newCode("RESET");
+      const expiresAt = now + 15 * 60_000;
+      this.db.prepare(`INSERT INTO recovery_codes(account_id, code_hash, created_by, expires_at)
+        VALUES (?, ?, ?, ?) ON CONFLICT(account_id) DO UPDATE SET code_hash = excluded.code_hash,
+        created_by = excluded.created_by, expires_at = excluded.expires_at`)
+        .run(target.id!, codeDigest(code), id, expiresAt);
+      return { code, expiresAt };
+    });
   }
 }

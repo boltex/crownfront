@@ -28,4 +28,32 @@ export const migrations = [
     CHECK((used_by IS NULL) = (used_at IS NULL)),
     CHECK(used_at IS NULL OR (revoked_at IS NULL AND used_at < expires_at))
   ) STRICT;`,
+
+  // 3. Session IDs identify devices for revocation. Only the independently
+  // generated cookie secret authenticates requests. Keep only its digest.
+  `CREATE TABLE sessions (
+    id TEXT PRIMARY KEY,
+    account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    token_hash BLOB NOT NULL UNIQUE CHECK(length(token_hash) = 32),
+    created_at INTEGER NOT NULL,
+    last_seen_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,
+    remembered INTEGER NOT NULL CHECK(remembered IN (0,1))
+  ) STRICT;
+  CREATE INDEX sessions_by_account ON sessions(account_id);
+  CREATE INDEX sessions_by_expiry ON sessions(expires_at);
+
+  CREATE TABLE recovery_codes (
+    account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+    code_hash BLOB NOT NULL UNIQUE CHECK(length(code_hash) = 32),
+    created_by TEXT NOT NULL REFERENCES accounts(id),
+    expires_at INTEGER NOT NULL
+  ) STRICT;
+
+  CREATE TRIGGER invalidate_credentials AFTER UPDATE OF password_hash, status ON accounts
+  WHEN new.password_hash <> old.password_hash OR new.status <> 'active'
+  BEGIN
+    DELETE FROM sessions WHERE account_id = new.id;
+    DELETE FROM recovery_codes WHERE account_id = new.id;
+  END;`,
 ];

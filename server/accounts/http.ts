@@ -1,0 +1,139 @@
+import type { IncomingMessage, ServerResponse } from "node:http";
+import type { DatabaseSync } from "node:sqlite";
+import { Bucket } from "../online.js";
+import { record } from "../player.js";
+import { Accounts, RegistrationError, type Registration } from "./accounts.js";
+import { validPassword } from "./passwords.js";
+import { Sessions, sessionLimits } from "./sessions.js";
+
+const cookieName = "__Host-crownfront";
+function readCookie(header = "") {
+  const cookies = header.split(";").map(s => s.trim()).filter(s => s.startsWith(cookieName + "="));
+  return cookies.length === 1 ? cookies[0]!.slice(cookieName.length + 1) : "";
+}
+
+function setCookie(res: ServerResponse, token: string, remember = false) {
+  const flags = "; Path=/; Secure; HttpOnly; SameSite=Strict";
+  const lifetime = remember ? "; Max-Age=" + sessionLimits.remembered.lifetime / 1000 : "";
+  res.setHeader("Set-Cookie", cookieName + "=" + token + flags + (token ? lifetime : "; Max-Age=0"));
+}
+
+type Reply = (status: number, data: unknown) => void;
+
+// Opt-in local API. The browser UI and game authorization are separate stages.
+// Never trust a Host header to determine which origin is allowed to sign in.
+export class AuthApi {
+  private accounts: Accounts;
+  private sessions: Sessions;
+  private attempts = new Map<string, Bucket>();
+  private budget = new Bucket(16, 1 / 4);
+  private jobs = 0;
+
+  constructor(db: DatabaseSync, private mode: Registration) {
+    this.accounts = new Accounts(db, mode);
+    this.sessions = new Sessions(db);
+  }
+
+  // One loopback client pool, plus a smaller case-insensitive login budget
+  // per name. Bound the number of expensive Argon2 jobs even during a burst.
+  private canHash(username?: string) {
+    if (this.jobs >= 2 || !this.budget.take()) return false;
+    if (username === undefined) return true;
+    const key = username.toLowerCase();
+    if (!this.attempts.has(key)) {
+      if (this.attempts.size >= 1024) this.attempts.delete(this.attempts.keys().next().value!);
+      this.attempts.set(key, new Bucket(5, 1 / 12));
+    }
+    return this.attempts.get(key)!.take();
+  }
+
+  async handle(req: IncomingMessage, res: ServerResponse, input: unknown, reply: Reply) {
+    const host = "127.0.0.1:" + req.socket.localPort;
+    const origin = req.headers.origin;
+    const denied = () => reply(401, { error: "Sign in required." });
+    const bad = () => reply(400, { error: "Invalid account request." });
+    const missing = () => reply(404, { error: "Unknown account operation." });
+    if (req.socket.remoteAddress !== "127.0.0.1" || req.headers.host !== host ||
+        (origin !== undefined && origin !== "http://" + host)) {
+      return reply(403, { error: "Use the local Crownfront address." });
+    }
+    const token = readCookie(req.headers.cookie);
+    const path = req.url;
+    if (req.method === "GET") {
+      if (path === "/api/auth/session") {
+        return reply(200, { session: this.sessions.current(token) ?? null, registration: this.mode });
+      }
+      if (path === "/api/auth/sessions") {
+        const sessions = this.sessions.list(token);
+        return sessions ? reply(200, { sessions }) : denied();
+      }
+      return missing();
+    }
+    // Strict origin + JSON + a custom header. No cross-origin preflight grants.
+    if (req.method !== "POST" || !origin || req.headers["x-crownfront"] !== "1") {
+      return reply(403, { error: "Same-origin account request required." });
+    }
+    if (!record(input)) return bad();
+    const signedOut = () => {
+      setCookie(res, "");
+      reply(200, { session: null });
+    };
+    if (path === "/api/auth/logout") {
+      this.sessions.logout(token);
+      return signedOut();
+    }
+    if (path === "/api/auth/logout-all") {
+      if (!this.sessions.logoutAll(token)) return denied();
+      return signedOut();
+    }
+    if (path === "/api/auth/revoke") {
+      const session = this.sessions.current(token);
+      if (!session) return denied();
+      if (typeof input.id !== "string" || !this.sessions.revoke(token, input.id)) return bad();
+      return session.id === input.id ? signedOut() : reply(200, { revoked: true });
+    }
+
+    const { username, password, remember, code, newPassword } = input;
+    const login = path === "/api/auth/login";
+    const register = path === "/api/auth/register";
+    const change = path === "/api/auth/change-password";
+    const reset = path === "/api/auth/reset-password";
+    if (!login && !register && !change && !reset) return missing();
+    if ((login || register) && (typeof username !== "string" || username.length > 20)) return bad();
+    if (remember !== undefined && typeof remember !== "boolean") return bad();
+    if (code !== undefined && typeof code !== "string") return bad();
+    if (change && !this.sessions.current(token)) return denied();
+    if (!this.canHash(login ? String(username) : undefined)) {
+      return reply(429, { error: "Too many attempts. Please wait before trying again." });
+    }
+    this.jobs++;
+    try {
+      if (login) {
+        if (typeof password !== "string") return bad();
+        const fresh = await this.sessions.login(String(username), password, remember, token);
+        if (!fresh) return reply(401, { error: "Invalid username or password." });
+        setCookie(res, fresh, remember);
+        return reply(200, { session: this.sessions.current(fresh) });
+      }
+      if (register) {
+        if (typeof password !== "string" || !validPassword(password)) return bad();
+        try {
+          await this.accounts.register(String(username), password, code);
+        } catch (error) {
+          if (error instanceof RegistrationError) return reply(400, { error: "Unable to register with those details." });
+          throw error;
+        }
+        return reply(201, { registered: true });
+      }
+      if (typeof newPassword !== "string") return bad();
+      if (change) {
+        if (typeof password !== "string" || !await this.sessions.changePassword(token, password, newPassword)) return bad();
+        return signedOut();
+      }
+      if (!code || !await this.sessions.resetPassword(code, newPassword)) return bad();
+      return reply(200, { reset: true });
+    } finally {
+      this.jobs--;
+    }
+  }
+}

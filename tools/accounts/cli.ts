@@ -12,6 +12,7 @@ const usage = `Crownfront local accounts
   npm run accounts -- invite <admin>
   npm run accounts -- invitations <admin>
   npm run accounts -- revoke <admin> <invitation-id>
+  npm run accounts -- recover <admin> <player>
   npm run accounts -- register <player>
   npm run accounts -- backup <new-file.sqlite>
 
@@ -47,7 +48,7 @@ async function main(args: string[]) {
   const [command, name, id] = args;
   if (!command || command === "--help") return console.log(usage);
   const counts = new Map([["init", 1], ["status", 1], ["bootstrap", 2], ["invite", 2],
-    ["invitations", 2], ["revoke", 3], ["register", 2], ["backup", 2]]);
+    ["invitations", 2], ["revoke", 3], ["recover", 3], ["register", 2], ["backup", 2]]);
   if (args.length !== counts.get(command)) throw new Error(usage);
 
   const mode = registrationMode(process.env.CROWNFRONT_REGISTRATION);
@@ -92,6 +93,10 @@ async function main(args: string[]) {
     } else if (command === "invitations") {
       const rows = await accounts.invitations(name, password);
       console.table(rows.map(row => ({ ...row, expiresAt: new Date(Number(row.expiresAt)).toISOString() })));
+    } else if (command === "recover" && id) {
+      const recovery = await accounts.recoveryCode(name, password, id);
+      console.log("Single-use password reset for", id, "expires", new Date(recovery.expiresAt).toISOString());
+      console.log(recovery.code);
     } else if (command === "revoke") {
       if (!id || !/^[1-9][0-9]*$/.test(id) || !Number.isSafeInteger(Number(id))) throw new Error(usage);
       await accounts.revoke(name, password, Number(id));
