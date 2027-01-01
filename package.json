@@ -5,13 +5,14 @@
   "type": "module",
   "description": "A strategy game about a vulnerable king, his kingdom, and its army.",
   "engines": {
-    "node": ">=24"
+    "node": ">=24.7"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "start": "npm run build && node dist/server/main.js",
     "lan": "npm run build && node dist/server/main.js --lan",
     "online": "npm run build && node dist/server/main.js --online",
+    "accounts": "npm run --silent build && node dist/tools/accounts/cli.js",
     "simulate": "npm run build && node dist/test/simulate.js",
     "arena": "npm run --silent build && node dist/tools/arena/cli.js",
     "network": "npm run --silent build && node dist/tools/network/cli.js",

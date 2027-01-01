@@ -8,7 +8,7 @@ A strategy game in which you deploy your army and command its king to conquer an
 
 ## Run locally
 
-Install Node.js 24 or newer. From the root of a fresh checkout, run these commands in PowerShell.
+Install Node.js 24.7 or newer for the built-in Argon2id support used by the account tools and tests. From the root of a fresh checkout, run these commands in PowerShell.
 
 ```powershell
 npm.cmd ci
@@ -18,6 +18,49 @@ npm.cmd start
 Open [Crownfront on localhost](http://127.0.0.1:4317). Stop the server with Ctrl+C. If the port is taken, set `$env:PORT = 4319` before starting and open that port instead. On systems without Windows command shims, use `npm` in place of `npm.cmd`.
 
 The server loads the client and game rules together at startup. After editing the game, restart with `npm.cmd start` and reload the page to use the new build. Run `npm.cmd ci` first if the dependencies changed. In Practice the deployment clock starts when you press **Start war**.
+
+## Local player accounts
+
+The account tools run separately from the game. Practice, LAN, Arena and the online
+playtest still work as before. These accounts have no effect on the Nginx sign-in,
+room passwords or multiplayer names. Use disposable credentials for local testing.
+
+Run these commands one at a time from the checkout. The first administrator can
+only be created in an empty database. Replace `Keeper` and `Rowan` with names of
+your choice. Each name must contain 3–20 ASCII letters, digits, underscores or
+hyphens. Case is preserved for display and ignored for uniqueness.
+
+```powershell
+npm.cmd run accounts -- init
+npm.cmd run accounts -- bootstrap Keeper
+npm.cmd run accounts -- invite Keeper
+npm.cmd run accounts -- register Rowan
+npm.cmd run accounts -- invitations Keeper
+```
+
+Enter passwords and invitation codes at the hidden terminal prompts. Use 15–128
+characters for passwords. Copy the invitation code when it appears. Only its
+digest is saved. A code expires after seven days and works once. The invitation
+list shows the ID, creator, expiry, recipient and status. The administrator
+commands require the administrator's account password.
+
+| Command after `npm.cmd run accounts --` | Effect |
+|---|---|
+| `status` | Show the database path, schema version, registration mode and account count. |
+| `revoke Keeper 1` | Revoke pending invitation number 1. |
+| `backup data/snapshot.sqlite` | Save a consistent snapshot to a new file without upgrading the source. |
+| `--help` | Show all available commands. |
+
+The default file is `data/crownfront.sqlite`. Set `CROWNFRONT_DB` to use a
+different local file. Keep databases and backups private. Opening a database
+applies pending migrations in a transaction. A newer schema is rejected.
+To test a restore, point `CROWNFRONT_DB` at a **copy** of a snapshot and run
+`status`. Clear the variable to return to the default file.
+
+`CROWNFRONT_REGISTRATION` controls local player registration. The default
+`invite` requires a code, `closed` blocks registrations and `open` allows
+registration without a code after the administrator is created. These settings
+do not open any network endpoints.
 
 ## Play on two computers over a LAN
 
@@ -239,6 +282,9 @@ The player view omits health, damage values and advance previews of army behavio
 | `server/forecast.ts`   | Estimates of enemy condition based on public events                                                   |
 | `tools/arena/`         | Complete computer wars, reproducible seeds, traces and summary statistics                            |
 | `tools/network/`       | Local online server trials with delayed players, spectators, recovery and resource measurements       |
+| `server/database/`     | SQLite connections, versioned schema migrations and consistent backups                              |
+| `server/accounts/`     | Player registration, administrator bootstrap, password hashing and invitation redemption             |
+| `tools/accounts/`      | Local account and invitation commands                                                                 |
 | `shared/protocol.ts`   | Protocol types, action timing and public snapshots                                                   |
 | `server/`              | Local HTTP host, deployment validation, timer, history and developer sessions                        |
 | `client/lore.ts`       | Stories for the Field Guide and piece selection cards                                                |

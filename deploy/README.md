@@ -36,7 +36,9 @@ npm --version
 sudo systemctl enable --now nginx
 ```
 
-Confirm the system Node binary reports v24.x. If the provider disables IPv6 at the kernel level, remove the two `listen [::]` lines from the generated sites before installing them. The remaining instructions assume a standard Ubuntu Nginx layout. Stop at any failed check.
+Confirm the system Node binary reports v24.7 or later in the 24.x line. The test suite uses built-in Argon2id and temporary SQLite databases. The [local account tools](../README.md#local-player-accounts) are independent of the online server. Keep the Nginx sign-in enabled.
+
+If the provider disables IPv6 at the kernel level, remove the two `listen [::]` lines from the generated sites before installing them. The remaining instructions assume a standard Ubuntu Nginx layout. Stop at any failed check.
 
 ## 2. Prepare a tested release
 
