@@ -50,7 +50,7 @@ export class Sessions {
     });
   }
 
-  current(token: string) {
+  current(token: string, touch = true) {
     if (!/^[a-zA-Z0-9_-]{43}$/.test(token)) return;
     const now = this.now();
     const row = this.db.prepare(`SELECT s.id, account_id, username, display_name, role, last_seen_at, expires_at
@@ -58,7 +58,7 @@ export class Sessions {
       WHERE token_hash = ? AND a.status = 'active' AND NOT ${expired}`).get(digest(token), now, now);
     if (!row) return;
     // Polling must not force a disk write on every request.
-    if (now - Number(row.last_seen_at) >= 60_000) {
+    if (touch && now - Number(row.last_seen_at) >= 60_000) {
       this.db.prepare("UPDATE sessions SET last_seen_at = ? WHERE id = ?").run(now, row.id!);
     }
     return {

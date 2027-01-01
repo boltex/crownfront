@@ -21,9 +21,9 @@ The server loads the client and game rules together at startup. After editing th
 
 ## Local player accounts
 
-The account tools run separately from the game. Practice, LAN, Arena and the online
-playtest still work as before. These accounts have no effect on the Nginx sign-in,
-room passwords or multiplayer names. Use disposable credentials for local testing.
+The account tools and browser preview share one local database. Regular Practice,
+LAN, Arena and the online playtest still work as before. Use disposable credentials
+for local testing. Leave the private playtest's Nginx sign-in in place.
 
 Run these commands one at a time from the checkout. The first administrator can
 only be created in an empty database. Replace `Keeper` and `Rowan` with names of
@@ -64,12 +64,23 @@ registration without a code after the administrator is created.
 
 ### Local authentication preview
 
-Run `npm.cmd run auth` to start the game with the account API on the loopback
-interface. Visit [the session endpoint](http://127.0.0.1:4317/api/auth/session)
-to check the server. A fresh browser receives `{"session":null,"registration":"invite"}`
-by default. The game page still has no sign-in controls. Account sessions do not
-yet control access to games, WebSockets or replays. The normal local, LAN and
-online commands leave these routes disabled.
+Run `npm.cmd run auth` and open [Crownfront](http://127.0.0.1:4317) using the
+exact address printed on startup. Sign in with an existing account or use
+**Create account** with a fresh invitation from the administrator. Open
+registration omits the code field. Closed registration hides the link.
+
+- **Remember me** keeps this browser signed in across restarts. Leave it off
+  on shared computers and sign out when finished.
+- Select your name or the profile icon in the top bar to change your password,
+  review active sessions and sign out one or all browsers. To test revocation,
+  sign in with a second browser profile. Tabs in one profile share a cookie.
+- **Forgot password?** accepts a one-time recovery code issued by an administrator
+  with `npm.cmd run accounts -- recover Keeper Rowan`.
+
+The preview fills in your multiplayer display name, which remains editable.
+Sign-in controls the preview interface only. Game requests, WebSockets and
+replays still use the existing access rules. The normal local, LAN and online
+commands leave the account interface and API disabled.
 
 The preview uses the CLI database and registration settings. Back up any existing
 test data before upgrading. Older releases cannot open the new schema. Use
@@ -96,7 +107,11 @@ Sign-in sets a host-only, Secure, HttpOnly, SameSite=Strict cookie. Only a hash
 of its random secret is saved in SQLite. Device IDs cannot authenticate requests.
 Regular sessions use a browser-session cookie and expire after an idle hour or
 12 hours total. Remembered sessions expire after seven idle days or 30 days total.
-Activity is recorded at most once per minute. The preview permits two simultaneous
+Activity is recorded at most once per minute. Visible tabs check for revocation
+on focus and every minute. Idle checks send `X-Crownfront-Passive: 1` so they
+do not extend the session. Signed-in forms send the current session ID in
+`X-Crownfront-Session` to detect a changed cookie in another tab.
+The preview permits two simultaneous
 password operations and throttles bursts globally and per sign-in name.
 
 Give a recovery code privately to the verified player. It expires after 15 minutes

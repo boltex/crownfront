@@ -185,7 +185,7 @@ const keys = new KingKeys(order => {
 
 // Capture king commands even when focus is outside the board.
 document.addEventListener("keydown", e => {
-  if (closeViewer || el("game").hidden || guide.open || e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  if (closeViewer || el("game").hidden || document.querySelector("dialog[open]") || e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
   if (playing || (view && "awaitingPlayback" in view && view.awaitingPlayback)) {
     if (e.key.startsWith("Arrow") && (e.target === document.body || e.target instanceof HTMLButtonElement)) {
       e.preventDefault();

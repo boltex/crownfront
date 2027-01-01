@@ -44,8 +44,20 @@ export function createApp(preset?: Opponent, network?: Lan | Online, auth?: Auth
   const lan = network instanceof Online ? undefined : network;
   // Keep the browser and the loaded rules on the same build, even if a
   // later test run recompiles the client while this server is still running.
-  const assets = new Map([...files].map(([path, [file, type]]) => {
+  const routes = new Map(files);
+  if (auth) {
+    routes.set("/client/accounts.js", ["dist/client/accounts.js", "text/javascript"]);
+    routes.set("/accounts.css", ["client/accounts.css", "text/css"]);
+    routes.set("/realm.svg", ["client/realm.svg", "image/svg+xml"]);
+  }
+  const assets = new Map([...routes].map(([path, [file, type]]) => {
     let content = readFileSync(new URL("../../" + file, import.meta.url));
+    if (auth && type === "text/html") {
+      content = Buffer.from(content.toString()
+        .replace("</head>", '  <link rel="stylesheet" href="/accounts.css">\n</head>')
+        .replace("<body>", '<body class="signed-out">')
+        .replace("/client/main.js", "/client/accounts.js"));
+    }
     if (preset && type === "text/html") {
       content = Buffer.from(content.toString().replace('id="difficulty"', 'id="difficulty" data-preset'));
     }

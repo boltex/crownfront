@@ -70,6 +70,8 @@ test("normal and remembered sessions enforce both idle and absolute expiry", asy
     assert.ok(idle && busy);
     let elapsed = 0;
     while (elapsed < limits.lifetime) {
+      // An open tab still checking for revocation must be allowed to expire.
+      if (elapsed < limits.idle) assert.ok(sessions.current(idle, false));
       assert.ok(sessions.current(busy));
       const step = Math.min(limits.idle / 2, limits.lifetime - elapsed);
       advance(step);
@@ -166,8 +168,38 @@ async function start(t: TestContext, enabled = true) {
     assert.ok(!text.includes(password));
     return { status: res.statusCode, setCookie, cookie: setCookie.split(";")[0]!, data: JSON.parse(text) };
   }
-  return { accounts, api };
+  return { accounts, api, origin: "http://127.0.0.1:" + port };
 }
+
+test("only the account preview loads sign-in before starting the game", async t => {
+  const preview = await start(t);
+  const game = await start(t, false);
+  for (const page of ["/", "/?debug=1"]) {
+    const html = await (await fetch(preview.origin + page)).text();
+    assert.match(html, /<body class="signed-out">/);
+    assert.match(html, /src="\/client\/accounts.js"/);
+    assert.doesNotMatch(html, /src="\/client\/main.js"/);
+    const normal = await (await fetch(game.origin + page)).text();
+    assert.match(normal, /src="\/client\/main.js"/);
+    assert.doesNotMatch(normal, /signed-out|accounts\.(js|css)/);
+  }
+  for (const path of ["/accounts.css", "/client/accounts.js", "/realm.svg"]) {
+    assert.equal((await fetch(preview.origin + path)).status, 200);
+    assert.equal((await fetch(game.origin + path)).status, 404);
+  }
+});
+
+test("an account form from a stale tab cannot sign out a replacement session", async t => {
+  const { api } = await start(t);
+  const first = await api("login", { username: admin, password });
+  const second = await api("login", { username: admin, password }, first.cookie);
+  const stale = { "x-crownfront-session": first.data.session.id };
+  assert.equal((await api("logout-all", {}, second.cookie, stale)).status, 401);
+  const active = await api("session", undefined, second.cookie, { "x-crownfront-passive": "1" });
+  assert.equal(active.data.session.id, second.data.session.id);
+  const fresh = { "x-crownfront-session": second.data.session.id };
+  assert.equal((await api("logout", {}, second.cookie, fresh)).status, 200);
+});
 
 test("normal game servers expose no account API", async t => {
   const { api } = await start(t, false);

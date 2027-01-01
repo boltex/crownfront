@@ -20,7 +20,7 @@ function setCookie(res: ServerResponse, token: string, remember = false) {
 
 type Reply = (status: number, data: unknown) => void;
 
-// Opt-in local API. The browser UI and game authorization are separate stages.
+// Opt-in local API. Game authorization is a separate stage.
 // Never trust a Host header to determine which origin is allowed to sign in.
 export class AuthApi {
   private accounts: Accounts;
@@ -61,7 +61,9 @@ export class AuthApi {
     const path = req.url;
     if (req.method === "GET") {
       if (path === "/api/auth/session") {
-        return reply(200, { session: this.sessions.current(token) ?? null, registration: this.mode });
+        // An idle tab can detect revocation without prolonging the session.
+        const touch = req.headers["x-crownfront-passive"] !== "1";
+        return reply(200, { session: this.sessions.current(token, touch) ?? null, registration: this.mode });
       }
       if (path === "/api/auth/sessions") {
         const sessions = this.sessions.list(token);
@@ -74,6 +76,9 @@ export class AuthApi {
       return reply(403, { error: "Same-origin account request required." });
     }
     if (!record(input)) return bad();
+    // A different tab may have replaced the shared cookie since this form opened.
+    const expected = req.headers["x-crownfront-session"];
+    if (expected && this.sessions.current(token, false)?.id !== expected) return denied();
     const signedOut = () => {
       setCookie(res, "");
       reply(200, { session: null });

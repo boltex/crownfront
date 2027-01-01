@@ -1,0 +1,100 @@
+body.signed-out > :not(#auth-screen) { display: none !important }
+html:has(.signed-out) { scrollbar-gutter: auto }
+#auth-screen {
+  display: grid; min-height: 100svh; grid-template-columns: 55% 45%;
+  align-items: center; justify-items: center; padding: 32px 0;
+  background: linear-gradient(90deg, transparent 40%, #071b2099 70%, #051719e8),
+    url("/realm.svg") 30% 12% / cover, #102d35;
+}
+.realm-title {
+  align-self: start; margin-top: clamp(18px, 6vh, 120px); text-align: center;
+  font: 4.9vw/1.2 var(--serif); letter-spacing: .095em; padding-left: .095em;
+  text-transform: uppercase; text-shadow: 0 3px 9px #08161c; color: #fff0cf;
+}
+.royal-mark { display: flex; align-items: center; justify-content: center; gap: 16px; margin-bottom: 8px }
+.royal-mark svg { width: .9em; height: .9em; color: var(--brass) }
+.royal-mark::before, .royal-mark::after {
+  content: ""; height: 1px; width: 23%; background: linear-gradient(90deg, transparent, var(--brass));
+}
+.royal-mark::after { transform: rotate(180deg) }
+.account-card {
+  position: relative; width: min(90%, 432px); padding: 38px 40px 30px;
+  color: var(--paper); border-radius: 6px; border: 1px solid #d4b87a94;
+  background: linear-gradient(145deg, #173632fa, #0b2324fc 62%, #0b1e20);
+  box-shadow: inset 0 0 0 5px #0d2222, inset 0 0 0 6px #d9ba772a, 0 18px 60px #03111377;
+}
+.account-card::before, .account-card::after {
+  content: ""; position: absolute; inset: 10px; pointer-events: none;
+  background: linear-gradient(var(--brass) 0 0) left top / 14px 1px,
+    linear-gradient(var(--brass) 0 0) left top / 1px 14px,
+    linear-gradient(var(--brass) 0 0) right top / 14px 1px,
+    linear-gradient(var(--brass) 0 0) right top / 1px 14px;
+  background-repeat: no-repeat; opacity: .7;
+}
+.account-card::after { transform: rotate(180deg) }
+.account-card h1 {
+  text-align: center; font: 32px/1.2 var(--serif); margin: 0 0 24px; outline: none;
+  overflow-wrap: anywhere;
+}
+.account-card h2 { font-size: 22px; margin: 18px 0 10px }
+.account-card form { float: none; display: grid; gap: 16px }
+.account-card p { font: 14px/1.45 "Segoe UI", sans-serif; margin: 0 0 14px; color: var(--muted) }
+.account-card div > p { margin: 5px 0 0; font-size: 13px }
+.account-card p:empty { display: none }
+.account-card [role="alert"] { color: #ffab90; margin: 0 }
+.account-card [role="status"] { color: #bfe6bb }
+.account-card label { font-size: 14px; margin-bottom: 6px }
+.account-card input:not([type="checkbox"]) {
+  width: 100%; height: 44px; padding: 8px 12px; background: #061918aa;
+  color: var(--paper); font: 16px "Segoe UI", sans-serif;
+  border: 1px solid #cfbc8f66; border-radius: 4px;
+}
+.account-card input:focus-visible { outline: 2px solid var(--brass); outline-offset: 1px }
+.account-card button { font-size: 14px; line-height: 1.5 }
+.account-card button:not(.primary) { color: var(--brass); padding: 4px 0 }
+.account-card button:not(.primary):hover { color: #fff0cb }
+.account-card .primary { font-size: 16px; margin-top: 4px; padding: 11px }
+.password-line { position: relative }
+.account-card .password-line input:not([type="checkbox"]) { padding-right: 44px }
+.account-card .password-line button { position: absolute; inset: 0 0 0 auto; width: 44px; color: var(--muted) }
+.password-line [aria-pressed="false"] .slash { display: none }
+.account-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap }
+.account-row label { margin: 0 }
+.account-foot {
+  margin-top: 22px; border-top: 1px solid var(--line); padding-top: 15px;
+  color: var(--muted); font-size: 14px; text-align: center;
+}
+.account-foot button { margin-left: 4px }
+#account-button { color: var(--brass) }
+#account-button:hover { color: var(--paper) }
+#account-button svg { display: block; width: 21px; height: 21px }
+#account-button span { max-width: 12ch; overflow: hidden; text-overflow: ellipsis }
+#account-panel { position: fixed; max-height: 90svh; width: min(94%, 460px) }
+#account-panel .account-close { position: absolute; top: 13px; right: 14px; font-size: 26px; width: 38px }
+#account-panel .account-role { text-align: center; margin-top: -18px }
+#account-panel .account-row { border-block-start: 1px solid var(--line); padding-block: 12px }
+#account-panel .device-list { font-size: 14px }
+#account-panel .device-list button { text-decoration: underline; text-underline-offset: 3px }
+@media (max-width: 990px) {
+  #auth-screen { grid-template-columns: 50% 50% }
+  .account-card { padding: 32px 28px 24px }
+}
+@media (max-width: 760px) {
+  #auth-screen {
+    grid-template-columns: 100%; align-content: center; gap: 26px; padding: 24px 0;
+    background-position: 28% center;
+  }
+  .realm-title { margin: 0; font-size: min(9vw, 46px) }
+  #account-button span { display: none }
+  #account-button { min-width: 26px }
+}
+@media (max-width: 420px) {
+  .account-card { width: 94%; padding-inline: 22px }
+  .account-card label, .account-card button:not(.primary), .account-foot { font-size: 13px }
+  .account-card h1 { font-size: 28px }
+  body:has(#account-button) .brand { font-size: 13px }
+  body:has(#account-button) nav { gap: 7px }
+}
+@media (max-width: 370px) {
+  body:has(#account-button) .brand svg { display: none }
+}
