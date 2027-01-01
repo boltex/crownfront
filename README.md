@@ -22,8 +22,9 @@ The server loads the client and game rules together at startup. After editing th
 ## Local player accounts
 
 The account tools and browser preview share one local database. Regular Practice,
-LAN, Arena and the online playtest still work as before. Use disposable credentials
-for local testing. Leave the private playtest's Nginx sign-in in place.
+LAN and Arena remain independent. Use disposable credentials for local testing.
+The [VPS account installer](deploy/ACCOUNTS.md) creates a separate production
+database and keeps the private playtest's Nginx sign-in in place.
 
 Run these commands one at a time from the checkout. The first administrator can
 only be created in an empty database. Replace `Keeper` and `Rowan` with names of
@@ -84,7 +85,7 @@ registration omits the code field. Closed registration hides the link.
 In the preview the server requires a valid session for Practice, the multiplayer
 lobby, rooms, spectating and replay downloads. It supplies the player's display
 name from the account. The normal local, LAN and online commands leave the
-account interface and API disabled.
+account interface and API disabled. The VPS service opts in with `--online --accounts`.
 
 #### Account administration
 
@@ -191,6 +192,7 @@ The lobby is visible to others on that subnet. HTTP and WebSocket traffic is une
 For a private Ubuntu 24.04 playtest, follow the [deployment guide](deploy/README.md). It covers the Nginx sign-in, HTTPS and WebSockets, the systemd service, tested releases and rollback. Preview the configuration locally with `node deploy/render.mjs play.example.org`.
 
 After the first deployment, use `bash deploy/update.sh` or `bash deploy/rollback.sh` in the server checkout. Both [release commands](deploy/README.md#updates-and-rollback) ask before restarting the game. Save replays before confirming.
+To add player accounts to an existing private server, follow the [account rollout and recovery guide](deploy/ACCOUNTS.md).
 
 For development and private playtesting. The existing localhost and LAN commands work independently of this mode. To start the upstream process in PowerShell, supply your proxy's public HTTPS origin.
 

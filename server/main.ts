@@ -8,7 +8,7 @@ import { selectLan } from "./network.js";
 import { Online } from "./online.js";
 import { AuthApi } from "./accounts/http.js";
 import { registrationMode } from "./accounts/accounts.js";
-import { openDatabase } from "./database/database.js";
+import { openDatabase, openOnlineDatabase } from "./database/database.js";
 
 const { values } = parseArgs({ options: {
   smart: { type: "boolean" }, opening: { type: "string" }, reinforcements: { type: "string" },
@@ -23,19 +23,21 @@ function start() {
     throw new Error("--online cannot be combined with LAN or custom opponent options.");
   }
   if (!values.lan && values.address !== undefined) throw new Error("--address requires --lan.");
-  if (values.accounts && (values.lan || values.online)) {
-    throw new Error("--accounts is only available on localhost.");
+  if (values.accounts && values.lan) {
+    throw new Error("Accounts require localhost or an HTTPS proxy.");
   }
   const lan = values.lan ? selectLan(values.address) : undefined;
   const online = values.online ? Online.fromEnv(process.env) : undefined;
   const host = lan?.address ?? "127.0.0.1";
   const port = Number(process.env.PORT ?? (lan ? 4318 : 4317));
   const mode = values.accounts ? registrationMode(process.env.CROWNFRONT_REGISTRATION) : undefined;
-  const db = mode ? openDatabase(process.env.CROWNFRONT_DB ?? "data/crownfront.sqlite") : undefined;
-  const server = createApp(preset, online ?? lan, db && mode ? new AuthApi(db, mode) : undefined);
+  if (online && mode === "open") throw new Error("Online registration requires invitations or closed mode.");
+  const db = !mode ? undefined : online ? openOnlineDatabase(process.env.CROWNFRONT_DB)
+    : openDatabase(process.env.CROWNFRONT_DB ?? "data/crownfront.sqlite");
+  const server = createApp(preset, online ?? lan, db && mode ? new AuthApi(db, mode, online) : undefined);
   if (db) {
     server.once("close", () => db.close());
-    console.log("Local account API enabled at /api/auth/ · registration " + mode);
+    console.log("Account API enabled at /api/auth/ · registration " + mode);
   }
   server.on("error", error => {
     console.error("Cannot start Crownfront on " + host + ":" + port + ". " + error.message);

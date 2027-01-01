@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { DatabaseSync } from "node:sqlite";
-import { Bucket } from "../online.js";
+import { Bucket, type Online, type Visitor } from "../online.js";
 import { record } from "../player.js";
 import { Accounts, RegistrationError, type Registration } from "./accounts.js";
 import { validPassword } from "./passwords.js";
@@ -21,7 +21,7 @@ function setCookie(res: ServerResponse, token: string, remember = false) {
 
 type Reply = (status: number, data: unknown) => void;
 
-// Opt-in local API shared by the browser, game requests and room upgrades.
+// Opt-in account API shared by the browser, game requests and room upgrades.
 // Never trust a Host header to determine which origin is allowed to sign in.
 export class AuthApi {
   private accounts: Accounts;
@@ -30,12 +30,13 @@ export class AuthApi {
   private budget = new Bucket(16, 1 / 4);
   private jobs = 0;
 
-  constructor(private db: DatabaseSync, private mode: Registration) {
+  constructor(private db: DatabaseSync, private mode: Registration, readonly online?: Online) {
     this.accounts = new Accounts(db, mode);
     this.sessions = new Sessions(db);
   }
 
   allows(req: IncomingMessage, requireOrigin = false) {
+    if (this.online) return !!this.online.client(req, requireOrigin);
     const host = "127.0.0.1:" + req.socket.localPort;
     const origin = req.headers.origin;
     return req.socket.remoteAddress === "127.0.0.1" && req.headers.host === host &&
@@ -62,13 +63,13 @@ export class AuthApi {
     return this.attempts.get(key)!.take();
   }
 
-  async handle(req: IncomingMessage, res: ServerResponse, input: unknown, reply: Reply) {
+  async handle(req: IncomingMessage, res: ServerResponse, input: unknown, reply: Reply, visitor?: Visitor) {
     const origin = req.headers.origin;
     const denied = () => reply(401, { error: "Sign in required." });
     const bad = () => reply(400, { error: "Invalid account request." });
     const missing = () => reply(404, { error: "Unknown account operation." });
     if (!this.allows(req)) {
-      return reply(403, { error: "Use the local Crownfront address." });
+      return reply(403, { error: "Use the configured Crownfront address." });
     }
     const token = readCookie(req.headers.cookie);
     const path = req.url;
@@ -129,7 +130,7 @@ export class AuthApi {
     if (remember !== undefined && typeof remember !== "boolean") return bad();
     if (code !== undefined && typeof code !== "string") return bad();
     if (change && !this.sessions.current(token)) return denied();
-    if (!this.canHash(login ? String(username) : undefined)) {
+    if ((visitor && !visitor.authentication.take()) || !this.canHash(login ? String(username) : undefined)) {
       return reply(429, { error: "Too many attempts. Please wait before trying again." });
     }
     this.jobs++;

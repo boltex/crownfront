@@ -1,5 +1,5 @@
-import { closeSync, mkdirSync, openSync } from "node:fs";
-import { dirname } from "node:path";
+import { closeSync, mkdirSync, openSync, statSync } from "node:fs";
+import { dirname, isAbsolute } from "node:path";
 import { backup, DatabaseSync } from "node:sqlite";
 import { migrations } from "./migrations.js";
 
@@ -49,6 +49,32 @@ export function openDatabase(path: string) {
   try {
     db.exec("PRAGMA trusted_schema = OFF");
     migrate(db);
+    return db;
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+}
+
+// The service and release checks must never bootstrap a missing database or
+// migrate a live one as a side effect of starting a different release.
+export function openOnlineDatabase(path: string | undefined, readOnly = false) {
+  if (!path || !isAbsolute(path) || !statSync(path, { throwIfNoEntry: false })?.isFile()) {
+    throw new Error("Set CROWNFRONT_DB to an existing absolute database path.");
+  }
+  const db = new DatabaseSync(path, { readOnly, timeout: 3000, enableForeignKeyConstraints: true });
+  try {
+    db.exec("PRAGMA trusted_schema = OFF");
+    if (db.prepare("PRAGMA application_id").get()!.application_id !== applicationId ||
+        db.prepare("PRAGMA user_version").get()!.user_version !== migrations.length) {
+      throw new Error("Account database is incompatible with this release. Check the schema before switching.");
+    }
+    if (db.prepare("PRAGMA quick_check").get()!.quick_check !== "ok" || db.prepare("PRAGMA foreign_key_check").get()) {
+      throw new Error("Account database integrity check failed.");
+    }
+    if (!db.prepare("SELECT 1 FROM accounts WHERE role = 'admin' AND status = 'active'").get()) {
+      throw new Error("An active administrator is required before enabling online accounts.");
+    }
     return db;
   } catch (error) {
     db.close();

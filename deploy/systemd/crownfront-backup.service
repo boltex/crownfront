@@ -1,0 +1,20 @@
+[Unit]
+Description=Back up and verify Crownfront player accounts
+
+[Service]
+Type=oneshot
+User=crownfront-game
+Group=crownfront-game
+StateDirectory=crownfront-backups
+StateDirectoryMode=0700
+WorkingDirectory=/opt/crownfront/current
+ExecStart=/usr/bin/node dist/tools/accounts/maintenance.js backup /var/lib/crownfront/accounts.sqlite /var/lib/crownfront-backups
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+ProtectHome=yes
+ProtectSystem=strict
+RestrictAddressFamilies=AF_UNIX

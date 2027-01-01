@@ -38,6 +38,7 @@ export class Visitor {
   upgrades = new Bucket(24, 2);
   create = new Bucket(5, 1 / 12);
   passwords = new Bucket(8, 1 / 5);
+  authentication = new Bucket(10, 1 / 8);
   messages = new Bucket(100, 40);
   constructor(readonly ip: string) {}
 }

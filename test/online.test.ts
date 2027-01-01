@@ -5,6 +5,9 @@ import { test, type TestContext } from "node:test";
 import { WebSocket } from "ws";
 import { readReplay } from "../client/read-replay.js";
 import { createApp } from "../server/http.js";
+import { openDatabase } from "../server/database/database.js";
+import { Accounts } from "../server/accounts/accounts.js";
+import { AuthApi } from "../server/accounts/http.js";
 import { Match } from "../server/match.js";
 import { Bucket, Online, onlineLimits } from "../server/online.js";
 import { ReplayArchive, WarRecorder } from "../server/replay.js";
@@ -17,9 +20,9 @@ const proxy = { host: "play.example.org", "x-forwarded-proto": "https", "x-real-
 const other = { "x-real-ip": "192.0.2.2" };
 const create = { type: "create", player: "A", name: "Test", playerSide: "gold", settings: DEFAULT_SETTINGS };
 
-async function start(t: TestContext, limits: Partial<typeof onlineLimits> = {}) {
+async function start(t: TestContext, limits: Partial<typeof onlineLimits> = {}, db?: ReturnType<typeof openDatabase>) {
   const online = new Online(origin, { ...onlineLimits, ...limits });
-  const app = createApp(undefined, online);
+  const app = createApp(undefined, online, db && new AuthApi(db, "invite", online));
   app.listen(0, "127.0.0.1");
   await once(app, "listening");
   const addr = app.address();
@@ -28,7 +31,7 @@ async function start(t: TestContext, limits: Partial<typeof onlineLimits> = {}) 
   const sockets: WebSocket[] = [];
   t.after(() => {
     for (const socket of sockets) socket.terminate();
-    app.close();
+    app.close(() => db?.close());
   });
 
   // Simulate the local proxy's upstream leg, including its Host header.
@@ -65,6 +68,43 @@ async function start(t: TestContext, limits: Partial<typeof onlineLimits> = {}) 
   }
   return { http, connect, online, app };
 }
+
+test("online accounts enforce the proxy, session ownership, room limits and live revocation together", async t => {
+  const db = openDatabase(":memory:");
+  const accounts = new Accounts(db, "open");
+  const password = "temporary account credentials";
+  await accounts.bootstrap("Keeper", password);
+  await accounts.register("Robin", password);
+  const { http, connect } = await start(t, { socketsPerIP: 1 }, db);
+  const headers = { "x-crownfront": "1" };
+  const login = (username: string, extra = {}) =>
+    http("/api/auth/login", { username, password }, { ...headers, ...extra });
+  assert.equal((await login("Keeper", { origin: "http://127.0.0.1" })).status, 403);
+  assert.equal((await login("Keeper", { "x-real-ip": undefined })).status, 403);
+  assert.equal((await http("/api/practice", {})).status, 401);
+  await assert.rejects(connect(), /401/);
+  const admin = await login("Keeper");
+  const cookie = admin.headers["set-cookie"]![0]!.split(";")[0]!;
+  assert.match(cookie, /^__Host-crownfront=/);
+  const player = (await login("Robin")).headers["set-cookie"]![0]!.split(";")[0]!;
+  assert.equal((await http("/?debug=1", undefined, { cookie })).status, 404);
+  const practice = (await http("/api/practice", {}, { cookie })).view();
+  assert.ok(practice.id);
+  await http("/api/practice", {}, { cookie: player, "x-replace-practice": practice.id });
+  assert.equal((await http("/api/practice/" + practice.id, undefined, { cookie })).status, 200);
+  assert.equal((await http("/api/practice/" + practice.id, undefined, { cookie: player })).status, 404);
+  await assert.rejects(connect({ cookie, origin: "https://other.example.org" }), /401/);
+  const client = await connect({ cookie });
+  client.send(create);
+  await client.read("seat");
+  assert.equal((await client.read("room")).info.seats.gold?.name, "Keeper");
+  await assert.rejects(connect({ cookie: player }), /401/);
+  const closed = once(client.socket, "close");
+  assert.equal((await http("/api/auth/logout", {}, { ...headers, cookie })).status, 200);
+  assert.equal((await closed)[0], 4401);
+  assert.equal((await http("/api/auth/session", undefined, { cookie })).status, 200);
+  assert.equal((await http("/api/practice", {}, { cookie })).status, 401);
+});
 
 test("online mode requires one explicit HTTPS origin and a valid spectator limit", () => {
   for (const invalid of [undefined, "", "http://play.example.org", origin + "/game", origin + "?test",

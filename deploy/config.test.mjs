@@ -35,6 +35,10 @@ test("the alpha gate covers the proxy and strips login credentials", () => {
   assert.match(https, /auth_basic_user_file \/etc\/nginx\/crownfront.htpasswd;/);
   assert.doesNotMatch(https, /auth_basic off/);
   assert.match(https, /proxy_set_header Authorization "";/);
+  assert.match(https, /proxy_set_header Cookie \$crownfront_cookie;/);
+  assert.match(https, /map \$http_cookie \$crownfront_cookie/);
+  assert.match(https, /__Host-crownfront=\$cf_session/);
+  assert.doesNotMatch(https, /proxy_set_header Cookie \$http_cookie/);
   assert.match(https, /proxy_set_header Origin \$http_origin;/);
   assert.match(https, /proxy_set_header X-Real-IP \$remote_addr;/);
   assert.match(https, /proxy_set_header X-Forwarded-Proto https;/);

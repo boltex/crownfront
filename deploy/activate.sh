@@ -29,6 +29,15 @@ if [[ $target == "$old" ]]; then
     echo "That release is already selected."
     exit 0
 fi
+
+# With account mode enabled, never select a legacy binary that could
+# silently serve the game without checking sessions. No automatic migrations.
+accounts=/etc/systemd/system/crownfront.service.d/accounts.conf
+if [[ -f $accounts ]]; then
+    check=$target/dist/tools/accounts/maintenance.js
+    [[ -f $check ]] || { echo "Target predates online accounts. Switch cancelled." >&2; exit 1; }
+    sudo -u crownfront-game /usr/bin/node "$check" check /var/lib/crownfront/accounts.sqlite
+fi
 if [[ -n $old ]]; then
     echo "Current: $old"
     echo "Target:  $target"
@@ -43,6 +52,9 @@ fi
 # Read one setting without evaluating the environment file as shell code.
 origin=$(sudo sed -n 's/^CROWNFRONT_ORIGIN=//p' /etc/crownfront/online.env)
 [[ $origin =~ ^https://[a-z0-9.-]+$ ]] || { echo "Invalid online origin" >&2; exit 1; }
+if [[ -f $accounts ]]; then
+    sudo systemctl start crownfront-backup.service
+fi
 
 set_link() {
     local temp
@@ -54,10 +66,15 @@ set_link() {
 
 start_and_check() {
     sudo systemctl restart crownfront.service || return 1
+    local path=/ pattern='<title>Crownfront</title>'
+    if [[ -f $accounts ]]; then
+        path=/api/auth/session
+        pattern='"session":null'
+    fi
     for attempt in {1..15}; do
         if curl --noproxy '*' -fs --max-time 2 -H "Host: ${origin#https://}" \
             -H 'X-Forwarded-Proto: https' -H 'X-Real-IP: 127.0.0.1' \
-            http://127.0.0.1:4317/ | grep '<title>Crownfront</title>' >/dev/null &&
+            "http://127.0.0.1:4317$path" | grep -F "$pattern" >/dev/null &&
             systemctl is-active --quiet crownfront.service; then
             return 0
         fi

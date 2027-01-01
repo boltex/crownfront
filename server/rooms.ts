@@ -327,13 +327,14 @@ export function attachRooms(server: Server, graceMs = 60_000, network?: Lan | On
   const sockets: WebSocketServer = new WebSocketServer({
     server, path: "/api/room", maxPayload: 4096,
     verifyClient: ({ origin, req }: { origin: string; req: IncomingMessage }) => {
-      if (auth) return auth.allows(req, true) && !!auth.sessionReader(req)();
       if (!(network instanceof Online)) {
+        if (auth) return auth.allows(req, true) && !!auth.sessionReader(req)();
         return (!network || allowsLan(network, req)) && origin === "http://" + req.headers.host;
       }
       const visitor = network.client(req, true);
       if (!visitor || !visitor.upgrades.take() || visitor.sockets >= network.limits.socketsPerIP ||
           sockets.clients.size >= network.limits.sockets) return false;
+      if (auth && !auth.sessionReader(req)()) return false;
       admitted.set(req, visitor);
       return true;
     },

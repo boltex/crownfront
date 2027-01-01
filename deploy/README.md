@@ -1,5 +1,9 @@
 # Crownfront private playtest deployment
 
+**Already running the private game?** Use the [account rollout guide](ACCOUNTS.md)
+to enable invite-only accounts behind the existing Nginx login. New hosts should
+first complete steps 1–6 below.
+
 This guide targets a **fresh, dedicated Ubuntu 24.04 LTS x86-64 VPS** with systemd, direct DNS and one Nginx instance. Use Bash as an ordinary operator with sudo and working SSH access. Run one game process. Its lobby, wars and recordings live in memory.
 
 ```text
@@ -36,7 +40,7 @@ npm --version
 sudo systemctl enable --now nginx
 ```
 
-Confirm the system Node binary reports v24.7 or later in the 24.x line. The test suite uses built-in Argon2id and temporary SQLite databases. The [local account tools](../README.md#local-player-accounts) are independent of the online server. Keep the Nginx sign-in enabled.
+Confirm the system Node binary reports v24.7 or later in the 24.x line. The test suite uses built-in Argon2id and temporary SQLite databases. Keep the Nginx sign-in enabled.
 
 If the provider disables IPv6 at the kernel level, remove the two `listen [::]` lines from the generated sites before installing them. The remaining instructions assume a standard Ubuntu Nginx layout. Stop at any failed check.
 
@@ -129,6 +133,10 @@ Expect 401 first and the page title after entering the password. The renewal hoo
 - During a quiet period run `node /opt/crownfront/current/dist/tools/network/cli.js --help` and the [network trials](../README.md#network-trials). The isolated trial still competes with the live server for CPU and memory.
 
 ## Updates and rollback
+
+When the [account service override](systemd/accounts.conf) is installed, both
+commands check the target release against the live database and take a verified
+backup before switching. Legacy releases without account support are rejected.
 
 **A restart ends active wars, removes waiting rooms and clears undownloaded replays.**
 Ask players to save their replays first. Both commands show the current and target

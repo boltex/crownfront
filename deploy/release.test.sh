@@ -13,7 +13,8 @@ origin=$work/origin
 git init -q -b master "$origin"
 mkdir "$origin/deploy"
 for script in update rollback activate; do
-    sed 's|/opt/crownfront|$work/server|g' "$script.sh" > "$origin/deploy/$script.sh"
+    sed -e 's|/opt/crownfront|$work/server|g' -e 's|/etc/systemd/system/crownfront.service.d/accounts.conf|$work/accounts.conf|' \
+        "$script.sh" > "$origin/deploy/$script.sh"
 done
 cat > "$origin/deploy/stage.sh" <<'EOF'
 set -eu
@@ -27,17 +28,26 @@ EOF
 sudo() {
     case "$1" in
         sed) echo https://play.example.org ;;
+        -u) [[ $2 == crownfront-game && $5 == check && ! -f $work/incompatible ]] ;;
         mktemp|ln|mv|rmdir|systemctl) "$@" ;;
         *) return 1 ;;
     esac
 }
 systemctl() {
+    if [[ $1 == start && $2 == crownfront-backup.service ]]; then
+        [[ ! -f $work/backup-failure ]] || return 1
+        touch "$work/backed-up"
+    fi
     if [[ $1 == restart ]]; then
         readlink "$work/server/current" >> "$work/restarts"
     fi
 }
 curl() {
     [[ ! -f $work/server/current/unhealthy ]] || return 1
+    if [[ ${!#} == */api/auth/session ]]; then
+        echo '{"session":null,"registration":"invite"}'
+        return
+    fi
     echo '<title>Crownfront</title>'
 }
 sleep() { :; }
@@ -114,4 +124,20 @@ expect_failure bash deploy/activate.sh "$third" "$second" <<<y
 check "$first" 5 "$second"
 bash deploy/rollback.sh <<<YES
 check "$second" 6 "$first"
+
+# Once enabled, check target support, schema and backup before switching.
+touch "$work/accounts.conf"
+expect_failure bash deploy/rollback.sh <<<y
+mkdir -p "$work/server/releases/$first/dist/tools/accounts"
+touch "$work/server/releases/$first/dist/tools/accounts/maintenance.js"
+touch "$work/incompatible"
+expect_failure bash deploy/rollback.sh <<<y
+rm "$work/incompatible"
+touch "$work/backup-failure"
+expect_failure bash deploy/rollback.sh <<<y
+rm "$work/backup-failure"
+check "$second" 6 "$first"
+bash deploy/rollback.sh <<<y
+[[ -e $work/backed-up ]]
+check "$first" 7 "$second"
 echo "Release tests passed."

@@ -40,9 +40,11 @@ const files = new Map<string, [string, string]>([
 ]);
 
 export function createApp(preset?: Opponent, network?: Lan | Online, auth?: AuthApi) {
-  if (network && auth) throw new Error("The account preview is restricted to localhost.");
   const online = network instanceof Online ? network : undefined;
   const lan = network instanceof Online ? undefined : network;
+  if (auth && (lan || auth.online !== online)) {
+    throw new Error("Accounts require localhost or the same trusted HTTPS proxy policy.");
+  }
   // Keep the browser and the loaded rules on the same build, even if a
   // later test run recompiles the client while this server is still running.
   const routes = new Map(files);
@@ -111,7 +113,7 @@ export function createApp(preset?: Opponent, network?: Lan | Online, auth?: Auth
         input = JSON.parse(Buffer.concat(body).toString());
       }
       if (auth && path.startsWith("/api/auth/")) {
-        await auth.handle(req, res, input, reply);
+        await auth.handle(req, res, input, reply, visitor);
         if (req.method === "POST") checkConnections();
         return;
       }
@@ -164,7 +166,10 @@ export function createApp(preset?: Opponent, network?: Lan | Online, auth?: Auth
           // Quick rematches can reuse this tab's slot. Never evict another
           // player simply because the two of them share an IP address.
           const previous = req.headers["x-replace-practice"];
-          if (typeof previous === "string" && sessions.get(previous)?.ip === visitor.ip) sessions.delete(previous);
+          if (typeof previous === "string") {
+            const replaced = sessions.get(previous);
+            if (replaced?.ip === visitor.ip && replaced.owner === owner) sessions.delete(previous);
+          }
           const count = [...sessions.values()].filter(s => s.ip === visitor.ip).length;
           if (count >= online.limits.sessionsPerIP || sessions.size >= online.limits.sessions) {
             return reply(503, { error: "No Practice slots available. Try again later." });
