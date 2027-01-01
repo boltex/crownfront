@@ -1,11 +1,15 @@
 import assert from "node:assert/strict";
-import { once } from "node:events";
+import { on, once } from "node:events";
 import { mkdtempSync, rmSync } from "node:fs";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
+import { WebSocket } from "ws";
+import type { RoomMessage, View } from "../shared/protocol.js";
+import { DEFAULT_SETTINGS } from "../shared/settings.js";
+import { readReplay } from "../client/read-replay.js";
 import { Accounts } from "../server/accounts/accounts.js";
 import { AuthApi } from "../server/accounts/http.js";
 import { sessionLimits, Sessions } from "../server/accounts/sessions.js";
@@ -142,9 +146,11 @@ async function start(t: TestContext, enabled = true) {
   const auth = new AuthApi(db, "invite");
   assert.throws(() => createApp(undefined, new Online("https://play.example.org"), auth), /localhost/);
   const app = createApp(undefined, undefined, enabled ? auth : undefined);
+  const clients = new Set<WebSocket>();
   app.listen(0, "127.0.0.1");
   await once(app, "listening");
   t.after(async () => {
+    for (const socket of clients) socket.terminate();
     await new Promise<void>(resolve => app.close(() => resolve()));
     db.close();
   });
@@ -168,8 +174,168 @@ async function start(t: TestContext, enabled = true) {
     assert.ok(!text.includes(password));
     return { status: res.statusCode, setCookie, cookie: setCookie.split(";")[0]!, data: JSON.parse(text) };
   }
-  return { accounts, api, origin: "http://127.0.0.1:" + port };
+  const origin = "http://127.0.0.1:" + port;
+  function game(cookie: string, path: string, body?: object, extra = {}) {
+    return fetch(origin + "/api/" + path, {
+      method: body ? "POST" : "GET", headers: { cookie, origin, "content-type": "application/json", ...extra },
+      body: JSON.stringify(body),
+    });
+  }
+  async function room(cookie: string, first: object, from = origin) {
+    const socket = new WebSocket("ws://127.0.0.1:" + port + "/api/room", { origin: from, headers: { cookie } });
+    clients.add(socket);
+    await once(socket, "open");
+    const messages = on(socket, "message", { close: ["close"] });
+    const send = (message: object) => socket.send(JSON.stringify(message));
+    send(first);
+    async function nextMessage(): Promise<RoomMessage> {
+      const next = await messages.next();
+      assert.ok(!next.done, "Socket closed before message");
+      return JSON.parse(next.value[0].toString());
+    }
+    async function read<K extends RoomMessage["type"]>(type: K) {
+      const message = await nextMessage();
+      assert.equal(message.type, type);
+      return message as RoomMessage & { type: K };
+    }
+    return { socket, send, read, nextMessage };
+  }
+  async function login(name: string) {
+    if (name !== admin) {
+      const invite = await accounts.invite(admin, password);
+      await accounts.register(name, password, invite.code);
+    }
+    const response = await api("login", { username: name, password });
+    assert.equal(response.status, 200);
+    return response.cookie;
+  }
+  return { accounts, api, origin, game, room, login };
 }
+
+test("Practice games and recordings require their owner, even with a copied ID or key", async t => {
+  const { game, login, api } = await start(t);
+  const me = await login(username);
+  const other = await login(admin);
+  assert.equal((await game("", "practice", {})).status, 401);
+  assert.equal((await game(me, "practice", {}, { origin: "http://other.example" })).status, 403);
+  assert.equal((await game(me, "practice", {}, { "x-crownfront-session": "stale" })).status, 401);
+  const settings = { ...DEFAULT_SETTINGS, coast: 0, orderSeconds: 0, startingCoins: { gold: 0, red: 0 } };
+  const startGame = await game(me, "practice", { settings });
+  assert.equal(startGame.status, 201);
+  const { id } = await startGame.json() as View;
+  const path = "practice/" + id;
+  const deploy = { type: "deploy", version: 0 };
+  assert.equal((await game(other, path)).status, 404);
+  assert.equal((await game(other, path, deploy)).status, 404);
+  const { version } = await (await game(me, path, deploy)).json() as View;
+  const end = await game(me, path, { type: "order", order: "withdraw", confirm: true, version });
+  const { replayKey: key } = await end.json() as View;
+  assert.ok(key);
+  assert.equal((await game(other, "replay", { key })).status, 404);
+  assert.equal((await game(me, "replay", { key })).status, 200);
+  await api("logout", {}, me);
+  assert.equal((await game(me, path)).status, 401);
+  assert.equal((await game(me, "replay", { key })).status, 401);
+});
+
+const createWar = {
+  type: "create", name: "The crossing", player: "Impostor", playerSide: "gold",
+  settings: { ...DEFAULT_SETTINGS, orderSeconds: 0, deploySeconds: 0 },
+};
+
+test("a seat survives disconnect for its owner alone and revocation closes active sockets", { timeout: 10000 }, async t => {
+  const { login, room, api } = await start(t);
+  const me = await login(username);
+  const other = await login(admin);
+  const second = await api("login", { username, password });
+  await assert.rejects(room("", { type: "lobby" }), /401/);
+  await assert.rejects(room(me, { type: "lobby" }, "http://other.example"), /401/);
+  const player = await room(me, createWar);
+  const { code, token } = await player.read("seat");
+  assert.equal((await player.read("room")).info.seats.gold?.name, username);
+  const lobby = await room(second.cookie, { type: "lobby" });
+  assert.deepEqual((await lobby.read("lobby")).ownSeat, { code, side: "gold", online: true });
+  await (await room(second.cookie, { type: "rejoin", code })).read("error");
+  await (await room(second.cookie, { type: "join", code })).read("error");
+  const closed = once(player.socket, "close");
+  await api("logout", {}, me);
+  assert.equal((await closed)[0], 4401);
+  assert.equal((await lobby.read("lobby")).ownSeat?.online, false);
+  await (await room(second.cookie, createWar)).read("error");
+  await (await room(other, { type: "resume", token, code })).read("error");
+  await (await room(other, { type: "rejoin", code })).read("error");
+  const resumed = await room(second.cookie, { type: "resume", token, code });
+  const fresh = await resumed.read("seat");
+  assert.notEqual(fresh.token, token);
+  assert.equal((await lobby.read("lobby")).ownSeat?.online, true);
+  resumed.socket.close();
+  assert.equal((await lobby.read("lobby")).ownSeat?.online, false);
+  const restored = await room(second.cookie, { type: "rejoin", code });
+  assert.equal((await restored.read("seat")).side, "gold");
+  await lobby.read("lobby");
+  restored.send({ type: "leave" });
+  assert.equal((await lobby.read("lobby")).ownSeat, undefined);
+  await (await room(second.cookie, createWar)).read("seat");
+});
+
+test("account spectators need admission and receive public positions and replay access only", { timeout: 10000 }, async t => {
+  const { login, room, game, api } = await start(t);
+  const host = await login("Aster");
+  const guest = await login("Rosa");
+  const spectator = await login("Watcher");
+  const outsider = await login(admin);
+  const gold = await room(host, { ...createWar, password: "sundial" });
+  const { code } = await gold.read("seat");
+  await gold.read("room");
+  const browse = await room(outsider, { type: "lobby" });
+  const list = await browse.read("lobby");
+  assert.equal(list.ownSeat, undefined);
+  assert.doesNotMatch(JSON.stringify(list), /"(owner|sessionId|accountId|token|readers)"/);
+  await (await room(outsider, { type: "watch", code })).read("error");
+  const red = await room(guest, { type: "join", code, password: "sundial" });
+  await red.read("seat");
+  for (const client of [gold, red]) await client.read("room");
+  red.send({ type: "ready", ready: true, revision: 1 });
+  for (const client of [gold, red]) await client.read("room");
+  gold.send({ type: "start", revision: 1 });
+  await gold.read("room");
+  const { view } = await gold.read("state");
+  gold.send({ type: "command", war: 1, command: { type: "buy", role: "wolf", phaseId: view.phaseId, sequence: 0 } });
+  assert.equal((await gold.read("state")).view.battle.reserve.length, 3);
+  const watch = await room(spectator, { type: "watch", code, password: "sundial" });
+  assert.equal((await watch.read("room")).side, "spectator");
+  const snapshot = (await watch.read("state")).view;
+  assert.equal(snapshot.battle.reserve.length, 0);
+  assert.ok(!("sequence" in snapshot));
+  watch.send({ type: "command", war: 1, command: { type: "deploy" } });
+  await watch.read("declined");
+  red.send({ type: "leave" });
+  assert.equal((await watch.read("room")).info.status, "finished");
+  const key = (await watch.read("state")).view.replayKey;
+  assert.ok(key);
+  for (const cookie of [host, guest, spectator]) assert.equal((await game(cookie, "replay", { key })).status, 200);
+  assert.equal((await game(outsider, "replay", { key })).status, 404);
+  const file = await readReplay(await (await game(host, "replay", { key })).blob());
+  assert.equal(file.players.gold.name, "Aster");
+  assert.equal(file.players.red.name, "Rosa");
+  assert.doesNotMatch(JSON.stringify(file), /Watcher|Impostor|sessionId|accountId|readers/);
+  const ended = once(watch.socket, "close");
+  await api("logout-all", {}, spectator);
+  assert.equal((await ended)[0], 4401);
+});
+
+test("concurrent password-protected room creation cannot grant two seats", { timeout: 10000 }, async t => {
+  const { login, room } = await start(t);
+  const cookie = await login(admin);
+  const request = { ...createWar, password: "sundial" };
+  const lobby = await room(cookie, { type: "lobby" });
+  await lobby.read("lobby");
+  const pair = await Promise.all([room(cookie, request), room(cookie, request)]);
+  const first = await lobby.read("lobby");
+  assert.equal(first.rooms.length, 1);
+  const replies = await Promise.all(pair.map(async client => (await client.nextMessage()).type));
+  assert.deepEqual(replies.sort(), ["error", "seat"]);
+});
 
 test("only the account preview loads sign-in before starting the game", async t => {
   const preview = await start(t);

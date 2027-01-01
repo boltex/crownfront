@@ -25,12 +25,12 @@ export class Match {
   private readonly recorder: WarRecorder;
 
   constructor(settings: WarSettings = DEFAULT_SETTINGS, private now = 0,
-      room = { name: "Multiplayer", gold: "Gold", red: "Red" }, archive?: ReplayArchive) {
+      room = { name: "Multiplayer", gold: "Gold", red: "Red" }, archive?: ReplayArchive, readers?: ReadonlySet<string>) {
     if (!isWarSettings(settings) || !Number.isFinite(now)) throw new Error("Invalid match settings or time");
     this.battle = opening(structuredClone(settings));
     this.recorder = new WarRecorder(settings, {
       mode: "multiplayer", name: room.name, players: { gold: { name: room.gold }, red: { name: room.red } },
-    }, archive);
+    }, archive, readers);
     this.enter("deployment", now, settings.deploySeconds * 1000);
   }
 

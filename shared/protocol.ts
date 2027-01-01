@@ -86,6 +86,7 @@ export type PlayerMatchView = PublicMatchView & {
 };
 
 export type RoomTicket = { code: string; token: string };
+export type OwnSeat = { code: string; side: Side; online: boolean };
 export type RoomInfo = {
   code: string;
   name: string;
@@ -102,10 +103,11 @@ export type RoomInfo = {
 export type RoomRequest =
   | { type: "create"; playerSide: Side; settings: WarSettings; name: string; player: string; password: string }
   | { type: "join" | "watch"; code: string; player: string; password: string }
+  | { type: "rejoin"; code: string }
   | ({ type: "resume" } & RoomTicket);
 export type RoomMessage =
   | ({ type: "seat"; side: Side } & RoomTicket)
-  | { type: "lobby"; rooms: RoomInfo[] }
+  | { type: "lobby"; rooms: RoomInfo[]; ownSeat?: OwnSeat }
   | { type: "room"; info: RoomInfo; side: Side | "spectator" }
   | { type: "state"; view: PlayerMatchView | PublicMatchView; now: number; error?: string }
   | { type: "error" | "closed" | "declined"; message: string };

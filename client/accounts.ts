@@ -1,3 +1,5 @@
+import { useAccount } from "./access.js";
+
 // Loaded only by the loopback account preview. The game starts after the
 // browser has returned its HttpOnly cookie to the session endpoint.
 type Page = "login" | "register" | "reset-password" | "change-password";
@@ -254,8 +256,8 @@ async function showAccount(notice = "") {
   }
 }
 
-// Room tickets are still per tab until the game server owns account-bound
-// seats. Never resume another player's ticket after switching accounts.
+// Drop the tab's reconnect shortcut when changing accounts. The server
+// independently checks ownership on every reconnect.
 function selectProfile(session: Session | null) {
   const key = "crownfront.profile";
   if (!session || sessionStorage.getItem(key) !== session.account.id) {
@@ -264,7 +266,6 @@ function selectProfile(session: Session | null) {
     sessionStorage.removeItem(key);
     if (session) {
       sessionStorage.setItem(key, session.account.id);
-      sessionStorage.setItem("crownfront.name", session.account.displayName);
     }
   }
 }
@@ -292,6 +293,7 @@ function watchSession() {
   window.addEventListener("focus", check);
   window.addEventListener("pageshow", check);
   window.setInterval(check, 60_000);
+  return check;
 }
 
 async function enter(session: Session) {
@@ -311,9 +313,12 @@ async function enter(session: Session) {
   document.body.classList.remove("signed-out");
   screen.hidden = true;
   try {
+    useAccount({
+      name: session.account.displayName, sessionId: session.id, check: watchSession(),
+      expired: () => leave("Your session ended. Please sign in again."),
+    });
     await import("./main.js");
     screen.remove();
-    watchSession();
   } catch {
     document.body.classList.add("signed-out");
     screen.hidden = false;

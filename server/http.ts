@@ -21,6 +21,7 @@ const files = new Map<string, [string, string]>([
   ["/icons.svg", ["client/icons.svg", "image/svg+xml"]],
   ["/favicon.svg", ["client/favicon.svg", "image/svg+xml"]],
   ["/client/main.js", ["dist/client/main.js", "text/javascript"]],
+  ["/client/access.js", ["dist/client/access.js", "text/javascript"]],
   ["/client/room.js", ["dist/client/room.js", "text/javascript"]],
   ["/client/lobby.js", ["dist/client/lobby.js", "text/javascript"]],
   ["/client/setup.js", ["dist/client/setup.js", "text/javascript"]],
@@ -64,7 +65,7 @@ export function createApp(preset?: Opponent, network?: Lan | Online, auth?: Auth
     return [path, { content, type }] as const;
   }));
   const replays = new ReplayArchive(online?.limits);
-  const sessions = new Map<string, { game: Practice; seen: number; ip?: string }>();
+  const sessions = new Map<string, { game: Practice; seen: number; ip?: string; owner?: string }>();
   function expireSessions(now: number) {
     for (const [key, session] of sessions) {
       if (now - session.seen >= (online?.limits.idleMs ?? 30 * 60_000)) sessions.delete(key);
@@ -109,20 +110,33 @@ export function createApp(preset?: Opponent, network?: Lan | Online, auth?: Auth
         input = JSON.parse(Buffer.concat(body).toString());
       }
       if (auth && path.startsWith("/api/auth/")) {
-        return await auth.handle(req, res, input, reply);
+        await auth.handle(req, res, input, reply);
+        if (req.method === "POST") checkConnections();
+        return;
       }
+      if (auth && !auth.allows(req, req.method !== "GET")) {
+        return reply(403, { error: "Use the local Crownfront address." });
+      }
+      const readSession = auth?.sessionReader(req);
+      const sessionId = req.headers["x-crownfront-session"];
+      const identity = readSession?.(req.method === "POST");
+      if (auth && (!identity || (sessionId !== undefined && identity.id !== sessionId))) {
+        return reply(401, { error: "Sign in required." });
+      }
+      const owner = identity?.account.id;
       // Keep the access key out of URLs, filenames and the file itself.
       if (path === "/api/replay" && req.method === "POST") {
         if (visitor && !visitor.replay.take()) return reply(429, { error: "Please wait before downloading again." });
         if (online && online.downloads >= online.limits.downloads) return reply(503, { error: "Downloads busy." });
         const key = input && typeof input === "object" && "key" in input && input.key;
-        const json = typeof key === "string" && replays.download(key);
+        const json = typeof key === "string" && replays.download(key, owner);
         if (!json) return reply(404, { error: "Replay unavailable" });
         if (Buffer.byteLength(json) > MAX_REPLAY_BYTES) return reply(413, { error: "Replay too large" });
         if (online) online.downloads++;
         let file;
         try { file = await compress(json); }
         finally { if (online) online.downloads--; }
+        if (readSession && !readSession()) return reply(401, { error: "Sign in required." });
         if (file.length > MAX_REPLAY_FILE_BYTES) return reply(413, { error: "Replay too large" });
         res.writeHead(200, { "Content-Type": "application/octet-stream",
           "Content-Disposition": 'attachment; filename="Crownfront.cfr"', "Content-Length": file.length });
@@ -155,14 +169,14 @@ export function createApp(preset?: Opponent, network?: Lan | Online, auth?: Auth
             return reply(503, { error: "No Practice slots available. Try again later." });
           }
         } else if (sessions.size >= 64) sessions.delete(sessions.keys().next().value!);
-        const game = new Practice(path.endsWith("?debug=1"), now, Math.random, settings, opponent, playerSide, replays);
-        sessions.set(id, { game, seen: now, ip: visitor?.ip });
+        const game = new Practice(path.endsWith("?debug=1"), now, Math.random, settings, opponent, playerSide, replays, owner);
+        sessions.set(id, { game, seen: now, ip: visitor?.ip, owner });
         return reply(201, game.view(id, now));
       }
       const id = /^\/api\/practice\/([a-f0-9-]+)$/.exec(path)?.[1];
       if (online) expireSessions(performance.now());
       const session = id && sessions.get(id);
-      if (!session) return reply(404, { error: "No such game" });
+      if (!session || session.owner !== owner) return reply(404, { error: "No such game" });
       if (req.method !== "GET" && req.method !== "POST") return reply(405, { error: "Invalid method" });
       const status = req.method === "POST" ? session.game.apply(input, performance.now()) : 200;
       session.seen = performance.now();
@@ -178,6 +192,6 @@ export function createApp(preset?: Opponent, network?: Lan | Online, auth?: Auth
     const sweep = setInterval(() => expireSessions(performance.now()), 60_000).unref();
     server.once("close", () => clearInterval(sweep));
   }
-  attachRooms(server, undefined, network, replays);
+  const checkConnections = attachRooms(server, undefined, network, replays, auth);
   return Object.assign(server, { replays });
 }

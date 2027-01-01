@@ -1,5 +1,6 @@
 import { other, type Side } from "../shared/board.js";
-import type { RoomInfo, RoomRequest } from "../shared/protocol.js";
+import type { OwnSeat, RoomInfo, RoomRequest } from "../shared/protocol.js";
+import { account } from "./access.js";
 import type { WarSettings } from "../shared/settings.js";
 
 const el = (id: string) => document.getElementById(id)!;
@@ -57,11 +58,13 @@ type Editor = (settings: WarSettings, save: (settings: WarSettings) => void) => 
 export function lobbyUI(connect: (request: RoomRequest) => void, send: (message: object) => void,
     leave: () => void, edit: Editor) {
   const player = input("player-name");
-  player.value = sessionStorage.getItem(profile) || "Guest " + Math.floor(1000 + Math.random() * 9000);
+  player.readOnly = !!account;
+  player.value = account?.name ?? (sessionStorage.getItem(profile) || "Guest " + Math.floor(1000 + Math.random() * 9000));
   const code = input("room-input");
   const password = input("room-password");
   let rooms: RoomInfo[] = [];
   let selected: RoomInfo | undefined;
+  let ownSeat: OwnSeat | undefined;
 
   function select(room?: RoomInfo) {
     if (selected?.code !== room?.code) password.value = "";
@@ -74,11 +77,22 @@ export function lobbyUI(connect: (request: RoomRequest) => void, send: (message:
     if (!room) return;
     el("password-label").hidden = !room.locked;
     const free = other(room.host);
-    button("take-seat").disabled = !!room.seats[free] || !room.seats[room.host]?.online || room.status !== "waiting";
-    button("take-seat").textContent = button("take-seat").disabled ? "Full" : "Join " + sideName(free);
+    const join = button("take-seat");
+    join.disabled = !!ownSeat || !!room.seats[free] || !room.seats[room.host]?.online || room.status !== "waiting";
+    join.textContent = ownSeat ? "Seated" : join.disabled ? "Full" : "Join " + sideName(free);
   }
 
-  function list(next: RoomInfo[]) {
+  function list(next: RoomInfo[], seat?: OwnSeat) {
+    ownSeat = seat;
+    button("create-war").disabled = !!seat;
+    const rejoin = button("rejoin-war");
+    rejoin.hidden = !seat;
+    if (seat) {
+      rejoin.disabled = seat.online;
+      rejoin.textContent = sideName(seat.side) + " · " + seat.code +
+        (seat.online ? " · Playing in another window" : " · Rejoin war");
+      rejoin.onclick = () => connect({ type: "rejoin", code: seat.code });
+    }
     rooms = next;
     const matches = rooms.filter(r => r.code.includes(code.value.trim().toUpperCase()));
     const wars = el("wars");
@@ -113,9 +127,9 @@ export function lobbyUI(connect: (request: RoomRequest) => void, send: (message:
   }
 
   function enter(type: "join" | "watch") {
-    if (!selected) return;
+    if (!selected || (type === "join" && ownSeat)) return;
     if (!player.value.trim()) return player.focus();
-    sessionStorage.setItem(profile, player.value.trim());
+    if (!account) sessionStorage.setItem(profile, player.value.trim());
     connect({ type, code: selected.code, player: player.value.trim(), password: selected.locked ? password.value : "" });
   }
   button("take-seat").onclick = () => enter("join");
@@ -123,9 +137,9 @@ export function lobbyUI(connect: (request: RoomRequest) => void, send: (message:
   password.onkeydown = event => {
     if (event.key === "Enter") enter(button("take-seat").disabled ? "watch" : "join");
   };
-  code.oninput = () => list(rooms);
+  code.oninput = () => list(rooms, ownSeat);
   password.oninput = () => { el("lobby-error").textContent = ""; };
-  player.onchange = () => sessionStorage.setItem(profile, player.value.trim());
+  if (!account) player.onchange = () => sessionStorage.setItem(profile, player.value.trim());
 
   function show(waiting: boolean) {
     el("setup").hidden = true;

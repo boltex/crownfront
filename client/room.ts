@@ -2,6 +2,7 @@ import type { Side } from "../shared/board.js";
 import type { Command, PlayerMatchView, PublicMatchView, RoomInfo, RoomMessage, RoomRequest, RoomTicket } from "../shared/protocol.js";
 import type { WarSettings } from "../shared/settings.js";
 import { lobbyUI } from "./lobby.js";
+import { account } from "./access.js";
 
 const el = (id: string) => document.getElementById(id)!;
 const input = (id: string) => el(id) as HTMLInputElement;
@@ -79,14 +80,15 @@ export function setupRooms(update: (id: string, view: PlayerMatchView | PublicMa
     disconnect();
     if (request.type !== "lobby") {
       browsing = false;
-      panel(request.type === "resume" ? "Reconnecting" : "Opening room",
-        request.type === "resume" ? "Restoring your seat. The server clock continues." : "Connecting to the war room…");
+      const restoring = request.type === "resume" || request.type === "rejoin";
+      panel(restoring ? "Reconnecting" : "Opening room",
+        restoring ? "Restoring your seat. The server clock continues." : "Connecting to the war room…");
     }
     const address = new URL("/api/room", location.href);
     address.protocol = location.protocol === "https:" ? "wss:" : "ws:";
     const ws = socket = new WebSocket(address);
     ws.onopen = () => {
-      if (ws === socket) send(request);
+      if (ws === socket) send(account ? { ...request, sessionId: account.sessionId } : request);
     };
     ws.onmessage = event => {
       if (ws !== socket) return;
@@ -94,7 +96,7 @@ export function setupRooms(update: (id: string, view: PlayerMatchView | PublicMa
       const message: RoomMessage = JSON.parse(event.data);
       switch (message.type) {
         case "lobby":
-          ui.list(message.rooms);
+          ui.list(message.rooms, message.ownSeat);
           break;
         case "seat":
           ticket = { code: message.code, token: message.token };
@@ -124,8 +126,11 @@ export function setupRooms(update: (id: string, view: PlayerMatchView | PublicMa
           break;
       }
     };
-    ws.onclose = () => {
+    ws.onclose = event => {
       if (socket !== ws) return;
+      if (account && event.code === 4401) return account.expired();
+      // A denied WebSocket upgrade has no readable HTTP response in the browser.
+      if (account && event.code === 1006) void account.check();
       const delay = retryDelay;
       retryDelay = Math.min(delay * 2, 8000);
       if (browsing) {
@@ -179,7 +184,8 @@ export function setupRooms(update: (id: string, view: PlayerMatchView | PublicMa
     host(settings: WarSettings, playerSide: Side) {
       const player = input("host-name");
       const name = input("war-name");
-      player.value = input("player-name").value;
+      player.readOnly = !!account;
+      player.value = account?.name ?? input("player-name").value;
       name.value = player.value + "’s war";
       input("host-password").value = "";
       panel("Create war", "Invite another player to take the opposing crown.", true);
@@ -189,7 +195,7 @@ export function setupRooms(update: (id: string, view: PlayerMatchView | PublicMa
         if (!player.value.trim()) return player.focus();
         if (!name.value.trim()) return name.focus();
         input("player-name").value = player.value.trim();
-        sessionStorage.setItem("crownfront.name", player.value.trim());
+        if (!account) sessionStorage.setItem("crownfront.name", player.value.trim());
         connect({ type: "create", settings, playerSide, player: player.value.trim(), name: name.value.trim(),
           password: input("host-password").value });
         input("host-password").value = "";

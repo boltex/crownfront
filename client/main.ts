@@ -15,6 +15,7 @@ import { dropAt, KingKeys, placementAt, ReserveSelection, sameOrder } from "./co
 import { afterEvent, animateEvent, describe, eventDuration, PlaybackGate, title } from "./playback.js";
 import { BattleSounds } from "./audio.js";
 import { lore } from "./lore.js";
+import { gameRequest } from "./access.js";
 
 const debug = new URLSearchParams(location.search).get("debug") === "1";
 const el = (id: string) => document.getElementById(id)!;
@@ -945,7 +946,7 @@ async function send(command: Command | { type: "new"; options: PracticeOptions }
   if (creating) button("start").disabled = button("join-room").disabled = button("open-replay").disabled = true;
   try {
     const url = "/api/practice" + (creating ? (debug ? "?debug=1" : "") : "/" + view.id);
-    const response = await fetch(url, command === "refresh" ? {} : {
+    const response = await gameRequest(url, command === "refresh" ? {} : {
       method: "POST", headers: { "Content-Type": "application/json",
         ...(creating && previous && "version" in previous && { "X-Replace-Practice": previous.id }) },
       body: JSON.stringify(creating ? command.options : { version: "version" in previous ? previous.version : undefined, ...command }),

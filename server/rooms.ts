@@ -3,7 +3,8 @@ import type { IncomingMessage, Server } from "node:http";
 import { promisify } from "node:util";
 import { WebSocket, WebSocketServer } from "ws";
 import { other, type Side } from "../shared/board.js";
-import type { RoomInfo, RoomMessage } from "../shared/protocol.js";
+import type { OwnSeat, RoomInfo, RoomMessage } from "../shared/protocol.js";
+import type { AuthApi } from "./accounts/http.js";
 import { isWarSettings, type WarSettings } from "../shared/settings.js";
 import { Match } from "./match.js";
 import { ReplayArchive } from "./replay.js";
@@ -15,9 +16,23 @@ const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const roomCode = () => Array.from({ length: 6 }, () => alphabet[randomInt(alphabet.length)]).join("");
 const sides = ["gold", "red"] as const;
 type Seat = {
-  side: Side; name: string; token: string; socket?: WebSocket;
+  side: Side; name: string; token: string; socket?: WebSocket; owner?: string;
   rematch: boolean; expired: boolean; grace?: NodeJS.Timeout;
 };
+
+// Only the account preview registers identities. Keep credentials and owner
+// IDs out of public room data, even when the two sides swap on a rematch.
+const identities = new WeakMap<WebSocket, {
+  read: ReturnType<AuthApi["sessionReader"]>; owner: string; name: string; sessionId: string;
+}>();
+
+function active(socket: WebSocket, touch = false) {
+  if (socket.readyState !== WebSocket.OPEN) return false;
+  const identity = identities.get(socket);
+  if (!identity || identity.read(touch)?.id === identity.sessionId) return true;
+  socket.close(4401, "Sign in required");
+  return false;
+}
 
 const derive = promisify(scrypt);
 async function passwordCheck(password: string) {
@@ -28,7 +43,7 @@ async function passwordCheck(password: string) {
 }
 
 function send(socket: WebSocket | undefined, message: RoomMessage) {
-  if (socket?.readyState !== WebSocket.OPEN) return;
+  if (!socket || !active(socket)) return;
   if (socket.bufferedAmount > 2_000_000) return socket.terminate();
   socket.send(JSON.stringify(message));
 }
@@ -52,6 +67,7 @@ class Room {
   private revision = 1;
   private war = 0;
   private removed = false;
+  private readers?: Set<string>;
 
   constructor(readonly code: string, private name: string, private host: Side, private settings: WarSettings,
       readonly check: Awaited<ReturnType<typeof passwordCheck>>, private graceMs: number,
@@ -77,18 +93,28 @@ class Room {
     this.changed();
   }
 
+  ownSeat(owner: string): OwnSeat | undefined {
+    const seat = Object.values(this.seats).find(s => s.owner === owner && !s.expired);
+    if (seat) return { code: this.code, side: seat.side, online: !!seat.socket };
+  }
+
   join(socket: WebSocket, name: string) {
     const side = this.seats[this.host] ? other(this.host) : this.host;
     if (this.match || this.seats[side] || (side !== this.host && !this.seats[this.host]?.socket)) return false;
-    const seat = { side, name, token: randomUUID(), rematch: false, expired: false };
+    const seat = { side, name, owner: identities.get(socket)?.owner, token: randomUUID(), rematch: false, expired: false };
     this.seats[side] = seat;
     this.connect(socket, seat);
     return true;
   }
 
-  resume(socket: WebSocket, token: string) {
-    const seat = Object.values(this.seats).find(s => s.token === token);
+  // Refresh uses the tab ticket. A signed-in owner can also explicitly
+  // recover a disconnected seat from the lobby after losing the tab.
+  resume(socket: WebSocket, token?: string) {
+    const owner = identities.get(socket)?.owner;
+    if (!owner && !token) return false;
+    const seat = Object.values(this.seats).find(s => s.owner === owner && (!token || s.token === token));
     if (!seat || seat.socket || seat.expired) return false;
+    if (owner) seat.token = randomUUID();
     this.connect(socket, seat);
     return true;
   }
@@ -116,6 +142,8 @@ class Room {
 
   watch(socket: WebSocket) {
     this.watchers.add(socket);
+    const owner = identities.get(socket)?.owner;
+    if (owner) this.readers?.add(owner);
     this.announce();
     // A spectator gets a detached public snapshot, never a player ticket.
     if (this.match) send(socket, { type: "state", view: this.match.view(), now: performance.now() });
@@ -171,9 +199,18 @@ class Room {
     this.war++;
     this.ready = false;
     for (const seat of Object.values(this.seats)) seat.rematch = false;
+    // A rematch has a fresh audience. Joining the lobby or a later war
+    // never grants access to a previous recording.
+    const gold = this.seats.gold!.owner;
+    const red = this.seats.red!.owner;
+    this.readers = gold && red ? new Set([gold, red]) : undefined;
+    for (const watcher of this.watchers) {
+      const owner = identities.get(watcher)?.owner;
+      if (owner && active(watcher)) this.readers?.add(owner);
+    }
     this.match = new Match(this.settings, performance.now(), {
       name: this.name, gold: this.seats.gold!.name, red: this.seats.red!.name,
-    }, this.archive);
+    }, this.archive, this.readers);
     this.announce();
     this.tick();
   }
@@ -265,22 +302,32 @@ function validName(value: unknown, max: number): value is string {
   return typeof value === "string" && value.trim().length > 0 && value.length <= max && !/[\u0000-\u001f]/.test(value);
 }
 
-export function attachRooms(server: Server, graceMs = 60_000, network?: Lan | Online, archive = new ReplayArchive()) {
+export function attachRooms(server: Server, graceMs = 60_000, network?: Lan | Online, archive = new ReplayArchive(),
+    auth?: AuthApi) {
   const online = network instanceof Online ? network : undefined;
   const rooms = new Map<string, Room>();
   const lobby = new Set<WebSocket>();
   function list() {
     return [...rooms.values()].map(room => room.info);
   }
+  function ownSeat(socket: WebSocket) {
+    const owner = identities.get(socket)?.owner;
+    if (!owner) return;
+    for (const room of rooms.values()) {
+      const seat = room.ownSeat(owner);
+      if (seat) return seat;
+    }
+  }
   function changed() {
     if (!lobby.size) return;
     const updates = list();
-    for (const socket of lobby) send(socket, { type: "lobby", rooms: updates });
+    for (const socket of lobby) send(socket, { type: "lobby", rooms: updates, ownSeat: ownSeat(socket) });
   }
   const admitted = new WeakMap<IncomingMessage, Visitor>();
   const sockets: WebSocketServer = new WebSocketServer({
     server, path: "/api/room", maxPayload: 4096,
     verifyClient: ({ origin, req }: { origin: string; req: IncomingMessage }) => {
+      if (auth) return auth.allows(req, true) && !!auth.sessionReader(req)();
       if (!(network instanceof Online)) {
         return (!network || allowsLan(network, req)) && origin === "http://" + req.headers.host;
       }
@@ -294,6 +341,14 @@ export function attachRooms(server: Server, graceMs = 60_000, network?: Lan | On
   online?.monitor(sockets);
   sockets.on("connection", (socket, req) => {
     socket.on("error", () => socket.terminate());
+    if (auth) {
+      const read = auth.sessionReader(req);
+      const session = read();
+      if (!session) return socket.close(4401, "Sign in required");
+      identities.set(socket, { read, owner: session.account.id, name: session.account.displayName, sessionId: session.id });
+      // Run before admission and command listeners. Closing sockets cannot act.
+      socket.on("message", () => active(socket, true));
+    }
     const visitor = admitted.get(req);
     if (visitor) {
       visitor.sockets++;
@@ -318,20 +373,29 @@ export function attachRooms(server: Server, graceMs = 60_000, network?: Lan | On
       socket.close();
     }
     async function enter(input: Record<string, unknown>) {
+      const identity = identities.get(socket);
+      if (identity && input.sessionId !== undefined && input.sessionId !== identity.sessionId) {
+        return socket.close(4401, "Session changed");
+      }
       if (input.type === "lobby") {
         lobby.add(socket);
-        send(socket, { type: "lobby", rooms: list() });
+        send(socket, { type: "lobby", rooms: list(), ownSeat: ownSeat(socket) });
         return;
       }
       const code = typeof input.code === "string" ? input.code.trim().toUpperCase() : "";
       const room = rooms.get(code);
-      if (input.type === "resume") {
-        if (typeof input.token !== "string" || !room?.resume(socket, input.token)) {
+      if (input.type === "resume" || input.type === "rejoin") {
+        const ok = input.type === "rejoin" ? identity && room?.resume(socket)
+          : typeof input.token === "string" && !!input.token && room?.resume(socket, input.token);
+        if (!ok) {
           reject("This seat is no longer available or is open in another tab.");
         }
         return;
       }
-      if (!validName(input.player, 20)) return reject("Choose a display name of up to 20 characters.");
+      const player = identity?.name ?? input.player;
+      if (!validName(player, 20)) return reject("Choose a display name of up to 20 characters.");
+      const occupied = "You already have a multiplayer seat. Return to that war or leave it first.";
+      if (input.type !== "watch" && ownSeat(socket)) return reject(occupied);
       const password = input.password ?? "";
       if (typeof password !== "string" || password.length > 64) return reject("Invalid password.");
       if (input.type === "create") {
@@ -346,7 +410,8 @@ export function attachRooms(server: Server, graceMs = 60_000, network?: Lan | On
         if (online && password) online.passwordJobs++;
         try { check = await passwordCheck(password); }
         finally { if (online && password) online.passwordJobs--; }
-        if (socket.readyState !== WebSocket.OPEN) return;
+        if (!active(socket)) return;
+        if (ownSeat(socket)) return reject(occupied);
         if (full()) return reject("No more rooms available.");
         let key = roomCode();
         while (rooms.has(key)) key = roomCode();
@@ -358,7 +423,7 @@ export function attachRooms(server: Server, graceMs = 60_000, network?: Lan | On
             changed();
           }, archive);
         rooms.set(key, created);
-        created.join(socket, input.player.trim());
+        created.join(socket, player.trim());
         return;
       }
       if (!room || (input.type !== "join" && input.type !== "watch")) return reject("Room not found.");
@@ -372,12 +437,13 @@ export function attachRooms(server: Server, graceMs = 60_000, network?: Lan | On
         } finally { if (online) online.passwordJobs--; }
       }
       // Password verification may finish after another guest took the seat.
-      if (socket.readyState !== WebSocket.OPEN) return;
+      if (!active(socket)) return;
       if (rooms.get(code) !== room) return reject("This room has closed.");
       if (input.type === "watch") {
         if (online && room.info.spectators >= online.limits.spectators) return reject("No spectator seats available.");
         room.watch(socket);
-      } else if (!room.join(socket, input.player.trim())) reject("This room has no open seat.");
+      } else if (ownSeat(socket)) reject(occupied);
+      else if (!room.join(socket, player.trim())) reject("This room has no open seat.");
     }
     socket.once("message", (data, binary) => {
       clearTimeout(timeout);
@@ -387,8 +453,16 @@ export function attachRooms(server: Server, graceMs = 60_000, network?: Lan | On
       void enter(input).catch(() => reject("Unable to open the room."));
     });
   });
+  // Recheck idle sockets too. Auth changes trigger an immediate sweep, and
+  // the timer covers database changes from the CLI and natural expiry.
+  function checkConnections() {
+    for (const socket of sockets.clients) active(socket);
+  }
+  const sweep = auth && setInterval(checkConnections, 5000).unref();
   server.on("close", () => {
+    clearInterval(sweep);
     for (const room of rooms.values()) room.dispose();
     sockets.close();
   });
+  return checkConnections;
 }

@@ -77,15 +77,35 @@ registration omits the code field. Closed registration hides the link.
 - **Forgot password?** accepts a one-time recovery code issued by an administrator
   with `npm.cmd run accounts -- recover Keeper Rowan`.
 
-The preview fills in your multiplayer display name, which remains editable.
-Sign-in controls the preview interface only. Game requests, WebSockets and
-replays still use the existing access rules. The normal local, LAN and online
-commands leave the account interface and API disabled.
+In the preview the server requires a valid session for Practice, the multiplayer
+lobby, rooms, spectating and replay downloads. It supplies the player's display
+name from the account. The normal local, LAN and online commands leave the
+account interface and API disabled.
+
+#### Try account multiplayer
+
+1. Sign in with two different accounts in separate browser profiles. A regular
+   window and a private window also work. Two regular tabs share one account.
+2. Create a war as one player and join as the other. Each account can hold one
+   multiplayer seat across all rooms and devices. Practice and spectating remain
+   available. Room passwords still apply to guests and spectators.
+3. Close a player's tab during deployment. Within 60 seconds, open **Multiplayer**
+   as that player and choose **Rejoin war**. The private army and clock are still
+   on the server. Another browser cannot take over a connected seat. Refreshing
+   the original tab also checks that its reconnect ticket belongs to the account.
+4. Try signing out or revoking a session. Its sockets close and the ordinary
+   reconnect period starts. Leaving the room explicitly still concedes a live war.
+
+Practice games and their downloads belong to their creator. Multiplayer downloads
+require the replay key and an account that played in or was admitted to watch
+that war. A rematch starts a fresh list of participants. Account IDs, session
+IDs and credentials stay out of the exported file. Rooms and replay archives
+remain in memory and disappear on restart.
 
 The preview uses the CLI database and registration settings. Back up any existing
 test data before upgrading. Older releases cannot open the new schema. Use
 `npm.cmd run build` followed by `node --test dist/test/auth.test.js` to exercise
-the complete sign-in flow with temporary databases.
+sign-in, game access, seat ownership and replay permissions with temporary databases.
 
 All paths below start with `/api/auth/`. Send POSTs from the exact local origin
 printed on startup with `Content-Type: application/json`, `X-Crownfront: 1` and a
@@ -109,8 +129,11 @@ Regular sessions use a browser-session cookie and expire after an idle hour or
 12 hours total. Remembered sessions expire after seven idle days or 30 days total.
 Activity is recorded at most once per minute. Visible tabs check for revocation
 on focus and every minute. Idle checks send `X-Crownfront-Passive: 1` so they
-do not extend the session. Signed-in forms send the current session ID in
-`X-Crownfront-Session` to detect a changed cookie in another tab.
+do not extend the session. Signed-in forms and game requests send the current
+session ID in `X-Crownfront-Session` to detect a changed cookie in another tab.
+Room sockets check the cookie on upgrade and compare the first message's
+session ID with that connection. Incoming actions and outgoing updates recheck
+the session. Idle connections are checked every five seconds.
 The preview permits two simultaneous
 password operations and throttles bursts globally and per sign-in name.
 

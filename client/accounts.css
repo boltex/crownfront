@@ -66,6 +66,9 @@ html:has(.signed-out) { scrollbar-gutter: auto }
 }
 .account-foot button { margin-left: 4px }
 #account-button { color: var(--brass) }
+#rejoin-war { margin: 0 0 14px; color: var(--brass) }
+#rejoin-war:disabled { opacity: 1; color: var(--muted) }
+#player-name:read-only, #host-name:read-only { color: var(--brass); border-style: dashed }
 #account-button:hover { color: var(--paper) }
 #account-button svg { display: block; width: 21px; height: 21px }
 #account-button span { max-width: 12ch; overflow: hidden; text-overflow: ellipsis }

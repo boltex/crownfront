@@ -20,7 +20,7 @@ function setCookie(res: ServerResponse, token: string, remember = false) {
 
 type Reply = (status: number, data: unknown) => void;
 
-// Opt-in local API. Game authorization is a separate stage.
+// Opt-in local API shared by the browser, game requests and room upgrades.
 // Never trust a Host header to determine which origin is allowed to sign in.
 export class AuthApi {
   private accounts: Accounts;
@@ -32,6 +32,20 @@ export class AuthApi {
   constructor(db: DatabaseSync, private mode: Registration) {
     this.accounts = new Accounts(db, mode);
     this.sessions = new Sessions(db);
+  }
+
+  allows(req: IncomingMessage, requireOrigin = false) {
+    const host = "127.0.0.1:" + req.socket.localPort;
+    const origin = req.headers.origin;
+    return req.socket.remoteAddress === "127.0.0.1" && req.headers.host === host &&
+      (origin === "http://" + host || (!requireOrigin && origin === undefined));
+  }
+
+  // Retain only the cookie value for long-lived socket checks. Never accept
+  // an account identifier or a session ID as proof of identity.
+  sessionReader(req: IncomingMessage) {
+    const token = readCookie(req.headers.cookie);
+    return (touch = false) => this.sessions.current(token, touch);
   }
 
   // One loopback client pool, plus a smaller case-insensitive login budget
@@ -48,13 +62,11 @@ export class AuthApi {
   }
 
   async handle(req: IncomingMessage, res: ServerResponse, input: unknown, reply: Reply) {
-    const host = "127.0.0.1:" + req.socket.localPort;
     const origin = req.headers.origin;
     const denied = () => reply(401, { error: "Sign in required." });
     const bad = () => reply(400, { error: "Invalid account request." });
     const missing = () => reply(404, { error: "Unknown account operation." });
-    if (req.socket.remoteAddress !== "127.0.0.1" || req.headers.host !== host ||
-        (origin !== undefined && origin !== "http://" + host)) {
+    if (!this.allows(req)) {
       return reply(403, { error: "Use the local Crownfront address." });
     }
     const token = readCookie(req.headers.cookie);

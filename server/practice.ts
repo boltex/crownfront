@@ -31,7 +31,8 @@ export class Practice {
   private readonly recorder: WarRecorder;
 
   constructor(debug = false, now = 0, private readonly random = Math.random, settings: WarSettings = DEFAULT_SETTINGS,
-    opponent: keyof typeof opponents | Opponent = "easy", private readonly playerSide: Side = "gold", archive?: ReplayArchive) {
+    opponent: keyof typeof opponents | Opponent = "easy", private readonly playerSide: Side = "gold", archive?: ReplayArchive,
+    owner?: string) {
     this.debug = debug;
     this.opponent = typeof opponent === "string" ? opponents[opponent] : opponent;
     this.difficulty = typeof opponent === "string" ? opponent : "custom";
@@ -40,7 +41,7 @@ export class Practice {
     this.recorder = new WarRecorder(settings, {
       mode: "practice", name: "Practice",
       players: playerSide === "gold" ? { gold: human, red: computer } : { gold: computer, red: human },
-    }, archive);
+    }, archive, owner ? new Set([owner]) : undefined);
     this.battle = opening(settings);
     this.placementEnds = this.deploy(now);
   }

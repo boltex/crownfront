@@ -12,7 +12,7 @@ const gameVersion: string = JSON.parse(readFileSync(new URL("../../package.json"
 // One archive per server, independent of expiring sessions and room rematches.
 // Reads are detached. Neither its IDs nor its contents go into live messages.
 export class ReplayArchive {
-  private wars = new Map<string, { war: Replay | Buffer; key: string }>();
+  private wars = new Map<string, { war: Replay | Buffer; key: string; readers?: ReadonlySet<string> }>();
   private bytes = 0;
 
   constructor(readonly limits?: { archiveBytes: number; recordingBytes: number }) {}
@@ -28,20 +28,24 @@ export class ReplayArchive {
   // that ID, the room code and the credentials that restore a player's seat.
   key(id: string) { return this.wars.get(id)?.key; }
 
-  download(key: string) {
+  download(key: string, accountId?: string) {
     for (const entry of this.wars.values()) {
-      if (entry.key === key) return Buffer.isBuffer(entry.war) ? entry.war : JSON.stringify(entry.war);
+      if (entry.key !== key) continue;
+      if (entry.readers ? !accountId || !entry.readers.has(accountId) : accountId !== undefined) return;
+      return Buffer.isBuffer(entry.war) ? entry.war : JSON.stringify(entry.war);
     }
   }
 
-  save(war: Replay) {
+  save(war: Replay, readers?: ReadonlySet<string>) {
     this.remove(war.id);
     const data = this.limits ? Buffer.from(JSON.stringify(war)) : war;
     if (Buffer.isBuffer(data) && this.limits) {
       if (data.length > Math.min(this.limits.archiveBytes, this.limits.recordingBytes)) return;
       this.bytes += data.length;
     }
-    this.wars.set(war.id, { war: data, key: randomUUID() });
+    // The room can admit new spectators after the result. Its per-war set
+    // stays in memory and is never serialized into a shareable replay.
+    this.wars.set(war.id, { war: data, key: randomUUID(), readers });
     while (this.wars.size > 64 || this.bytes > (this.limits?.archiveBytes ?? Infinity)) {
       this.remove(this.wars.keys().next().value!);
     }
@@ -68,7 +72,8 @@ export class WarRecorder {
   private skipped = 0;
   private completedId?: string;
 
-  constructor(private settings: WarSettings, private info: ReplayInfo, private archive = new ReplayArchive()) {
+  constructor(private settings: WarSettings, private info: ReplayInfo, private archive = new ReplayArchive(),
+      private readers?: ReadonlySet<string>) {
     this.settings = structuredClone(settings);
     this.info = structuredClone(info);
   }
@@ -129,6 +134,6 @@ export class WarRecorder {
       startedAt: this.startedAt, finishedAt: new Date().toISOString(), settings: this.settings,
       turns: this.turns.map(turn => Buffer.isBuffer(turn) ? JSON.parse(turn.toString()) : turn),
       end: structuredClone(end),
-    });
+    }, this.readers);
   }
 }

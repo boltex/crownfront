@@ -1,5 +1,6 @@
 import type { Replay } from "../shared/replay.js";
 import { readReplay } from "./read-replay.js";
+import { gameRequest } from "./access.js";
 
 const el = (id: string) => document.getElementById(id)!;
 
@@ -7,7 +8,7 @@ export async function requestReplay(key: string, button: HTMLButtonElement, watc
   button.disabled = true;
   el("alert").textContent = "";
   try {
-    const response = await fetch("/api/replay", {
+    const response = await gameRequest("/api/replay", {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key }),
     });
     if (!response.ok) {
