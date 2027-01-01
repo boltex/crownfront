@@ -445,3 +445,130 @@ test("sign-in errors are generic and changing case cannot evade the login budget
   }
   assert.equal((await login(admin)).status, 429);
 });
+
+async function adminPreview(t: TestContext) {
+  const app = await start(t);
+  const operator = await app.api("login", { username: admin, password });
+  const headers = { "x-crownfront-session": operator.data.session.id };
+  const manage = (change?: object) => app.api("admin", change && { password, ...change }, operator.cookie, headers);
+  return { ...app, manage, operator };
+}
+
+test("only a current administrator can inspect players or confirm a change", async t => {
+  const { login, api, operator, manage } = await adminPreview(t);
+  const player = await login(username);
+  const change = { action: "suspend", player: username };
+  assert.equal((await api("admin")).status, 401);
+  assert.equal((await api("admin", undefined, player)).status, 403);
+  assert.equal((await api("admin", { ...change, password, role: "admin" }, player)).status, 403);
+  assert.equal((await api("admin", undefined, operator.cookie, { "x-crownfront-session": "stale" })).status, 401);
+  assert.equal((await manage({ ...change, password: changed })).status, 400);
+  assert.equal((await manage({ action: "delete", player: username })).status, 400);
+  for (const action of ["suspend", "restore", "sign-out", "recover"]) {
+    assert.equal((await manage({ action, player: admin.toLowerCase() })).status, 400);
+  }
+  const directory = await manage();
+  assert.equal(directory.status, 200);
+  assert.deepEqual(directory.data.players.map((p: { username: string }) => p.username), [username]);
+  assert.equal(directory.data.players[0].sessions.length, 1);
+  assert.doesNotMatch(JSON.stringify(directory.data), /password|token|account_id|code_hash|argon2/i);
+  await api("logout", {}, operator.cookie);
+  assert.equal((await manage(change)).status, 401);
+});
+
+test("suspension disconnects a deployed player, blocks Practice and clears outstanding recovery codes",
+    { timeout: 10000 }, async t => {
+  const { login, api, game, room, manage } = await adminPreview(t);
+  const cookie = await login(username);
+  const peer = await login("Robin");
+  const practice = await (await game(cookie, "practice", {})).json() as View;
+  const host = await room(cookie, createWar);
+  const { code } = await host.read("seat");
+  await host.read("room");
+  const guest = await room(peer, { type: "join", code });
+  await guest.read("seat");
+  for (const client of [host, guest]) await client.read("room");
+  guest.send({ type: "ready", ready: true, revision: 1 });
+  for (const client of [host, guest]) await client.read("room");
+  host.send({ type: "start", revision: 1 });
+  for (const client of [host, guest]) {
+    await client.read("room");
+    await client.read("state");
+  }
+  const reset = await manage({ action: "recover", player: username });
+  assert.match(reset.data.code, /^RESET-/);
+  const closed = once(host.socket, "close");
+  assert.equal((await manage({ action: "suspend", player: username })).status, 200);
+  assert.equal((await closed)[0], 4401);
+  assert.equal((await guest.read("room")).info.seats.gold?.online, false);
+  assert.equal((await game(cookie, "practice/" + practice.id)).status, 401);
+  assert.equal((await api("login", { username, password })).status, 401);
+  assert.equal((await manage({ action: "recover", player: username })).status, 400);
+  assert.equal((await manage({ action: "restore", player: username })).status, 200);
+  assert.equal((await manage({ action: "restore", player: username })).status, 400);
+  assert.equal((await api("reset-password", { code: reset.data.code, newPassword: changed })).status, 400);
+  assert.equal((await api("session", undefined, cookie)).data.session, null);
+  const fresh = await api("login", { username, password });
+  assert.equal((await game(fresh.cookie, "practice/" + practice.id)).status, 200);
+  const restored = await room(fresh.cookie, { type: "rejoin", code });
+  assert.equal((await restored.read("seat")).side, "gold");
+  await restored.read("room");
+  assert.equal((await restored.read("state")).view.phase, "deployment");
+});
+
+test("administrative session revocation respects the target player and leaves sign-in available", async t => {
+  const { login, api, manage, room } = await adminPreview(t);
+  const me = await login(username);
+  const second = await api("login", { username, password, remember: true });
+  const another = await login("Another");
+  const user = await room(second.cookie, { type: "lobby" });
+  await user.read("lobby");
+  const command = { action: "revoke-session", player: username, sessionId: second.data.session.id };
+  assert.equal((await manage({ ...command, player: "Another" })).status, 400);
+  const closed = once(user.socket, "close");
+  assert.equal((await manage(command)).status, 200);
+  assert.equal((await closed)[0], 4401);
+  assert.equal((await api("sessions", undefined, me)).data.sessions.length, 1);
+  assert.equal((await manage({ action: "sign-out", player: username })).status, 200);
+  assert.equal((await api("sessions", undefined, me)).status, 401);
+  assert.equal((await api("sessions", undefined, another)).status, 200);
+  assert.equal((await api("login", { username, password })).status, 200);
+});
+
+test("the administrator sees each invitation code only once and can revoke pending invitations", async t => {
+  const { manage, api } = await adminPreview(t);
+  const issued = await manage({ action: "invite" });
+  assert.match(issued.data.code, /^CF-/);
+  const list = await manage();
+  assert.equal(list.data.invitations[0].status, "pending");
+  assert.ok(!JSON.stringify(list.data).includes(issued.data.code));
+  const revoke = { action: "revoke-invitation", invitationId: issued.data.id };
+  assert.equal((await manage(revoke)).status, 200);
+  assert.equal((await manage(revoke)).status, 400);
+  assert.equal((await api("register", { username, password, code: issued.data.code })).status, 400);
+  assert.equal((await manage()).data.invitations[0].status, "revoked");
+  const fresh = await manage({ action: "invite" });
+  assert.equal((await api("register", { username, password, code: fresh.data.code })).status, 201);
+  assert.equal((await manage()).data.invitations[0].usedBy, username);
+});
+
+test("operator commands recheck authority during password verification and omit expired sessions", async t => {
+  const { accounts, sessions, advance } = await fixture(t);
+  const token = await sessions.login(username, password);
+  assert.ok(token);
+  const change = { action: "suspend", player: username } as const;
+  await assert.rejects(accounts.players(username, password), /administrator/);
+  await assert.rejects(accounts.manage(username, password, change), /administrator/);
+  const adminToken = await sessions.login(admin, password);
+  assert.ok(adminToken);
+  const pending = accounts.manage(admin, password, change, () => !!sessions.current(adminToken));
+  sessions.logout(adminToken);
+  await assert.rejects(pending, /session ended/);
+  assert.equal((await accounts.players(admin, password))[0]!.sessions.length, 1);
+  advance(sessionLimits.normal.idle);
+  assert.equal((await accounts.players(admin, password))[0]!.sessions.length, 0);
+  await accounts.manage(admin, password, change);
+  assert.equal((await accounts.players(admin, password))[0]!.status, "suspended");
+  await accounts.manage(admin, password, { action: "restore", player: username });
+  assert.equal((await accounts.players(admin, password))[0]!.status, "active");
+});

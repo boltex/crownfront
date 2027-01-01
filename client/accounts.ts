@@ -1,4 +1,5 @@
 import { useAccount } from "./access.js";
+import { administration } from "./administration.js";
 
 // Loaded only by the loopback account preview. The game starts after the
 // browser has returned its HttpOnly cookie to the session endpoint.
@@ -38,10 +39,10 @@ function leave(message: string) {
 async function request<T>(path: string, body?: object, passive = false): Promise<T> {
   const headers = new Headers();
   if (passive) headers.set("X-Crownfront-Passive", "1");
+  if (current) headers.set("X-Crownfront-Session", current.id);
   if (body) {
     headers.set("Content-Type", "application/json");
     headers.set("X-Crownfront", "1");
-    if (current) headers.set("X-Crownfront-Session", current.id);
   }
   const response = await fetch("/api/auth/" + path, {
     method: body ? "POST" : "GET", headers, body: JSON.stringify(body),
@@ -206,6 +207,7 @@ async function showAccount(notice = "") {
   panel.innerHTML = `${closeButton}
     <h1 id="panel-title" tabindex="-1"></h1>
     <p class="account-role">${account.role === "admin" ? "Administrator" : "Player"}</p>
+    ${account.role === "admin" ? '<button class="secondary" id="manage-players">Account administration</button>' : ""}
     <div class="account-row">
       <button id="change-password">Change password</button>
       <button id="sign-out">Sign out</button>
@@ -220,6 +222,7 @@ async function showAccount(notice = "") {
   panel.querySelector('[role="status"]')!.textContent = notice;
   panel.querySelector<HTMLButtonElement>(".account-close")!.onclick = () => panel.close();
   panel.querySelector<HTMLButtonElement>("#change-password")!.onclick = () => showForm("change-password");
+  panel.querySelector("#manage-players")?.addEventListener("click", () => administration(panel, request, showAccount));
   const logout = panel.querySelector<HTMLButtonElement>("#sign-out")!;
   const all = panel.querySelector<HTMLButtonElement>("#sign-out-all")!;
   logout.onclick = () => signOut(logout);

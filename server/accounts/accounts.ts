@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { write } from "../database/database.js";
-import { availableInvitation, issueInvitation, listInvitations, revokeInvitation } from "./invitations.js";
+import { availableInvitation, issueInvitation, listInvitations } from "./invitations.js";
 import { hashPassword, verifyPassword } from "./passwords.js";
-import { codeDigest, newCode } from "./codes.js";
+import type { AdminChange } from "../../shared/admin.js";
+import { AdminError, applyAdminChange, issueRecovery, listPlayers } from "./administration.js";
 
 export type Registration = "closed" | "invite" | "open";
 export function registrationMode(value = "invite"): Registration {
@@ -79,11 +80,11 @@ export class Accounts {
   private async asAdmin<T>(name: string, password: string, action: (id: string, now: number) => T) {
     const info = this.db.prepare("SELECT id, password_hash FROM accounts WHERE username = ?").get(name);
     const denied = "Active administrator credentials required.";
-    if (!info || !await verifyPassword(password, String(info.password_hash))) throw new Error(denied);
+    if (!info || !await verifyPassword(password, String(info.password_hash))) throw new AdminError(denied);
     return write(this.db, () => {
       const admin = this.db.prepare(`SELECT id FROM accounts WHERE id = ? AND password_hash = ?
         AND role = 'admin' AND status = 'active'`).get(info.id!, info.password_hash!);
-      if (!admin) throw new Error(denied);
+      if (!admin) throw new AdminError(denied);
       return action(String(admin.id), this.now());
     });
   }
@@ -97,24 +98,23 @@ export class Accounts {
   }
 
   revoke(admin: string, password: string, invitationId: number) {
-    return this.asAdmin(admin, password, (_, now) => revokeInvitation(this.db, invitationId, now));
+    return this.manage(admin, password, { action: "revoke-invitation", invitationId });
   }
 
-  // The operator verifies the player's identity privately before issuing a
-  // code. Reissuing replaces the old code and never discloses the password.
   recoveryCode(admin: string, password: string, player: string) {
     checkUsername(player);
+    return this.asAdmin(admin, password, (id, now) => issueRecovery(this.db, id, player, now));
+  }
+
+  players(admin: string, password: string) {
+    return this.asAdmin(admin, password, (_, now) => listPlayers(this.db, now));
+  }
+
+  manage(admin: string, password: string, change: AdminChange, sessionValid?: () => boolean) {
     return this.asAdmin(admin, password, (id, now) => {
-      const target = this.db.prepare(`SELECT id FROM accounts
-        WHERE username = ? AND role = 'player' AND status = 'active'`).get(player);
-      if (!target) throw new Error("An active player account is required.");
-      const code = newCode("RESET");
-      const expiresAt = now + 15 * 60_000;
-      this.db.prepare(`INSERT INTO recovery_codes(account_id, code_hash, created_by, expires_at)
-        VALUES (?, ?, ?, ?) ON CONFLICT(account_id) DO UPDATE SET code_hash = excluded.code_hash,
-        created_by = excluded.created_by, expires_at = excluded.expires_at`)
-        .run(target.id!, codeDigest(code), id, expiresAt);
-      return { code, expiresAt };
+      // A browser session could be revoked while the password is being checked.
+      if (sessionValid && !sessionValid()) throw new AdminError("Administrator session ended.");
+      return applyAdminChange(this.db, id, now, change);
     });
   }
 }

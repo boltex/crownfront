@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import type { InvitationSummary } from "../../shared/admin.js";
 import { codeDigest, newCode } from "./codes.js";
 
 const lifetime = 7 * 24 * 60 * 60 * 1000;
@@ -21,7 +22,7 @@ export function availableInvitation(db: DatabaseSync, code: string, now: number)
 export function revokeInvitation(db: DatabaseSync, id: number, now: number) {
   const result = db.prepare(`UPDATE invitations SET revoked_at = ? WHERE id = ?
     AND expires_at > ? AND used_at IS NULL AND revoked_at IS NULL`).run(now, id, now);
-  if (!result.changes) throw new Error("No pending invitation with that ID.");
+  return !!result.changes;
 }
 
 export function listInvitations(db: DatabaseSync, now: number) {
@@ -30,5 +31,5 @@ export function listInvitations(db: DatabaseSync, now: number) {
     WHEN i.revoked_at IS NOT NULL THEN 'revoked' WHEN i.expires_at <= ? THEN 'expired'
     ELSE 'pending' END AS status
     FROM invitations i JOIN accounts creator ON creator.id = i.created_by
-    LEFT JOIN accounts player ON player.id = i.used_by ORDER BY i.id DESC`).all(now);
+    LEFT JOIN accounts player ON player.id = i.used_by ORDER BY i.id DESC`).all(now) as InvitationSummary[];
 }

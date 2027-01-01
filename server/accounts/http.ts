@@ -5,6 +5,7 @@ import { record } from "../player.js";
 import { Accounts, RegistrationError, type Registration } from "./accounts.js";
 import { validPassword } from "./passwords.js";
 import { Sessions, sessionLimits } from "./sessions.js";
+import { AdminError, overview, parseAdminChange } from "./administration.js";
 
 const cookieName = "__Host-crownfront";
 function readCookie(header = "") {
@@ -29,7 +30,7 @@ export class AuthApi {
   private budget = new Bucket(16, 1 / 4);
   private jobs = 0;
 
-  constructor(db: DatabaseSync, private mode: Registration) {
+  constructor(private db: DatabaseSync, private mode: Registration) {
     this.accounts = new Accounts(db, mode);
     this.sessions = new Sessions(db);
   }
@@ -71,6 +72,14 @@ export class AuthApi {
     }
     const token = readCookie(req.headers.cookie);
     const path = req.url;
+    const admin = path === "/api/auth/admin";
+    const operator = admin ? this.sessions.current(token) : undefined;
+    if (admin) {
+      if (!operator) return denied();
+      if (operator.account.role !== "admin") return reply(403, { error: "Administrator access required." });
+      if (req.headers["x-crownfront-session"] !== operator.id) return denied();
+      if (req.method === "GET") return reply(200, overview(this.db, Date.now()));
+    }
     if (req.method === "GET") {
       if (path === "/api/auth/session") {
         // An idle tab can detect revocation without prolonging the session.
@@ -115,7 +124,7 @@ export class AuthApi {
     const register = path === "/api/auth/register";
     const change = path === "/api/auth/change-password";
     const reset = path === "/api/auth/reset-password";
-    if (!login && !register && !change && !reset) return missing();
+    if (!login && !register && !change && !reset && !admin) return missing();
     if ((login || register) && (typeof username !== "string" || username.length > 20)) return bad();
     if (remember !== undefined && typeof remember !== "boolean") return bad();
     if (code !== undefined && typeof code !== "string") return bad();
@@ -125,6 +134,19 @@ export class AuthApi {
     }
     this.jobs++;
     try {
+      if (operator) {
+        const operation = parseAdminChange(input);
+        if (!operation || typeof password !== "string") return bad();
+        try {
+          const result = await this.accounts.manage(operator.account.username, password, operation,
+            () => this.sessions.current(token, false)?.id === operator.id);
+          return reply(200, result);
+        } catch (error) {
+          if (!(error instanceof AdminError)) throw error;
+          if (!this.sessions.current(token, false)) return denied();
+          return reply(400, { error: error.message });
+        }
+      }
       if (login) {
         if (typeof password !== "string") return bad();
         const fresh = await this.sessions.login(String(username), password, remember, token);

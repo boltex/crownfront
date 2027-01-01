@@ -49,6 +49,10 @@ commands require the administrator's account password.
 | `status` | Show the database path, schema version, registration mode and account count. |
 | `revoke Keeper 1` | Revoke pending invitation number 1. |
 | `recover Keeper Rowan` | Issue a single-use reset code for active player Rowan after verifying their identity. |
+| `players Keeper` | List players, status, active session count and last sign-in. |
+| `sign-out Keeper Rowan` | Sign Rowan out on every device. The player can sign back in immediately. |
+| `suspend Keeper Rowan` | Block sign-in and invalidate all of Rowan's sessions and recovery codes. |
+| `restore Keeper Rowan` | Allow a suspended player to sign in again. Old sessions and recovery codes stay invalid. |
 | `backup data/snapshot.sqlite` | Save a consistent snapshot to a new file without upgrading the source. |
 | `--help` | Show all available commands. |
 
@@ -75,12 +79,33 @@ registration omits the code field. Closed registration hides the link.
   review active sessions and sign out one or all browsers. To test revocation,
   sign in with a second browser profile. Tabs in one profile share a cookie.
 - **Forgot password?** accepts a one-time recovery code issued by an administrator
-  with `npm.cmd run accounts -- recover Keeper Rowan`.
+  from the account menu or with `npm.cmd run accounts -- recover Keeper Rowan`.
 
 In the preview the server requires a valid session for Practice, the multiplayer
 lobby, rooms, spectating and replay downloads. It supplies the player's display
 name from the account. The normal local, LAN and online commands leave the
 account interface and API disabled.
+
+#### Account administration
+
+Sign in as the administrator, select your name in the top bar and choose
+**Account administration**. Each change requires your administrator password.
+Select **Refresh** to see recent sign-ins and changes from other windows.
+
+- In **Players**, search by username and expand a player to see their last
+  sign-in and current sessions. Sign out one browser or all devices. Suspending
+  a player also blocks new sign-ins and cancels pending recovery codes.
+  **Restore access** allows a fresh sign-in. These actions apply only to players.
+- To help a player who forgot their password, verify their identity privately,
+  then choose **Recovery code**. Share the code privately within 15 minutes.
+- In **Invitations**, create a single-use invitation, check who used one,
+  or revoke a pending invitation. Copy each new code before leaving the dialog.
+  The list cannot retrieve a previously issued code.
+
+Browser changes close affected room and lobby sockets immediately. Changes
+made with the CLI are detected on the next action, update or five-second
+session check. Normal disconnect rules apply. The war clock continues and the
+seat stays reserved for 60 seconds. Suspension does not award an instant victory.
 
 #### Try account multiplayer
 
@@ -118,6 +143,8 @@ codes and session secrets out of URLs, command arguments and browser storage.
 | POST `register` | `username`, `password`, and `code` in invite mode. Sign in separately. |
 | POST `login` | `username`, `password`, optional boolean `remember`. Rotates this browser's cookie. |
 | GET `sessions` | Active sessions for the signed-in account, with a flag for the current device |
+| GET `admin` | Player directory, session summaries and invitation history for an active administrator |
+| POST `admin` | Administrator password and an action from the [administration types](shared/admin.ts) |
 | POST `revoke` | `id` from the device list. Other accounts' sessions cannot be revoked. |
 | POST `logout` or `logout-all` | Sign out this device or all devices |
 | POST `change-password` | `password` and `newPassword` while signed in |
@@ -131,6 +158,7 @@ Activity is recorded at most once per minute. Visible tabs check for revocation
 on focus and every minute. Idle checks send `X-Crownfront-Passive: 1` so they
 do not extend the session. Signed-in forms and game requests send the current
 session ID in `X-Crownfront-Session` to detect a changed cookie in another tab.
+Both administrator routes require that header.
 Room sockets check the cookie on upgrade and compare the first message's
 session ID with that connection. Incoming actions and outgoing updates recheck
 the session. Idle connections are checked every five seconds.

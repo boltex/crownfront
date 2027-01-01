@@ -16,7 +16,7 @@ function digest(token: string) {
 
 // Keep expiry checks identical for lookup, listing and housekeeping. Even
 // active devices must sign in again at the absolute deadline.
-const expired = `(expires_at <= ? OR last_seen_at +
+export const expiredSessionSql = `(expires_at <= ? OR last_seen_at +
   CASE remembered WHEN 1 THEN ${sessionLimits.remembered.idle} ELSE ${sessionLimits.normal.idle} END <= ?)`;
 
 export class Sessions {
@@ -38,7 +38,7 @@ export class Sessions {
       const updated = this.db.prepare(`UPDATE accounts SET last_login_at = ?
         WHERE id = ? AND password_hash = ? AND status = 'active'`).run(now, row.id!, row.password_hash!);
       if (!updated.changes) return;
-      this.db.prepare("DELETE FROM sessions WHERE " + expired).run(now, now);
+      this.db.prepare("DELETE FROM sessions WHERE " + expiredSessionSql).run(now, now);
       if (replace) this.logout(replace);
       const token = randomBytes(32).toString("base64url");
       const limits = remember ? sessionLimits.remembered : sessionLimits.normal;
@@ -55,7 +55,7 @@ export class Sessions {
     const now = this.now();
     const row = this.db.prepare(`SELECT s.id, account_id, username, display_name, role, last_seen_at, expires_at
       FROM sessions s JOIN accounts a ON a.id = s.account_id
-      WHERE token_hash = ? AND a.status = 'active' AND NOT ${expired}`).get(digest(token), now, now);
+      WHERE token_hash = ? AND a.status = 'active' AND NOT ${expiredSessionSql}`).get(digest(token), now, now);
     if (!row) return;
     // Polling must not force a disk write on every request.
     if (touch && now - Number(row.last_seen_at) >= 60_000) {
@@ -73,7 +73,7 @@ export class Sessions {
     if (!session) return;
     const now = this.now();
     const rows = this.db.prepare(`SELECT id, created_at, last_seen_at, expires_at, remembered
-      FROM sessions WHERE account_id = ? AND NOT ${expired} ORDER BY last_seen_at DESC`)
+      FROM sessions WHERE account_id = ? AND NOT ${expiredSessionSql} ORDER BY last_seen_at DESC`)
       .all(session.account.id, now, now);
     return rows.map(row => ({
       id: row.id, current: row.id === session.id, remembered: !!row.remembered,

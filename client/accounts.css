@@ -78,6 +78,30 @@ html:has(.signed-out) { scrollbar-gutter: auto }
 #account-panel .account-row { border-block-start: 1px solid var(--line); padding-block: 12px }
 #account-panel .device-list { font-size: 14px }
 #account-panel .device-list button { text-decoration: underline; text-underline-offset: 3px }
+#manage-players { margin: 0 0 18px; min-height: 40px }
+#account-panel:has(.administration) { width: min(94%, 540px) }
+#account-panel:has(.administration) h1 { margin-inline: 16px; font-size: 28px }
+.administration .admin-menu, .admin-actions, .admin-entry {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px;
+}
+.admin-menu { margin-bottom: 16px; border-bottom: 1px solid var(--line) }
+.admin-menu button:last-child { margin-left: auto }
+.account-card .admin-menu button[aria-pressed="true"] {
+  color: var(--paper); border-bottom: 2px solid var(--brass); margin-bottom: -1px;
+}
+.administration [role="status"]:not(:empty) { margin: 0 0 14px }
+.administration .primary { margin-bottom: 14px }
+.administration details { margin-top: 10px; border: 1px solid var(--line); border-radius: 4px; padding: 0 14px }
+.administration details[open] { background: #071b1c75; padding-bottom: 12px }
+.administration summary { cursor: pointer; padding: 12px 0; overflow-wrap: anywhere }
+.administration summary::marker { color: var(--brass) }
+.administration summary span { display: inline-block; font-size: 13px; color: var(--muted); margin-left: 10px }
+.administration summary .suspended, .administration button.suspend:not(.primary) { color: var(--red) }
+.admin-entry { border-top: 1px solid var(--line); padding: 12px 0; justify-content: space-between; font-size: 14px }
+.admin-entry div { overflow-wrap: anywhere }
+.admin-actions { justify-content: space-between; border-top: 1px solid var(--line); padding-top: 10px }
+.account-card .admin-entry button:not(.primary) { text-decoration: underline; text-underline-offset: 3px }
+.administration input[readonly] { font-family: monospace; margin: 0 0 8px }
 @media (max-width: 990px) {
   #auth-screen { grid-template-columns: 50% 50% }
   .account-card { padding: 32px 28px 24px }
