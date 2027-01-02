@@ -123,6 +123,27 @@ The local account tools upgrade to **schema 4**. Back up existing databases
 before first use. For a deployed server, read the
 [offline migration notes](deploy/ACCOUNTS.md#schema-4-rehearsal) before updating.
 
+### Leaderboard and player profiles
+
+Sign in and choose **Leaderboard** beside **Ranked war**. Select a name to
+open a player's profile. **My profile** stays at the top of every page.
+You can also open **My ranked profile** from your account menu.
+
+Only completed, scored ranked wars count. Active players appear after one
+such war, in a provisional section until their fifth. The leaderboard then
+orders them by Elo. Tied players share a rank and appear alphabetically.
+For example, two players tied for first are followed by third place.
+Suspended accounts are hidden until restored. Use **Refresh** for the latest
+standings. Practice and casual play never change these records.
+
+Profiles show current and peak Elo, rank, wins, losses, draws, win rate
+(wins divided by all ranked wars), longest war in turns and largest single
+advance in columns. Only you can see your favourite unit, Kings revived,
+coins stolen and Ghost possessions. Favourite means most individual units
+recruited across ranked wars, with alphabetical ties. A pair of Wolves
+counts as two. These numbers come from the saved summaries, independently
+of the temporary replay archive.
+
 ### Registration
 
 `CROWNFRONT_REGISTRATION` controls local player registration. The default
@@ -446,6 +467,8 @@ The player view omits health, damage values and advance previews of army behavio
 | `client/viewer.ts`      | Local replay controls, playback clock and turn report                                                |
 | `server/match.ts`      | In-memory two-player war with private commands, shared deadlines and playback                         |
 | `server/rooms.ts`      | Lobby, ranked matchmaking, WebSocket rooms, admission, seat recovery, deadlines and casual rematches   |
+| `server/standings.ts`  | Ranked leaderboard, provisional placement, public and personal records                               |
+| `client/standings.ts`  | Leaderboard and ranked player profile dialogs                                                        |
 | `server/network.ts`    | LAN address selection and subnet checks for HTTP and WebSocket connections                            |
 | `server/online.ts`     | HTTPS proxy checks, per-address budgets, connection limits and WebSocket heartbeats                     |
 | `client/lobby.ts`      | War list, settings preview, waiting room and spectator controls                                        |

@@ -5,6 +5,7 @@ import { eloChange } from "../server/elo.js";
 import { Match } from "../server/match.js";
 import { ReplayArchive } from "../server/replay.js";
 import { WarResults, type Outcome } from "../server/results.js";
+import { leaderboard, profile } from "../server/standings.js";
 import { createUnit } from "../shared/deployment.js";
 import { DEFAULT_SETTINGS, stalemateLimit } from "../shared/settings.js";
 
@@ -28,6 +29,79 @@ test("Elo transfers equal and opposite points for wins, upsets and draws", () =>
   assert.deepEqual(eloChange(1400, 1200, "red"), { gold: -24, red: 24 });
   assert.deepEqual(eloChange(1400, 1200, null), { gold: -8, red: 8 });
   assert.deepEqual(eloChange(1600, 1200, "red"), { gold: -29, red: 29 });
+});
+
+test("standings separate provisional players and share places across pages without exposing account IDs", t => {
+  const { db } = fixture(t);
+  const viewer = { id: "a", displayName: "testa" };
+  const add = db.prepare("INSERT INTO accounts (id, username, display_name, password_hash, created_at) VALUES (?, ?, ?, 'unused', 0)");
+  const score = db.prepare("INSERT INTO ratings VALUES (?, ?, ?, ?, 0, 0)");
+  for (let i = 0; i < 22; i++) {
+    const name = "Recruit" + String(i).padStart(2, "0");
+    add.run(name, name, name);
+    const rating = i < 2 ? 1400 : i <= 20 ? 1250 : 1100;
+    score.run(name, rating, rating, 5);
+  }
+  score.run("a", 1500, 1500, 4);
+  score.run("b", 1501, 1501, 6);
+  db.exec("UPDATE accounts SET status = 'suspended' WHERE id = 'b'");
+  const board = leaderboard(db, viewer, 1);
+  assert.equal(board.total, 23);
+  assert.equal(board.pages, 2);
+  assert.equal(board.me.rank, null);
+  assert.deepEqual(board.players.slice(0, 3).map(p => p.rank), [1, 1, 3]);
+  assert.equal(board.players[0]!.name, "Recruit00");
+  const last = leaderboard(db, viewer, 99);
+  assert.equal(last.page, 2);
+  assert.deepEqual(last.players.map(p => p.rank), [3, 22, null]);
+  assert.equal(last.players[0]!.name, "Recruit20");
+  assert.deepEqual({ ...last.players[2] }, board.me);
+  assert.equal(profile(db, viewer, "testb"), undefined);
+  assert.equal(profile(db, viewer, "recruit21")?.player.rank, 22);
+  assert.doesNotMatch(JSON.stringify(last), /"id"|"account_id"|"username"/);
+  db.exec("UPDATE ratings SET wins = 5 WHERE account_id = 'a'");
+  assert.equal(leaderboard(db, viewer, 1).me.rank, 1);
+  db.exec("UPDATE accounts SET status = 'active' WHERE id = 'b'");
+  assert.equal(profile(db, viewer)?.player.rank, 2);
+});
+
+test("profiles aggregate the player's own side across ranked wars and keep recruit records private", t => {
+  const { db, store } = fixture(t);
+  const viewer = { id: "a", displayName: "testa" };
+  const casual = store.begin(DEFAULT_SETTINGS);
+  casual.stats.turns = 999;
+  casual.stats.purchase("red", "knight");
+  store.finish(casual, victory, 1, 0);
+  assert.equal(leaderboard(db, viewer, 1).total, 0);
+  assert.equal(profile(db, viewer)?.player.played, 0);
+  assert.equal(profile(db, viewer, "testb"), undefined);
+  const first = store.begin(DEFAULT_SETTINGS, pair);
+  first.stats.purchase("gold", "wolf");
+  first.stats.purchase("red", "knight");
+  first.stats.turns = 17;
+  first.stats.sides.gold.greatestAdvance = 4;
+  first.stats.sides.gold.coinsStolen = 2;
+  first.stats.sides.red.greatestAdvance = 5;
+  store.finish(first, victory, 2, 2);
+  const second = store.begin(DEFAULT_SETTINGS, { gold: "b", red: "a" });
+  second.stats.purchase("red", "wolf");
+  second.stats.turns = 7;
+  second.stats.sides.red.possessions = 3;
+  second.stats.sides.red.kingsRevived = 1;
+  store.finish(second, { winner: null, reason: "stalemate" }, 1, 0);
+  const mine = profile(db, viewer)!;
+  assert.equal(mine.player.played, 2);
+  assert.equal(mine.player.wins, 1);
+  assert.equal(mine.player.draws, 1);
+  assert.equal(mine.player.peak, 1216);
+  assert.equal(mine.longestWar, 17);
+  assert.equal(mine.greatestAdvance, 4);
+  assert.deepEqual(mine.personal, { favourite: "wolf", recruited: 4, kingsRevived: 1, coinsStolen: 2, possessions: 3 });
+  const theirs = profile(db, viewer, "TESTB")!;
+  assert.equal(theirs.greatestAdvance, 5);
+  assert.equal(theirs.player.losses, 1);
+  assert.ok(!("personal" in theirs));
+  assert.doesNotMatch(JSON.stringify(theirs), /"id"|knight|recruit|possession|stolen|statistics/i);
 });
 
 test("ranked admission requires distinct active accounts and the server's fixed rules", t => {

@@ -1,7 +1,8 @@
 import { useAccount } from "./access.js";
 import { administration } from "./administration.js";
+import { standings } from "./standings.js";
 
-// Loaded only by the loopback account preview. The game starts after the
+// Loaded only on account servers. The game starts after the
 // browser has returned its HttpOnly cookie to the session endpoint.
 type Page = "login" | "register" | "reset-password" | "change-password";
 type Session = { id: string; account: { id: string; username: string; displayName: string; role: string } };
@@ -207,6 +208,7 @@ async function showAccount(notice = "") {
   panel.innerHTML = `${closeButton}
     <h1 id="panel-title" tabindex="-1"></h1>
     <p class="account-role">${account.role === "admin" ? "Administrator" : "Player"}</p>
+    <button class="secondary" id="my-profile">My ranked profile</button>
     ${account.role === "admin" ? '<button class="secondary" id="manage-players">Account administration</button>' : ""}
     <div class="account-row">
       <button id="change-password">Change password</button>
@@ -219,6 +221,7 @@ async function showAccount(notice = "") {
     <div class="account-foot"><button id="sign-out-all">Sign out on all devices</button></div>`;
   const title = panel.querySelector("h1")!;
   title.textContent = account.displayName;
+  panel.querySelector<HTMLButtonElement>("#my-profile")!.onclick = () => standings(panel, request, showAccount);
   panel.querySelector('[role="status"]')!.textContent = notice;
   panel.querySelector<HTMLButtonElement>(".account-close")!.onclick = () => panel.close();
   panel.querySelector<HTMLButtonElement>("#change-password")!.onclick = () => showForm("change-password");
@@ -312,6 +315,12 @@ async function enter(session: Session) {
   button.querySelector("span")!.textContent = session.account.displayName;
   button.onclick = () => showAccount();
   document.querySelector("header nav")!.append(button);
+  const leaderboard = document.createElement("button");
+  leaderboard.id = "leaderboard";
+  leaderboard.setAttribute("aria-haspopup", "dialog");
+  leaderboard.innerHTML = '<svg aria-hidden="true"><use href="/icons.svg#flag"/></svg>Leaderboard';
+  leaderboard.onclick = () => standings(panel, request);
+  document.getElementById("ranked")!.after(leaderboard);
   document.body.append(panel);
   document.body.classList.remove("signed-out");
   screen.hidden = true;

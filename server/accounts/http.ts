@@ -7,6 +7,7 @@ import { validPassword } from "./passwords.js";
 import { Sessions, sessionLimits } from "./sessions.js";
 import { AdminError, overview, parseAdminChange } from "./administration.js";
 import { WarResults } from "../results.js";
+import { leaderboard, profile } from "../standings.js";
 import type { WarSettings } from "../../shared/settings.js";
 
 const cookieName = "__Host-crownfront";
@@ -86,6 +87,22 @@ export class AuthApi {
       if (req.method === "GET") return reply(200, overview(this.db, Date.now()));
     }
     if (req.method === "GET") {
+      const [operation, query] = (path ?? "").split("?", 2);
+      if (operation === "/api/auth/leaderboard" || operation === "/api/auth/profile") {
+        const session = this.sessions.current(token);
+        if (!session || req.headers["x-crownfront-session"] !== session.id) return denied();
+        const params = new URLSearchParams(query);
+        const viewer = session.account;
+        if (operation === "/api/auth/leaderboard") {
+          const page = params.get("page") ?? "1";
+          if (!/^[1-9]\d{0,6}$/.test(page)) return bad();
+          return reply(200, leaderboard(this.db, viewer, Number(page)));
+        }
+        const name = params.get("player") ?? undefined;
+        if (name !== undefined && !/^[a-zA-Z0-9_-]{3,20}$/.test(name)) return bad();
+        const data = profile(this.db, viewer, name);
+        return data ? reply(200, data) : reply(404, { error: "This ranked profile is unavailable." });
+      }
       if (path === "/api/auth/session") {
         // An idle tab can detect revocation without prolonging the session.
         const touch = req.headers["x-crownfront-passive"] !== "1";

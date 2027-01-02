@@ -584,6 +584,33 @@ async function adminPreview(t: TestContext) {
   return { ...app, manage, operator };
 }
 
+test("standings require a current account and expose only ranked profiles to other players", async t => {
+  const { login, api, db, operator } = await adminPreview(t);
+  const cookie = await login(username);
+  const session = (await api("session", undefined, cookie)).data.session;
+  const headers = { "x-crownfront-session": session.id };
+  const read = (path: string) => api(path, undefined, cookie, headers);
+  for (const path of ["leaderboard", "profile"]) {
+    assert.equal((await api(path)).status, 401);
+    assert.equal((await api(path, undefined, cookie)).status, 401);
+    assert.equal((await api(path, undefined, operator.cookie, headers)).status, 401);
+  }
+  assert.equal((await read("profile?player=Keeper")).status, 404);
+  assert.equal((await read("profile?player=Unknown")).status, 404);
+  assert.equal((await read("profile?player=bad%20name")).status, 400);
+  assert.equal((await read("leaderboard?page=-1")).status, 400);
+  assert.equal((await read("profile")).data.player.rating, 1200);
+  db.prepare("INSERT INTO ratings VALUES (?, 1216, 1216, 1, 0, 0)").run(operator.data.session.account.id);
+  const ladder = await read("leaderboard?page=1");
+  assert.equal(ladder.data.players[0].name, admin);
+  const record = await read("profile?player=Keeper");
+  assert.equal(record.status, 200);
+  assert.equal(record.data.player.wins, 1);
+  assert.doesNotMatch(JSON.stringify([ladder.data, record.data]), /"id"|account_id|session|admin|personal|role|password/i);
+  await api("logout", {}, cookie);
+  assert.equal((await read("leaderboard")).status, 401);
+});
+
 test("only a current administrator can inspect players or confirm a change", async t => {
   const { login, api, operator, manage } = await adminPreview(t);
   const player = await login(username);

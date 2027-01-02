@@ -50,6 +50,7 @@ export function createApp(preset?: Opponent, network?: Lan | Online, auth?: Auth
   const routes = new Map(files);
   if (auth) {
     routes.set("/client/accounts.js", ["dist/client/accounts.js", "text/javascript"]);
+    routes.set("/client/standings.js", ["dist/client/standings.js", "text/javascript"]);
     routes.set("/client/administration.js", ["dist/client/administration.js", "text/javascript"]);
     routes.set("/accounts.css", ["client/accounts.css", "text/css"]);
     routes.set("/realm.svg", ["client/realm.svg", "image/svg+xml"]);
