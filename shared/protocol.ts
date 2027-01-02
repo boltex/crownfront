@@ -87,6 +87,8 @@ export type PlayerMatchView = PublicMatchView & {
 
 export type RoomTicket = { code: string; token: string };
 export type OwnSeat = { code: string; side: Side; online: boolean };
+export type Rank = { rating: number; provisional: boolean };
+export type RatingChanges = Record<Side, Rank & { before: number }>;
 export type RoomInfo = {
   code: string;
   name: string;
@@ -98,14 +100,19 @@ export type RoomInfo = {
   war: number;
   spectators: number;
   ready: boolean;
+  ranked?: Record<Side, Rank>;
+  ratingChanges?: RatingChanges;
   seats: Partial<Record<Side, { name: string; online: boolean; rematch: boolean; expired: boolean }>>;
 };
 export type RoomRequest =
+  | { type: "ranked" }
   | { type: "create"; playerSide: Side; settings: WarSettings; name: string; player: string; password: string }
   | { type: "join" | "watch"; code: string; player: string; password: string }
   | { type: "rejoin"; code: string }
   | ({ type: "resume" } & RoomTicket);
 export type RoomMessage =
+  | { type: "queued"; rank: Rank; settings: WarSettings }
+  | { type: "cancelled" }
   | ({ type: "seat"; side: Side } & RoomTicket)
   | { type: "lobby"; rooms: RoomInfo[]; ownSeat?: OwnSeat }
   | { type: "room"; info: RoomInfo; side: Side | "spectator" }

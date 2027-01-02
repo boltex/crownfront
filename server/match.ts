@@ -1,6 +1,6 @@
 import { automaticKing, king, type Follower, type Order, type Side } from "../shared/board.js";
 import { deployKing, nextBattle, opening, resolve, type Battle } from "../shared/game.js";
-import { eventDuration, type MatchPhase, type PlayerMatchView, type PublicMatchView, type VisibleBattle } from "../shared/protocol.js";
+import { eventDuration, type MatchPhase, type PlayerMatchView, type PublicMatchView, type RatingChanges, type VisibleBattle } from "../shared/protocol.js";
 import { DEFAULT_SETTINGS, isWarSettings, type WarSettings } from "../shared/settings.js";
 import { editDeployment, readKingOrder, record, visibleBattle } from "./player.js";
 import { WarRecorder, type ReplayArchive } from "./replay.js";
@@ -25,6 +25,7 @@ export class Match {
   private forfeit?: { winner: Side; deploying: boolean };
   private readonly recorder: WarRecorder;
   private readonly war?: WarRecord;
+  private changes?: RatingChanges;
 
   constructor(settings: WarSettings = DEFAULT_SETTINGS, private now = 0,
       room = { name: "Multiplayer", gold: "Gold", red: "Red" }, archive?: ReplayArchive, readers?: ReadonlySet<string>,
@@ -39,6 +40,7 @@ export class Match {
   }
 
   get replay() { return this.recorder.replay; }
+  get ratingChanges() { return this.phase === "finished" ? this.changes : undefined; }
 
   // The room scheduler only needs the current phase and its next wake-up time.
   get timing() {
@@ -60,7 +62,8 @@ export class Match {
   private settle(result: Outcome) {
     if (!this.war || !this.tracking || this.tracking.hasPlayer?.() === false) return;
     try {
-      this.tracking.store.finish(this.war, result, this.battle.round, this.battle.front);
+      const saved = this.tracking.store.finish(this.war, result, this.battle.round, this.battle.front);
+      if (saved) this.changes = saved.ratings;
     } catch (error) {
       // A storage error must not take down other live wars or credit one side.
       console.error("Could not persist war", this.war.id, error);

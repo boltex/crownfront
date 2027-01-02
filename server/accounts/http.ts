@@ -7,6 +7,7 @@ import { validPassword } from "./passwords.js";
 import { Sessions, sessionLimits } from "./sessions.js";
 import { AdminError, overview, parseAdminChange } from "./administration.js";
 import { WarResults } from "../results.js";
+import type { WarSettings } from "../../shared/settings.js";
 
 const cookieName = "__Host-crownfront";
 function readCookie(header = "") {
@@ -32,10 +33,10 @@ export class AuthApi {
   private budget = new Bucket(16, 1 / 4);
   private jobs = 0;
 
-  constructor(private db: DatabaseSync, private mode: Registration, readonly online?: Online) {
+  constructor(private db: DatabaseSync, private mode: Registration, readonly online?: Online, rankedSettings?: WarSettings) {
     this.accounts = new Accounts(db, mode);
     this.sessions = new Sessions(db);
-    this.wars = new WarResults(db);
+    this.wars = new WarResults(db, rankedSettings);
   }
 
   allows(req: IncomingMessage, requireOrigin = false) {

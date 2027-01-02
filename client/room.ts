@@ -19,6 +19,9 @@ export function setupRooms(update: (id: string, view: PlayerMatchView | PublicMa
   let info: RoomInfo | undefined;
   let side: Side | "spectator" = "spectator";
   let browsing = false;
+  let searching = false;
+  let queueClock: number | undefined;
+  const cancelButton = el("cancel-room") as HTMLButtonElement;
   const ui = lobbyUI(connect, send, () => void leave(), edit);
 
   function send(message: object) {
@@ -31,14 +34,28 @@ export function setupRooms(update: (id: string, view: PlayerMatchView | PublicMa
     el("room-title").textContent = title;
     el("room-hint").textContent = hint;
     form.hidden = !host;
-    el("cancel-room").textContent = info ? "Leave room" : "Cancel";
+    cancelButton.textContent = info ? "Leave room" : "Cancel";
     if (!dialog.open) dialog.showModal();
   }
 
   function disconnect() {
+    endSearch();
     clearTimeout(retry);
     socket?.close();
     socket = undefined;
+  }
+
+  function endSearch() {
+    searching = false;
+    clearInterval(queueClock);
+    el("ranked-search").hidden = true;
+    cancelButton.disabled = false;
+  }
+
+  function cancelSearch() {
+    disconnect();
+    dialog.close();
+    if (!el("lobby").hidden) browse();
   }
 
   function setup(human: boolean) {
@@ -81,7 +98,9 @@ export function setupRooms(update: (id: string, view: PlayerMatchView | PublicMa
     if (request.type !== "lobby") {
       browsing = false;
       const restoring = request.type === "resume" || request.type === "rejoin";
-      panel(restoring ? "Reconnecting" : "Opening room",
+      searching = request.type === "ranked";
+      if (searching) panel("Ranked war", "Joining the queue…");
+      else panel(restoring ? "Reconnecting" : "Opening room",
         restoring ? "Restoring your seat. The server clock continues." : "Connecting to the war room…");
     }
     const address = new URL("/api/room", location.href);
@@ -95,10 +114,30 @@ export function setupRooms(update: (id: string, view: PlayerMatchView | PublicMa
       retryDelay = 1000;
       const message: RoomMessage = JSON.parse(event.data);
       switch (message.type) {
+        case "queued": {
+          const { rank, settings: s } = message;
+          panel("Seeking an opponent…", "Your Elo · " + rank.rating + (rank.provisional ? " · Provisional" : ""));
+          cancelButton.textContent = "Cancel search";
+          el("ranked-search").hidden = false;
+          el("ranked-rules").textContent = s.width + " × " + s.height + " · " + s.startingCoins.gold +
+            " coins · " + s.deploySeconds + " s deployment · " + s.orderSeconds + " s orders";
+          const start = performance.now();
+          const updateTime = () => {
+            const seconds = Math.floor((performance.now() - start) / 1000);
+            el("queue-time").textContent = Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
+          };
+          updateTime();
+          queueClock = window.setInterval(updateTime, 1000);
+          break;
+        }
+        case "cancelled":
+          cancelSearch();
+          break;
         case "lobby":
           ui.list(message.rooms, message.ownSeat);
           break;
         case "seat":
+          endSearch();
           ticket = { code: message.code, token: message.token };
           sessionStorage.setItem(storageKey, JSON.stringify(ticket));
           break;
@@ -139,7 +178,8 @@ export function setupRooms(update: (id: string, view: PlayerMatchView | PublicMa
       } else if (ticket) {
         panel("Reconnecting", "Restoring your seat. The server clock continues.");
         retry = window.setTimeout(resume, delay);
-      } else void leave("Connection lost. Select a room to try again.");
+      } else void leave(searching ? "Search interrupted. Check for a seat before queuing again." :
+        "Connection lost. Select a room to try again.");
     };
   }
 
@@ -151,17 +191,33 @@ export function setupRooms(update: (id: string, view: PlayerMatchView | PublicMa
   }
   el("join-room").onclick = () => browsing ? setup(false) : browse();
   el("create-war").onclick = () => setup(true);
+  if (account) {
+    for (const id of ["ranked", "ranked-lobby"]) {
+      el(id).hidden = false;
+      el(id).onclick = () => connect({ type: "ranked" });
+    }
+  }
 
   function cancel() {
-    if (!form.hidden) dialog.close();
+    if (searching) {
+      // Wait for the server's answer. Pairing may already be in flight.
+      if (send({ type: "cancelRanked" })) cancelButton.disabled = true;
+      else cancelSearch();
+    } else if (!form.hidden) dialog.close();
     else void leave();
   }
-  el("cancel-room").onclick = cancel;
+  cancelButton.onclick = cancel;
   dialog.oncancel = event => {
     event.preventDefault();
     if (!info) cancel();
   };
-  window.addEventListener("pagehide", disconnect);
+  window.addEventListener("pagehide", () => {
+    if (searching) {
+      dialog.close();
+      browsing = !el("lobby").hidden;
+    }
+    disconnect();
+  });
   window.addEventListener("pageshow", event => {
     if (!event.persisted) return;
     if (ticket) resume();
@@ -205,6 +261,11 @@ export function setupRooms(update: (id: string, view: PlayerMatchView | PublicMa
       if (!info || side === "spectator") return false;
       const { phaseId, sequence } = view;
       return send({ type: "command", war: info.war, command: { ...command, phaseId, sequence } });
+    },
+    concede() {
+      if (info?.ranked) {
+        if (confirm("Concede this ranked war? This counts as a loss.")) send({ type: "concede", war: info.war });
+      } else if (confirm("Leave the room and concede this war?")) void leave();
     },
     leave,
     labelSeats() {

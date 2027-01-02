@@ -33,7 +33,8 @@ function describe(room?: RoomInfo) {
   for (const side of sides) {
     const player = room.seats[side];
     const label = text("div", "", side);
-    label.append(text("small", sideName(side) + (side === room.host ? " · Host" : "")),
+    const detail = room.ranked ? " · " + room.ranked[side].rating + " Elo" : side === room.host ? " · Host" : "";
+    label.append(text("small", sideName(side) + detail),
       text("span", player?.name ?? "Open seat"));
     players.append(label);
   }
@@ -84,7 +85,7 @@ export function lobbyUI(connect: (request: RoomRequest) => void, send: (message:
 
   function list(next: RoomInfo[], seat?: OwnSeat) {
     ownSeat = seat;
-    button("create-war").disabled = !!seat;
+    button("ranked-lobby").disabled = button("create-war").disabled = !!seat;
     const rejoin = button("rejoin-war");
     rejoin.hidden = !seat;
     if (seat) {
@@ -107,13 +108,15 @@ export function lobbyUI(connect: (request: RoomRequest) => void, send: (message:
       row.className = "war-row";
       row.dataset.code = room.code;
       const heading = text("div", "", "war-name");
-      heading.append(text("strong", room.name), text("span", room.code + (room.locked ? " · Password" : "")));
+      const kind = account && !room.ranked ? " · Casual" : "";
+      heading.append(text("strong", room.name), text("span", room.code + kind + (room.locked ? " · Password" : "")));
       const { width, height, orderSeconds } = room.settings;
       const vacant = !room.seats[other(room.host)] && room.seats[room.host]?.online;
       const status = room.status === "playing" ? "In battle" : room.status === "finished" ? "Ended"
         : vacant ? sideName(other(room.host)) + " free" : "Waiting";
       const detail = text("div", "", "war-meta");
-      detail.append(text("span", room.seats[room.host]!.name + " · " + width + " × " + height +
+      const names = room.ranked ? room.seats.gold!.name + " vs " + room.seats.red!.name : room.seats[room.host]!.name;
+      detail.append(text("span", names + " · " + width + " × " + height +
         " · " + clock(orderSeconds)), text("span", status, vacant ? other(room.host) : ""));
       row.append(heading, detail);
       row.onclick = () => {
@@ -147,6 +150,7 @@ export function lobbyUI(connect: (request: RoomRequest) => void, send: (message:
     el("join-room").hidden = waiting;
     el("join-label").textContent = "Practice";
     el("create-war").hidden = el("browse").hidden = waiting;
+    el("ranked-lobby").hidden = !account || waiting;
     el("waiting").hidden = !waiting;
     el("edit-rules").hidden = el("admission").hidden = true;
   }
@@ -215,7 +219,8 @@ export function lobbyUI(connect: (request: RoomRequest) => void, send: (message:
   function showGame(info: RoomInfo, side: Side | "spectator") {
     const watching = side === "spectator";
     const peer = watching ? undefined : info.seats[other(side)];
-    el("room-status").textContent = (watching ? "Watching " : "Room ") + info.code + " · " + info.spectators +
+    const mode = info.ranked ? "Ranked " : "Room ";
+    el("room-status").textContent = (watching ? "Watching " : "") + mode + info.code + " · " + info.spectators +
       (info.spectators === 1 ? " spectator" : " spectators") + (peer && !peer.online ? " · Opponent offline" : "");
     for (const team of sides) {
       el(team + "-seat").textContent = team === side ? "You" : info.seats[team]!.name;
@@ -223,13 +228,31 @@ export function lobbyUI(connect: (request: RoomRequest) => void, send: (message:
     const actions = el("room-actions");
     actions.hidden = false;
     actions.replaceChildren();
+    if (info.ranked) {
+      if (!watching) el("reset-label").textContent = info.status === "finished" ? "Leave room" : "Concede";
+      const ratings = text("div", "", "elo");
+      const changes = info.ratingChanges;
+      const ranks = changes ?? info.ranked;
+      ratings.append(text("small", changes ? "Elo change" : info.status === "finished" ? "Elo unchanged · Result unavailable" : "Ranked · Elo"));
+      for (const team of sides) {
+        const { rating, provisional } = ranks[team];
+        const row = text("div", "", "row " + team);
+        const delta = changes ? rating - changes[team].before : 0;
+        const value = changes ? changes[team].before + " → " + rating + " (" + (delta > 0 ? "+" : "") + delta + ")" : String(rating);
+        row.append(text("span", team === side ? "You" : info.seats[team]!.name),
+          text("strong", value + (provisional ? "*" : "")));
+        ratings.append(row);
+      }
+      if (ranks.gold.provisional || ranks.red.provisional) ratings.append(text("small", "* Provisional"));
+      actions.append(ratings);
+    }
     function action(label: string, callback: () => void) {
       const b = text("button", label, "secondary");
       b.onclick = callback;
       actions.append(b);
     }
     if (info.status === "finished") {
-      if (!watching && peer?.online) {
+      if (!info.ranked && !watching && peer?.online) {
         const voted = info.seats[side]!.rematch;
         if (peer.rematch || voted) actions.append(text("p", voted ? "Waiting for your opponent." : "Your opponent requests a rematch."));
         action(voted ? "Cancel rematch" : "Rematch · Swap sides",

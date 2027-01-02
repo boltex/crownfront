@@ -69,7 +69,21 @@ Run `npm.cmd run ratings:demo` for five scripted wars with two disposable
 accounts. It uses an in-memory SQLite database, regardless of `CROWNFRONT_DB`.
 The table shows both ratings and when the players finish provisional play.
 
-All browser-created rooms are currently **casual**, including rematches and
+Choose **Ranked war** from setup or the multiplayer lobby while signed in.
+The server pairs the first two available accounts, assigns Gold and Red at
+random and starts deployment immediately. Elo doesn't affect pairing. **Cancel
+search** or close the tab to leave the queue before pairing. If pairing wins
+the race with cancellation, the war starts and the cancellation is ignored.
+An account can have one search or one multiplayer seat across all devices.
+Waiting players stay private. Once a war starts, others can watch from the lobby.
+
+To try it locally, run `npm.cmd run auth` with two registered accounts. Sign
+in using separate browser profiles. Select **Ranked war** in each. Try
+refreshing during deployment, then concede in one window. Both players
+see the Elo changes. Choose **Return to lobby** and search again for another
+ranked war. There are no direct ranked rematches.
+
+Rooms opened through **Create war** are **casual**, including rematches and
 rooms using the default rules. On a server with accounts, completed casual
 wars contribute internal balance data only. The summary stores settings,
 balance version, dates, outcome, rounds, turns, final front and per-side
@@ -79,9 +93,7 @@ private orders and replay contents. Practice, LAN, Arena and imported
 replays contribute no results. Replay downloads continue to use the temporary
 in-memory archive.
 
-Ranked pairing is currently available to server code and the demo. The
-browser queue and leaderboard are pending. A ranked war requires two distinct
-active accounts and the server's fixed rules, currently the defaults. Each
+Ranked wars require two distinct active accounts and the server's fixed rules. Each
 player starts at 1200 Elo with K = 32. The first five ranked wars count
 toward the rating. Players leave provisional status when the fifth ends.
 
@@ -91,6 +103,21 @@ victories claimed after the reconnect window expires. A disconnect alone
 doesn't award a win. Unfinished wars and wars with both players absent at
 the decision are excluded. Each ranked war stores both players' ratings before
 and after, updates their records and tracks their peak ratings in one transaction.
+
+Ranked play uses the [default settings](shared/settings.ts) unless the server
+administrator sets `CROWNFRONT_RANKED_SETTINGS` to a complete JSON object
+before startup. For example, to try eight-second King orders locally, run
+
+```powershell
+$env:CROWNFRONT_RANKED_SETTINGS = '{"width":10,"height":7,"coast":5,"obstacles":2,"startingCoins":{"gold":12,"red":12},"income":{"gold":0,"red":0},"deploySeconds":45,"orderSeconds":8,"actionMs":400}'
+npm.cmd run auth
+```
+
+Stop the server and run `Remove-Item Env:CROWNFRONT_RANKED_SETTINGS` to restore
+the defaults. The server rejects invalid settings, unequal budgets or incomes,
+odd obstacle counts and unlimited clocks. The form controls still apply to
+Practice and casual rooms. On a VPS use a separate systemd environment
+override for custom rules. The playtest scripts expect a stock `online.env`.
 
 The local account tools upgrade to **schema 4**. Back up existing databases
 before first use. For a deployed server, read the
@@ -269,7 +296,7 @@ These are protective limits for a single process, pending load tests. Users shar
 
 **Skip playback** shows the outcome locally. Both players get their next order window at the same time. The server runs the clock even with a tab in the background. Pause, step, rewind, quick rematches and developer stats are available in Practice only.
 
-**Rematch.** Both players can vote for a fresh war with the same settings and sides exchanged. Spectators stay in the room. Either player can return to the lobby instead.
+**Casual rematch.** Both players can vote for a fresh war with the same settings and sides exchanged. Spectators stay in the room. Either player can return to the lobby instead.
 
 **Leaving and reconnecting.** Refresh the same tab within 60 seconds to reclaim your seat. Timed play continues. After that interval, the remaining player can claim victory. Leaving explicitly during play concedes the war. Before play starts, a departing guest frees the seat and a departing host closes the room. Restarting the server clears all rooms.
 
@@ -418,7 +445,7 @@ The player view omits health, damage values and advance previews of army behavio
 | `client/timeline.ts`    | Indexing battles, turns and actions and reconstructing a position from its nearest turn start         |
 | `client/viewer.ts`      | Local replay controls, playback clock and turn report                                                |
 | `server/match.ts`      | In-memory two-player war with private commands, shared deadlines and playback                         |
-| `server/rooms.ts`      | Lobby, WebSocket rooms, admission, seat recovery, deadlines and rematches                             |
+| `server/rooms.ts`      | Lobby, ranked matchmaking, WebSocket rooms, admission, seat recovery, deadlines and casual rematches   |
 | `server/network.ts`    | LAN address selection and subnet checks for HTTP and WebSocket connections                            |
 | `server/online.ts`     | HTTPS proxy checks, per-address budgets, connection limits and WebSocket heartbeats                     |
 | `client/lobby.ts`      | War list, settings preview, waiting room and spectator controls                                        |
@@ -563,6 +590,6 @@ Run `npm.cmd test` after a change. Combat tests use the configured profiles to c
 
 ## Scope
 
-The Node host listens on loopback by default. LAN play is opt-in. Lobby names, settings and player names are visible to anyone using that server. Rooms live in memory. Accounts, saved campaigns and public hosting are outside this build. Practice checks deadlines on requests and waits for the browser after playback. Two-player rooms schedule deadlines on the server.
+The Node host listens on loopback by default. LAN play is opt-in. Lobby names, settings and player names are visible to anyone admitted to that server. Rooms and the ranked queue live in memory. Account servers persist accounts and war summaries in SQLite. Practice checks deadlines on requests and waits for the browser after playback. Two-player rooms schedule deadlines on the server.
 
 The artwork, recruitment prices, terrain layout, opponent and coast distance are provisional.

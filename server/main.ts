@@ -10,6 +10,14 @@ import { AuthApi } from "./accounts/http.js";
 import { registrationMode } from "./accounts/accounts.js";
 import { openDatabase, openOnlineDatabase } from "./database/database.js";
 import { requireProductionAccounts } from "./production.js";
+import { isWarSettings } from "../shared/settings.js";
+
+function rankedRules(json = process.env.CROWNFRONT_RANKED_SETTINGS) {
+  if (json === undefined) return;
+  const settings: unknown = JSON.parse(json);
+  if (!isWarSettings(settings)) throw new Error("Invalid CROWNFRONT_RANKED_SETTINGS. Supply the full war settings as JSON.");
+  return settings;
+}
 
 const { values } = parseArgs({ options: {
   smart: { type: "boolean" }, opening: { type: "string" }, reinforcements: { type: "string" },
@@ -36,7 +44,7 @@ function start() {
   if (online && mode === "open") throw new Error("Online registration requires invitations or closed mode.");
   const db = !mode ? undefined : online ? openOnlineDatabase(process.env.CROWNFRONT_DB)
     : openDatabase(process.env.CROWNFRONT_DB ?? "data/crownfront.sqlite");
-  const server = createApp(preset, online ?? lan, db && mode ? new AuthApi(db, mode, online) : undefined);
+  const server = createApp(preset, online ?? lan, db && mode ? new AuthApi(db, mode, online, rankedRules()) : undefined);
   if (db) {
     server.once("close", () => db.close());
     console.log("Account API enabled at /api/auth/ · registration " + mode);

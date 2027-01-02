@@ -530,7 +530,17 @@ button.reserve-unit[aria-pressed="true"] {
 }
 .levels input:focus-visible + span { outline: 2px solid #fff1ae; outline-offset: 2px }
 #difficulty-hint { margin: 8px 0 0; font-size: 13px; color: #d0d7ca }
-#open-replay { margin-top: 10px; color: var(--brass); font-size: 14px }
+.war-options { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px 20px }
+.preview .war-options { margin-top: 10px }
+.ranked {
+  border: 1px solid #e8bf7570; border-radius: 5px; padding: 9px 15px; color: var(--brass);
+  background: linear-gradient(#e8bf751a, #09161944); font: 17px var(--serif);
+}
+.ranked:hover { border-color: var(--brass); color: var(--paper) }
+#queue-time { font: 30px var(--serif); font-variant-numeric: tabular-nums; letter-spacing: .05em }
+#ranked-search { margin: 18px auto }
+#ranked-rules { margin: 14px 0 6px; font-size: 14px }
+#open-replay { color: var(--brass); font-size: 14px }
 #open-replay:hover { color: var(--paper) }
 #file-dialog { text-align: center; overflow-wrap: anywhere; width: min(92vw, 470px) }
 #file-dialog h2 { margin-top: 22px }
@@ -706,6 +716,11 @@ button.reserve-unit[aria-pressed="true"] {
 .lobby-heading { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 14px }
 .lobby-heading h1 { margin: 6px 0 0; font-size: clamp(34px, 5vw, 52px) }
 #create-war { width: auto; padding-inline: 26px }
+@media (max-width: 610px) {
+  .lobby-heading:has(.ranked:not([hidden])) { flex-direction: column; align-items: flex-start }
+  .lobby-heading .war-options { gap: 8px }
+  .lobby-heading .ranked, #create-war { padding-inline: 10px; font-size: 16px }
+}
 .room-list { min-width: 0; padding: 24px; border: 1px solid var(--line); border-radius: 7px; background: #0b1d1ec9 }
 .lobby-fields { display: grid; grid-template-columns: 1.2fr 1fr; gap: 16px; margin-bottom: 24px }
 #lobby label, #host-form label {
@@ -742,6 +757,11 @@ button.reserve-unit[aria-pressed="true"] {
 #lobby-error:empty { display: none }
 #lobby-error { color: var(--red); margin: 16px 0 0 }
 #room-actions p { font-size: 14px; margin: 12px 0 0 }
+.elo { margin-top: 15px; border-block: 1px solid var(--line); padding: 10px 0 }
+.elo .row { justify-content: space-between; gap: 8px; font-size: 14px; font-variant-numeric: tabular-nums }
+.elo .row span { color: inherit; overflow-wrap: anywhere; text-align: left }
+.elo .row strong { flex: none; white-space: nowrap }
+.elo small { text-align: center; margin-bottom: 5px }
 #room-status { overflow-wrap: anywhere }
 .team small { max-width: 100px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
 #host-form label { margin-bottom: 14px }

@@ -23,7 +23,10 @@
         <div class="eyebrow">Multiplayer</div>
         <h1 id="lobby-title">War lobby</h1>
       </div>
-      <button class="primary" id="create-war"><svg aria-hidden="true"><use href="/icons.svg#swords"/></svg>Create war</button>
+      <div class="war-options">
+        <button class="ranked" id="ranked-lobby" hidden><svg aria-hidden="true"><use href="/icons.svg#king"/></svg>Ranked war</button>
+        <button class="primary" id="create-war"><svg aria-hidden="true"><use href="/icons.svg#swords"/></svg>Create war</button>
+      </div>
     </div>
     <section class="room-list">
       <div id="browse">
@@ -96,7 +99,10 @@
         </div>
         <p id="difficulty-hint" aria-live="polite"></p>
       </fieldset>
-      <button id="open-replay"><svg aria-hidden="true"><use href="/icons.svg#recording"/></svg><span>Import replay</span></button>
+      <div class="war-options">
+        <button class="ranked" id="ranked" hidden title="Find an opponent now · Server rules · Affects Elo"><svg aria-hidden="true"><use href="/icons.svg#king"/></svg>Ranked war</button>
+        <button id="open-replay"><svg aria-hidden="true"><use href="/icons.svg#recording"/></svg><span>Import replay</span></button>
+      </div>
       <input type="file" id="replay-file" accept=".cfr" hidden>
     </section>
     <form id="settings" aria-label="War settings">
@@ -243,7 +249,12 @@
   <dialog id="room-dialog" aria-labelledby="room-title">
     <div class="ornament">Multiplayer</div>
     <h2 id="room-title">Create war</h2>
-    <p id="room-hint"></p>
+    <p id="room-hint" role="status"></p>
+    <div id="ranked-search" hidden>
+      <div class="ornament"><span id="queue-time" role="timer"></span></div>
+      <p id="ranked-rules"></p>
+      <small>Random sides · Starts automatically</small>
+    </div>
     <form id="host-form">
       <label>Display name<input id="host-name" maxlength="20" required autocomplete="nickname"></label>
       <label>War name<input id="war-name" maxlength="40" required autocomplete="off"></label>

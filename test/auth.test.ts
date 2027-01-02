@@ -139,11 +139,11 @@ test("admin-issued recovery codes expire, replace previous codes and work only o
   assert.ok(await sessions.login(username, changed));
 });
 
-async function start(t: TestContext, enabled = true) {
+async function start(t: TestContext, enabled = true, rankedSettings = DEFAULT_SETTINGS) {
   const db = openDatabase(":memory:");
   const accounts = new Accounts(db);
   await accounts.bootstrap(admin, password);
-  const auth = new AuthApi(db, "invite");
+  const auth = new AuthApi(db, "invite", undefined, rankedSettings);
   assert.throws(() => createApp(undefined, new Online("https://play.example.org"), auth), /localhost/);
   const app = createApp(undefined, undefined, enabled ? auth : undefined);
   const clients = new Set<WebSocket>();
@@ -243,6 +243,122 @@ const createWar = {
   type: "create", name: "The crossing", player: "Impostor", playerSide: "gold",
   settings: { ...DEFAULT_SETTINGS, orderSeconds: 0, deploySeconds: 0 },
 };
+
+test("ranked play is unavailable without accounts", async t => {
+  const { room } = await start(t, false);
+  const guest = await room("", { type: "ranked", player: "Guest" });
+  assert.match((await guest.read("error")).message, /account/);
+});
+
+test("ranked search reserves one account, cancels cleanly and drops disconnected or revoked entries",
+  { timeout: 10000 }, async t => {
+  const { login, room, api, db } = await start(t);
+  const first = await login(username);
+  const second = await login(admin);
+  const search = { type: "ranked" };
+  const pending = await room(first, search);
+  assert.deepEqual((await pending.read("queued")).rank, { rating: 1200, provisional: true });
+  const lobby = await room(second, { type: "lobby" });
+  assert.deepEqual((await lobby.read("lobby")).rooms, []);
+  const tab = (await api("login", { username, password })).cookie;
+  for (const request of [search, createWar]) {
+    assert.match((await (await room(tab, request)).read("error")).message, /another tab/);
+  }
+  pending.send({ type: "cancelRanked" });
+  await pending.read("cancelled");
+  const gone = await room(second, search);
+  await gone.read("queued");
+  const close = once(gone.socket, "close");
+  gone.socket.close();
+  await close;
+  const revoked = await room(first, search);
+  await revoked.read("queued");
+  const revokedClose = once(revoked.socket, "close");
+  await api("logout", {}, first);
+  assert.equal((await revokedClose)[0], 4401);
+  const fresh = await room(second, search);
+  await fresh.read("queued");
+  fresh.send({ type: "cancelRanked" });
+  await fresh.read("cancelled");
+  const casual = await room(tab, createWar);
+  await casual.read("seat");
+  await (await room(tab, search)).read("error");
+  assert.equal(db.prepare("SELECT count(*) AS n FROM wars").get()!.n, 0);
+});
+
+test("automatic pairing starts one rated war with server rules, reconnects, and shows committed Elo to both sides",
+  { timeout: 10000 }, async t => {
+  const rules = { ...DEFAULT_SETTINGS, orderSeconds: 8, startingCoins: { gold: 9, red: 9 } };
+  const { login, room, game, db } = await start(t, true, rules);
+  const a = await login("Aster");
+  const b = await login("Rosa");
+  const c = await login(admin);
+  const search = { ...createWar, type: "ranked", password: "ignored", rating: 10000 };
+  const first = await room(a, search);
+  assert.deepEqual((await first.read("queued")).settings, rules);
+  const second = await room(b, search);
+  const left = await first.read("seat");
+  const right = await second.read("seat");
+  const code = left.code;
+  assert.equal(right.code, code);
+  assert.notEqual(left.side, right.side);
+  for (const player of [first, second]) {
+    const { info } = await player.read("room");
+    assert.equal(info.status, "playing");
+    assert.equal(info.name, "Ranked war");
+    assert.equal(info.locked, false);
+    assert.equal(info.seats[left.side]?.name, "Aster");
+    assert.equal(info.seats[right.side]?.name, "Rosa");
+    assert.deepEqual(info.ranked?.gold, { rating: 1200, provisional: true });
+    assert.equal(info.ratingChanges, undefined);
+    const { view } = await player.read("state");
+    assert.equal(view.phase, "deployment");
+    assert.deepEqual(view.battle.settings, rules);
+  }
+  first.send({ type: "cancelRanked" }); // in flight at pairing, never concede
+  first.send({ type: "settings", war: 1, revision: 1, settings: DEFAULT_SETTINGS });
+  await first.read("declined");
+  await (await room(a, search)).read("error");
+  first.socket.close();
+  assert.equal((await second.read("room")).info.seats[left.side]?.online, false);
+  await (await room(a, search)).read("error");
+  const restored = await room(a, { type: "resume", code, token: left.token });
+  assert.equal((await restored.read("seat")).side, left.side);
+  for (const player of [restored, second]) await player.read("room");
+  await restored.read("state");
+  const watcher = await room(c, { type: "watch", code });
+  for (const client of [restored, second, watcher]) await client.read("room");
+  assert.ok(!("playerSide" in (await watcher.read("state")).view));
+  assert.equal(db.prepare("SELECT count(*) AS n FROM ratings").get()!.n, 0);
+  restored.send({ type: "concede", war: 1 });
+  for (const client of [restored, second, watcher]) {
+    const { info } = await client.read("room");
+    assert.equal(info.status, "finished");
+    assert.deepEqual(info.ratingChanges?.[left.side], { before: 1200, rating: 1184, provisional: true });
+    assert.deepEqual(info.ratingChanges?.[right.side], { before: 1200, rating: 1216, provisional: true });
+    assert.doesNotMatch(JSON.stringify(info), /owner|sessionId|accountId|token|Impostor|ignored/);
+    const { view } = await client.read("state");
+    assert.equal(view.battle.result?.winner, right.side);
+    assert.ok(view.replayKey);
+    if (client === watcher) {
+      const file = await readReplay(await (await game(c, "replay", { key: view.replayKey })).blob());
+      assert.doesNotMatch(JSON.stringify(file), /rating|provisional|accountId/);
+    }
+  }
+  second.send({ type: "rematch", war: 1, vote: true });
+  await second.read("declined");
+  second.send({ type: "concede", war: 1 });
+  await second.read("declined");
+  const wars = db.prepare("SELECT * FROM wars").all();
+  assert.equal(wars.length, 1);
+  assert.equal(wars[0]!.mode, "ranked");
+  assert.equal(wars[0]!.reason, "concession");
+  assert.equal(db.prepare("SELECT count(*) AS n FROM ratings").get()!.n, 2);
+  second.send({ type: "leave" });
+  await restored.read("room");
+  const again = await room(b, search);
+  assert.deepEqual((await again.read("queued")).rank, { rating: 1216, provisional: true });
+});
 
 test("a seat survives disconnect for its owner alone and revocation closes active sockets", { timeout: 10000 }, async t => {
   const { login, room, api } = await start(t);

@@ -944,7 +944,7 @@ async function send(command: Command | { type: "new"; options: PracticeOptions }
     }
     return;
   }
-  if (creating) button("start").disabled = button("join-room").disabled = button("open-replay").disabled = true;
+  if (creating) button("start").disabled = button("join-room").disabled = button("ranked").disabled = button("open-replay").disabled = true;
   try {
     const url = "/api/practice" + (creating ? (debug ? "?debug=1" : "") : "/" + view.id);
     const response = await gameRequest(url, command === "refresh" ? {} : {
@@ -990,7 +990,7 @@ async function send(command: Command | { type: "new"; options: PracticeOptions }
       : error instanceof Error ? error.message : "Please reload.";
   } finally {
     busy = false;
-    if (creating) button("start").disabled = button("join-room").disabled = button("open-replay").disabled = false;
+    if (creating) button("start").disabled = button("join-room").disabled = button("ranked").disabled = button("open-replay").disabled = false;
     const next = pendingOrder;
     sendingOrder = pendingOrder = null;
     if (isOrder && next && view.battle.turn === previous.battle.turn) void send(next);
@@ -1040,7 +1040,8 @@ el("undo").onclick = () => void send({ type: "rewind" });
 el("reset").onclick = () => {
   if (closeViewer) return closeViewer();
   if (!("phase" in view)) return showSetup();
-  if ("watching" in view || view.battle.result?.final || confirm("Leave the room and concede this war?")) void rooms.leave();
+  if ("watching" in view || view.battle.result?.final) void rooms.leave();
+  else rooms.concede();
 };
 el("help").onclick = () => {
   keys.clear();

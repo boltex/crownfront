@@ -131,6 +131,7 @@ test("a server-paired Match scores once even when the recording is too large to 
   assert.equal(count(), 0);
   game.advanceTo(1_000_000);
   assert.equal(game.timing.finished, true);
+  assert.deepEqual(game.ratingChanges?.gold, { before: 1200, rating: 1200, provisional: true });
   assert.equal(game.replay, undefined);
   assert.equal(store.standing("a").draws, 1);
   game.awardForfeit("red");
@@ -143,6 +144,7 @@ test("a server-paired Match scores once even when the recording is too large to 
     const next = make();
     next.awardForfeit("red", reason);
     next.awardForfeit("gold");
+    assert.equal(next.ratingChanges?.red.rating, store.standing("b").rating);
     assert.equal(db.prepare("SELECT winner FROM wars WHERE reason = ?").get(reason)?.winner, "red");
   }
   assert.equal(store.standing("b").wins, 2);

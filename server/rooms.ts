@@ -1,7 +1,7 @@
 import { randomBytes, randomInt, randomUUID, scrypt, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, Server } from "node:http";
 import { promisify } from "node:util";
-import { WebSocket, WebSocketServer } from "ws";
+import { WebSocket, WebSocketServer, type RawData } from "ws";
 import { other, type Side } from "../shared/board.js";
 import type { OwnSeat, RoomInfo, RoomMessage } from "../shared/protocol.js";
 import type { AuthApi } from "./accounts/http.js";
@@ -49,6 +49,11 @@ function send(socket: WebSocket | undefined, message: RoomMessage) {
   socket.send(JSON.stringify(message));
 }
 
+function rejectSocket(socket: WebSocket, message: string) {
+  send(socket, { type: "error", message });
+  socket.close();
+}
+
 function parse(text: string, binary: boolean) {
   if (binary) return;
   try {
@@ -69,6 +74,7 @@ class Room {
   private war = 0;
   private removed = false;
   private readers?: Set<string>;
+  private ranked?: RoomInfo["ranked"];
 
   constructor(readonly code: string, private name: string, private host: Side, private settings: WarSettings,
       readonly check: Awaited<ReturnType<typeof passwordCheck>>, private graceMs: number,
@@ -85,6 +91,7 @@ class Room {
       code: this.code, name: this.name, host: this.host, settings: this.settings, locked: !!this.check,
       status: !this.match ? "waiting" : this.match.timing.finished ? "finished" : "playing",
       revision: this.revision, war: this.war, ready: this.ready, spectators: this.watchers.size, seats,
+      ranked: this.ranked, ratingChanges: this.match?.ratingChanges,
     };
   }
 
@@ -100,10 +107,28 @@ class Room {
     if (seat) return { code: this.code, side: seat.side, online: !!seat.socket };
   }
 
+  private seat(side: Side, socket: WebSocket, name: string): Seat {
+    return { side, name, owner: identities.get(socket)?.owner, token: randomUUID(), rematch: false, expired: false };
+  }
+
+  // Both seats are assigned by the server before the first announcement.
+  // No host controls or partially filled room are ever offered to clients.
+  pair(gold: WebSocket, red: WebSocket) {
+    const pair = { gold, red };
+    const results = this.results;
+    if (!results) throw new Error("Ranked play requires accounts.");
+    const players = { gold: identities.get(gold)!, red: identities.get(red)! };
+    for (const side of sides) {
+      this.seats[side] = this.seat(side, pair[side], players[side].name);
+    }
+    this.ranked = { gold: results.rank(players.gold.owner), red: results.rank(players.red.owner) };
+    this.start(pair);
+  }
+
   join(socket: WebSocket, name: string) {
     const side = this.seats[this.host] ? other(this.host) : this.host;
     if (this.match || this.seats[side] || (side !== this.host && !this.seats[this.host]?.socket)) return false;
-    const seat = { side, name, owner: identities.get(socket)?.owner, token: randomUUID(), rematch: false, expired: false };
+    const seat = this.seat(side, socket, name);
     this.seats[side] = seat;
     this.connect(socket, seat);
     return true;
@@ -121,18 +146,24 @@ class Room {
     return true;
   }
 
-  private connect(socket: WebSocket, seat: Seat) {
+  private connect(socket: WebSocket, seat: Seat, announce = true) {
     clearTimeout(seat.grace);
     seat.socket = socket;
     send(socket, { type: "seat", code: this.code, side: seat.side, token: seat.token });
-    this.announce();
-    if (this.match) this.tick(seat.side);
+    if (announce) {
+      this.announce();
+      if (this.match) this.tick(seat.side);
+    }
     socket.on("close", () => {
       if (seat.socket === socket) this.depart(seat, false);
     });
     socket.on("message", (data, binary) => {
       if (socket.readyState !== WebSocket.OPEN || seat.socket !== socket) return;
       const message = parse(data.toString(), binary);
+      if (message?.type === "cancelRanked" && this.ranked) {
+        // Pairing won the race. A late cancellation is never a concession.
+        return;
+      }
       if (message?.type === "leave") {
         this.depart(seat, true);
         socket.close();
@@ -184,7 +215,9 @@ class Room {
       this.tick(seat.side, message.command);
     } else if (message.type === "claim" && peer?.expired && !this.match.timing.decided) {
       this.forfeit(seat.side, "disconnect");
-    } else if (message.type === "rematch" && this.match.timing.finished && peer?.socket &&
+    } else if (message.type === "concede" && this.ranked && !this.match.timing.decided) {
+      this.forfeit(other(seat.side), "concession");
+    } else if (message.type === "rematch" && !this.ranked && this.match.timing.finished && peer?.socket &&
         typeof message.vote === "boolean") {
       seat.rematch = message.vote;
       if (seat.rematch && peer.rematch) {
@@ -197,7 +230,7 @@ class Room {
     return true;
   }
 
-  private start() {
+  private start(pair?: Record<Side, WebSocket>) {
     this.war++;
     this.ready = false;
     for (const seat of Object.values(this.seats)) seat.rematch = false;
@@ -210,15 +243,16 @@ class Room {
       const owner = identities.get(watcher)?.owner;
       if (owner && active(watcher)) this.readers?.add(owner);
     }
-    // User-created rooms and their rematches always stay casual. Only
-    // aggregate side totals survive, with no seat owners or spectator IDs.
+    // Only the queue supplies a pair. User-created rooms are always casual.
     const tracking = this.results && {
       store: this.results,
+      ranked: pair ? { gold: gold!, red: red! } : undefined,
       hasPlayer: () => sides.some(side => this.seats[side]?.socket?.readyState === WebSocket.OPEN),
     };
     this.match = new Match(this.settings, performance.now(), {
       name: this.name, gold: this.seats.gold!.name, red: this.seats.red!.name,
     }, this.archive, this.readers, tracking);
+    if (pair) for (const side of sides) this.connect(pair[side], this.seats[side]!, false);
     this.announce();
     this.tick();
   }
@@ -315,6 +349,68 @@ export function attachRooms(server: Server, graceMs = 60_000, network?: Lan | On
   const online = network instanceof Online ? network : undefined;
   const rooms = new Map<string, Room>();
   const lobby = new Set<WebSocket>();
+  // With no rating bands or ready checks, every second arrival immediately
+  // consumes the oldest request. FIFO needs at most one waiting account.
+  let waiting: { socket: WebSocket; owner: string; visitor?: Visitor; cancel: (data: RawData, binary: boolean) => void } | undefined;
+
+  function full(visitor?: Visitor) {
+    return rooms.size >= (online?.limits.rooms ?? 64) ||
+      (!!online && !!visitor && visitor.rooms >= online.limits.roomsPerIP);
+  }
+
+  function create(name: string, host: Side, settings: WarSettings,
+      check: Awaited<ReturnType<typeof passwordCheck>>, ...visitors: (Visitor | undefined)[]) {
+    let key = roomCode();
+    while (rooms.has(key)) key = roomCode();
+    // Two accounts behind the same router use a single room slot.
+    const owners = new Set(visitors);
+    for (const v of owners) if (v) v.rooms++;
+    const room = new Room(key, name, host, settings, check, graceMs, changed, () => {
+      rooms.delete(key);
+      for (const v of owners) if (v) v.rooms--;
+      changed();
+    }, archive, auth?.wars);
+    rooms.set(key, room);
+    return room;
+  }
+
+  function dequeue() {
+    const request = waiting;
+    if (request) request.socket.off("message", request.cancel);
+    waiting = undefined;
+    return request;
+  }
+
+  function searchRanked(socket: WebSocket, owner: string, results: WarResults, visitor?: Visitor) {
+    if (visitor && !visitor.create.take()) return rejectSocket(socket, "Please wait before seeking another opponent.");
+    if (full(visitor)) return rejectSocket(socket, "No more rooms available.");
+    const settings = results.rankedSettings;
+    const first = dequeue();
+    if (first && !full(first.visitor)) {
+      const room = create("Ranked war", "gold", settings, undefined, first.visitor, visitor);
+      try {
+        if (randomInt(2)) room.pair(first.socket, socket);
+        else room.pair(socket, first.socket);
+      } catch (error) {
+        room.dispose();
+        rejectSocket(first.socket, "Unable to start ranked war.");
+        throw error;
+      }
+      return;
+    }
+    if (first) rejectSocket(first.socket, "No more rooms available.");
+    const rank = results.rank(owner);
+    function cancel(data: RawData, binary: boolean) {
+      if (waiting?.socket !== socket || parse(data.toString(), binary)?.type !== "cancelRanked") return;
+      dequeue();
+      send(socket, { type: "cancelled" });
+      socket.close();
+    }
+    waiting = { socket, owner, visitor, cancel };
+    socket.on("message", cancel);
+    send(socket, { type: "queued", settings, rank });
+  }
+
   function list() {
     return [...rooms.values()].map(room => room.info);
   }
@@ -376,11 +472,9 @@ export function attachRooms(server: Server, graceMs = 60_000, network?: Lan | On
     socket.once("close", () => {
       clearTimeout(timeout);
       lobby.delete(socket);
+      if (waiting?.socket === socket) dequeue();
     });
-    function reject(message: string) {
-      send(socket, { type: "error", message });
-      socket.close();
-    }
+    const reject = (message: string) => rejectSocket(socket, message);
     async function enter(input: Record<string, unknown>) {
       const identity = identities.get(socket);
       if (identity && input.sessionId !== undefined && input.sessionId !== identity.sessionId) {
@@ -401,37 +495,36 @@ export function attachRooms(server: Server, graceMs = 60_000, network?: Lan | On
         }
         return;
       }
+      function conflict() {
+        if (waiting && !active(waiting.socket)) dequeue();
+        if (identity && waiting?.owner === identity.owner) return "Already seeking a ranked opponent in another tab.";
+        if (ownSeat(socket)) return "You already have a multiplayer seat. Return to that war or leave it first.";
+      }
+      const occupied = input.type !== "watch" && conflict();
+      if (occupied) return reject(occupied);
+      if (input.type === "ranked") {
+        if (!auth || !identity) return reject("Ranked play requires an account.");
+        return searchRanked(socket, identity.owner, auth.wars, visitor);
+      }
       const player = identity?.name ?? input.player;
       if (!validName(player, 20)) return reject("Choose a display name of up to 20 characters.");
-      const occupied = "You already have a multiplayer seat. Return to that war or leave it first.";
-      if (input.type !== "watch" && ownSeat(socket)) return reject(occupied);
       const password = input.password ?? "";
       if (typeof password !== "string" || password.length > 64) return reject("Invalid password.");
       if (input.type === "create") {
         if (!isWarSettings(input.settings) || (input.playerSide !== "gold" && input.playerSide !== "red") ||
             !validName(input.name, 40)) return reject("Check the war name and settings.");
         if (visitor && !visitor.create.take()) return reject("Please wait before creating another room.");
-        const full = () => rooms.size >= (online?.limits.rooms ?? 64) ||
-          (online && visitor && visitor.rooms >= online.limits.roomsPerIP);
-        if (full()) return reject("No more rooms available.");
+        if (full(visitor)) return reject("No more rooms available.");
         if (online && password && online.passwordJobs >= online.limits.passwordJobs) return reject("Server busy. Try again.");
         let check;
         if (online && password) online.passwordJobs++;
         try { check = await passwordCheck(password); }
         finally { if (online && password) online.passwordJobs--; }
         if (!active(socket)) return;
-        if (ownSeat(socket)) return reject(occupied);
-        if (full()) return reject("No more rooms available.");
-        let key = roomCode();
-        while (rooms.has(key)) key = roomCode();
-        if (visitor) visitor.rooms++;
-        const created = new Room(key, input.name.trim(), input.playerSide, input.settings, check, graceMs,
-          changed, () => {
-            rooms.delete(key);
-            if (visitor) visitor.rooms--;
-            changed();
-          }, archive, auth?.wars);
-        rooms.set(key, created);
+        const busy = conflict();
+        if (busy) return reject(busy);
+        if (full(visitor)) return reject("No more rooms available.");
+        const created = create(input.name.trim(), input.playerSide, input.settings, check, visitor);
         created.join(socket, player.trim());
         return;
       }
@@ -451,8 +544,11 @@ export function attachRooms(server: Server, graceMs = 60_000, network?: Lan | On
       if (input.type === "watch") {
         if (online && room.info.spectators >= online.limits.spectators) return reject("No spectator seats available.");
         room.watch(socket);
-      } else if (ownSeat(socket)) reject(occupied);
-      else if (!room.join(socket, player.trim())) reject("This room has no open seat.");
+      } else {
+        const busy = conflict();
+        if (busy) return reject(busy);
+        if (!room.join(socket, player.trim())) reject("This room has no open seat.");
+      }
     }
     socket.once("message", (data, binary) => {
       clearTimeout(timeout);
