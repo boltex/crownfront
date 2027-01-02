@@ -2,7 +2,46 @@ import assert from "node:assert/strict";
 import { parseEnv } from "node:util";
 import { test } from "node:test";
 import { Online, onlineLimits } from "../dist/server/online.js";
+import { requireProductionAccounts } from "../dist/server/production.js";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { render } from "./render.mjs";
+
+test("bootstrap is explicit and a production service without account flags fails closed", () => {
+  const env = parseEnv(render("play.example.org")["online.env"]);
+  const online = { online: true };
+  requireProductionAccounts(online, env);
+  requireProductionAccounts(online, {});
+  assert.throws(() => requireProductionAccounts(online, { NODE_ENV: "production" }), /--accounts/);
+  assert.throws(() => requireProductionAccounts(online, { CROWNFRONT_ACCESS: "typo" }), /ACCESS/);
+  for (const flags of [{}, online, { accounts: true }]) {
+    assert.throws(() => requireProductionAccounts(flags, { CROWNFRONT_ACCESS: "accounts" }), /--accounts/);
+  }
+  requireProductionAccounts({ online: true, accounts: true }, { ...env, CROWNFRONT_ACCESS: "accounts" });
+});
+
+test("the real production entry point refuses anonymous play, open signup and invalid databases", t => {
+  const dir = mkdtempSync(join(tmpdir(), "crownfront-production-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const db = join(dir, "accounts.sqlite");
+  function refuses(args, error, registration = "invite") {
+    const child = spawnSync(process.execPath, ["dist/server/main.js", "--online", ...args], {
+      env: { ...process.env, NODE_ENV: "production", CROWNFRONT_ACCESS: "accounts", PORT: "0",
+        CROWNFRONT_ORIGIN: "https://play.example.org", CROWNFRONT_REGISTRATION: registration, CROWNFRONT_DB: db },
+      encoding: "utf8", timeout: 5000,
+    });
+    assert.equal(child.status, 1, child.stderr);
+    assert.match(child.stderr, error);
+    assert.doesNotMatch(child.stdout, /awaiting a local HTTPS proxy/);
+  }
+  refuses([], /--accounts/);
+  refuses(["--accounts"], /invitations or closed/, "open");
+  refuses(["--accounts"], /existing absolute database/);
+  writeFileSync(db, "damaged file");
+  refuses(["--accounts"], /not a database|incompatible/);
+});
 
 test("one DNS name configures both Nginx sites and the game's online policy", () => {
   const host = "alpha-2.play.example.org";
@@ -44,4 +83,15 @@ test("the alpha gate covers the proxy and strips login credentials", () => {
   assert.match(https, /proxy_set_header X-Forwarded-Proto https;/);
   assert.match(https, /proxy_set_header Upgrade \$http_upgrade;/);
   assert.doesNotMatch(https, /log_format [^;]*\$(?:request\b|uri|request_uri|http_authorization)/);
+});
+
+test("opening changes just Basic Auth and keeps the fallback file and proxy safeguards", () => {
+  const host = "play.example.org";
+  const gated = render(host);
+  const open = render(host, "accounts");
+  const site = "crownfront-https.conf";
+  assert.match(open[site], /^    auth_basic off;$/m);
+  assert.deepEqual(open, { ...gated,
+    [site]: gated[site].replace('auth_basic "Crownfront private playtest";', "auth_basic off;") });
+  assert.throws(() => render(host, "unknown"), /access mode/);
 });

@@ -67,8 +67,58 @@ shows as inactive between runs. Look for a verified snapshot in the journal.
 - In a quiet window, sign in with **Remember me** and run
   `sudo systemctl restart crownfront.service`. Refresh and verify that the
   same account remains signed in. Run a backup and recovery rehearsal below.
-- Leave Basic Authentication enabled. Removing it is a separate deployment
-  decision after verifying backups, account access, rate limits and recovery.
+- Keep Basic Authentication until you have verified backups, account access,
+  rate limits and recovery. Then follow [the playtest switch](#switch-playtest-access).
+
+## Switch playtest access
+
+The two commands below control the extra Nginx password prompt. Crownfront
+accounts remain mandatory in both states. Opening exposes the login page,
+static files and account entry points to the internet. Players still need
+an invitation to register. Room passwords are independent.
+
+First deploy the release with these commands using [update.sh](update.sh).
+That update restarts the game after confirmation. Finish wars and download
+replays before confirming. Check that both sign-ins work and keep a working
+Nginx login for emergencies.
+
+From the operator's clean checkout at the active revision, run
+
+```bash
+cd "$HOME/crownfront"
+bash deploy/open-playtest.sh
+```
+
+Review the hostname. Only `y` or `yes` confirms. The script checks the
+stock HTTPS site, account override, private prompt, service and timer,
+registration policy and anonymous Practice denial. It then takes a verified
+backup and sets `CROWNFRONT_ACCESS=accounts` in `/etc/crownfront/online.env`.
+This persists even if the switch fails or the site is closed again. Future
+starts require `--online --accounts`, even if the service override disappears.
+The release scripts will reject a rollback to any earlier build without
+`dist/server/production.js`. Keep this first compatible release available.
+
+The script changes only the `auth_basic` directive in the HTTPS site,
+tests the configuration, reloads Nginx and checks the public sign-in page,
+session endpoint and anonymous Practice denial over HTTPS via loopback.
+A failed switch attempts to restore the private site and verify the prompt.
+If recovery cannot be verified, check Nginx immediately and run the close command.
+
+Use a fresh private browser from another network to verify the Crownfront
+login appears directly. Sign in, enter the lobby and play a turn. To restore
+the extra password prompt, run
+
+```bash
+cd "$HOME/crownfront"
+bash deploy/close-playtest.sh
+```
+
+Closing works even when the game is down. Check for the Nginx challenge in a
+fresh browser profile. Both commands preserve the password file and database,
+refuse customized HTTPS sites and leave the game process running. Existing
+WebSocket connections can survive an [Nginx reload](https://nginx.org/en/docs/control.html#reconfiguration).
+To disconnect a player immediately, revoke their sessions or suspend them in
+Account administration. Closing the site does not sign everyone out.
 
 ## Backups and recovery rehearsal
 

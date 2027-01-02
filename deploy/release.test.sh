@@ -27,7 +27,7 @@ EOF
 
 sudo() {
     case "$1" in
-        sed) echo https://play.example.org ;;
+        sed) if [[ $3 == *CROWNFRONT_ACCESS* ]]; then echo "${test_access:-}"; else echo https://play.example.org; fi ;;
         -u) [[ $2 == crownfront-game && $5 == check && ! -f $work/incompatible ]] ;;
         mktemp|ln|mv|rmdir|systemctl) "$@" ;;
         *) return 1 ;;
@@ -137,6 +137,12 @@ touch "$work/backup-failure"
 expect_failure bash deploy/rollback.sh <<<y
 rm "$work/backup-failure"
 check "$second" 6 "$first"
+export test_access=accounts
+expect_failure bash deploy/rollback.sh <<<y
+touch "$work/server/releases/$first/dist/server/production.js"
+mv "$work/accounts.conf" "$work/disabled"
+expect_failure bash deploy/rollback.sh <<<y
+mv "$work/disabled" "$work/accounts.conf"
 bash deploy/rollback.sh <<<y
 [[ -e $work/backed-up ]]
 check "$first" 7 "$second"

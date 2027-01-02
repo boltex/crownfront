@@ -82,11 +82,17 @@ test("online accounts enforce the proxy, session ownership, room limits and live
   assert.equal((await login("Keeper", { origin: "http://127.0.0.1" })).status, 403);
   assert.equal((await login("Keeper", { "x-real-ip": undefined })).status, 403);
   assert.equal((await http("/api/practice", {})).status, 401);
+  assert.equal((await http("/api/replay", { key: "unavailable" })).status, 401);
+  assert.equal((await http("/api/auth/admin")).status, 401);
+  assert.equal((await http("/api/auth/register", { username: "Guest", password }, headers)).status, 400);
+  // Lobby, spectators and both seats enter through this same upgrade.
   await assert.rejects(connect(), /401/);
   const admin = await login("Keeper");
   const cookie = admin.headers["set-cookie"]![0]!.split(";")[0]!;
   assert.match(cookie, /^__Host-crownfront=/);
   const player = (await login("Robin")).headers["set-cookie"]![0]!.split(";")[0]!;
+  assert.equal((await http("/api/auth/admin", undefined, { cookie: player })).status, 403);
+  assert.equal((await http("/api/auth/admin", { action: "invite", password }, { ...headers, cookie: player })).status, 403);
   assert.equal((await http("/?debug=1", undefined, { cookie })).status, 404);
   const practice = (await http("/api/practice", {}, { cookie })).view();
   assert.ok(practice.id);
@@ -104,6 +110,17 @@ test("online accounts enforce the proxy, session ownership, room limits and live
   assert.equal((await closed)[0], 4401);
   assert.equal((await http("/api/auth/session", undefined, { cookie })).status, 200);
   assert.equal((await http("/api/practice", {}, { cookie })).status, 401);
+  await assert.rejects(connect({ cookie }), /401/);
+});
+
+test("account requests share an address budget across usernames, independently of other visitors", async t => {
+  const { http } = await start(t, {}, openDatabase(":memory:"));
+  // Avoid timing-dependent password work. Malformed password fields still consume a token.
+  const attempt = (i: number, extra = {}) => http("/api/auth/login", { username: "Player" + i },
+    { "x-crownfront": "1", ...extra });
+  for (let i = 0; i < 10; i++) assert.equal((await attempt(i)).status, 400);
+  assert.equal((await attempt(10)).status, 429);
+  assert.equal((await attempt(11, other)).status, 400);
 });
 
 test("online mode requires one explicit HTTPS origin and a valid spectator limit", () => {

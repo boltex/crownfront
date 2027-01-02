@@ -193,6 +193,10 @@ For a private Ubuntu 24.04 playtest, follow the [deployment guide](deploy/README
 
 After the first deployment, use `bash deploy/update.sh` or `bash deploy/rollback.sh` in the server checkout. Both [release commands](deploy/README.md#updates-and-rollback) ask before restarting the game. Save replays before confirming.
 To add player accounts to an existing private server, follow the [account rollout and recovery guide](deploy/ACCOUNTS.md).
+Once verified, [open or close the playtest](deploy/ACCOUNTS.md#switch-playtest-access)
+to toggle the extra Nginx password prompt without restarting the game.
+Production requires `--online --accounts` by default. The private bootstrap
+setting is reserved for initial deployment behind Nginx authentication.
 
 For development and private playtesting. The existing localhost and LAN commands work independently of this mode. To start the upstream process in PowerShell, supply your proxy's public HTTPS origin.
 

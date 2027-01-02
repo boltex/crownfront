@@ -9,6 +9,7 @@ import { Online } from "./online.js";
 import { AuthApi } from "./accounts/http.js";
 import { registrationMode } from "./accounts/accounts.js";
 import { openDatabase, openOnlineDatabase } from "./database/database.js";
+import { requireProductionAccounts } from "./production.js";
 
 const { values } = parseArgs({ options: {
   smart: { type: "boolean" }, opening: { type: "string" }, reinforcements: { type: "string" },
@@ -19,6 +20,7 @@ const preset = values.smart || values.opening !== undefined || values.reinforcem
   ? withOpening(withReinforcements(values.smart ? smart : easy, values.reinforcements), values.opening)
   : undefined;
 function start() {
+  requireProductionAccounts(values, process.env);
   if (values.online && (values.lan || values.address !== undefined || preset)) {
     throw new Error("--online cannot be combined with LAN or custom opponent options.");
   }

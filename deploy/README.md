@@ -1,8 +1,9 @@
 # Crownfront private playtest deployment
 
 **Already running the private game?** Use the [account rollout guide](ACCOUNTS.md)
-to enable invite-only accounts behind the existing Nginx login. New hosts should
-first complete steps 1–6 below.
+to enable invite-only accounts behind the existing Nginx login. Once verified,
+[switch playtest access](ACCOUNTS.md#switch-playtest-access) to control the extra
+prompt. New hosts should first complete steps 1–6 below.
 
 This guide targets a **fresh, dedicated Ubuntu 24.04 LTS x86-64 VPS** with systemd, direct DNS and one Nginx instance. Use Bash as an ordinary operator with sudo and working SSH access. Run one game process. Its lobby, wars and recordings live in memory.
 
@@ -133,6 +134,14 @@ Expect 401 first and the page title after entering the password. The renewal hoo
 - During a quiet period run `node /opt/crownfront/current/dist/tools/network/cli.js --help` and the [network trials](../README.md#network-trials). The isolated trial still competes with the live server for CPU and memory.
 
 ## Updates and rollback
+
+Production defaults to mandatory accounts. The generated `CROWNFRONT_ACCESS=private`
+setting is only for initial setup behind Nginx Basic Authentication. On an older
+private installation that still lacks the accounts override, enable accounts
+before updating or set this bootstrap value in `/etc/crownfront/online.env`
+while the Nginx prompt protects the whole site. Existing account installations
+need no manual change. Never overwrite the installed environment with a fresh
+template after opening the playtest.
 
 When the [account service override](systemd/accounts.conf) is installed, both
 commands check the target release against the live database and take a verified

@@ -33,6 +33,11 @@ fi
 # With account mode enabled, never select a legacy binary that could
 # silently serve the game without checking sessions. No automatic migrations.
 accounts=/etc/systemd/system/crownfront.service.d/accounts.conf
+access=$(sudo sed -n 's/^CROWNFRONT_ACCESS=//p' /etc/crownfront/online.env)
+if [[ $access == accounts && ( ! -f $accounts || ! -f $target/dist/server/production.js ) ]]; then
+    echo "This installation requires the account override and a release with production safeguards." >&2
+    exit 1
+fi
 if [[ -f $accounts ]]; then
     check=$target/dist/tools/accounts/maintenance.js
     [[ -f $check ]] || { echo "Target predates online accounts. Switch cancelled." >&2; exit 1; }
