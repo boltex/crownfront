@@ -7,6 +7,7 @@ import type { OwnSeat, RoomInfo, RoomMessage } from "../shared/protocol.js";
 import type { AuthApi } from "./accounts/http.js";
 import { isWarSettings, type WarSettings } from "../shared/settings.js";
 import { Match } from "./match.js";
+import type { WarResults } from "./results.js";
 import { ReplayArchive } from "./replay.js";
 import { record } from "./player.js";
 import { allowsLan, type Lan } from "./network.js";
@@ -71,7 +72,8 @@ class Room {
 
   constructor(readonly code: string, private name: string, private host: Side, private settings: WarSettings,
       readonly check: Awaited<ReturnType<typeof passwordCheck>>, private graceMs: number,
-      private changed: () => void, private remove: () => void, private archive: ReplayArchive) {}
+      private changed: () => void, private remove: () => void, private archive: ReplayArchive,
+      private results?: WarResults) {}
 
   get info(): RoomInfo {
     const seats: RoomInfo["seats"] = {};
@@ -181,7 +183,7 @@ class Room {
     if (message.type === "command" && record(message.command)) {
       this.tick(seat.side, message.command);
     } else if (message.type === "claim" && peer?.expired && !this.match.timing.decided) {
-      this.forfeit(seat.side);
+      this.forfeit(seat.side, "disconnect");
     } else if (message.type === "rematch" && this.match.timing.finished && peer?.socket &&
         typeof message.vote === "boolean") {
       seat.rematch = message.vote;
@@ -208,9 +210,15 @@ class Room {
       const owner = identities.get(watcher)?.owner;
       if (owner && active(watcher)) this.readers?.add(owner);
     }
+    // User-created rooms and their rematches always stay casual. Only
+    // aggregate side totals survive, with no seat owners or spectator IDs.
+    const tracking = this.results && {
+      store: this.results,
+      hasPlayer: () => sides.some(side => this.seats[side]?.socket?.readyState === WebSocket.OPEN),
+    };
     this.match = new Match(this.settings, performance.now(), {
       name: this.name, gold: this.seats.gold!.name, red: this.seats.red!.name,
-    }, this.archive, this.readers);
+    }, this.archive, this.readers, tracking);
     this.announce();
     this.tick();
   }
@@ -232,14 +240,14 @@ class Room {
       delete this.seats[seat.side];
     } else {
       if (!peer || peer.expired) return this.dispose();
-      if (leaving && !this.match.timing.decided) return this.forfeit(peer.side);
+      if (leaving && !this.match.timing.decided) return this.forfeit(peer.side, "concession");
     }
     this.announce();
   }
 
-  private forfeit(winner: Side) {
+  private forfeit(winner: Side, reason: "concession" | "disconnect") {
     clearTimeout(this.timer);
-    this.match!.awardForfeit(winner);
+    this.match!.awardForfeit(winner, reason);
     this.announce();
     this.tick();
   }
@@ -422,7 +430,7 @@ export function attachRooms(server: Server, graceMs = 60_000, network?: Lan | On
             rooms.delete(key);
             if (visitor) visitor.rooms--;
             changed();
-          }, archive);
+          }, archive, auth?.wars);
         rooms.set(key, created);
         created.join(socket, player.trim());
         return;

@@ -75,6 +75,9 @@ export function openOnlineDatabase(path: string | undefined, readOnly = false) {
     if (!db.prepare("SELECT 1 FROM accounts WHERE role = 'admin' AND status = 'active'").get()) {
       throw new Error("An active administrator is required before enabling online accounts.");
     }
+    // A matching version number alone cannot guarantee the result tables exist.
+    db.prepare(`SELECT w.id, p.rating_after, r.rating FROM wars w
+      JOIN war_players p ON p.war_id = w.id LEFT JOIN ratings r ON r.account_id = p.account_id LIMIT 0`);
     return db;
   } catch (error) {
     db.close();

@@ -13,6 +13,7 @@
     "lan": "npm run build && node dist/server/main.js --lan",
     "online": "npm run build && node dist/server/main.js --online",
     "accounts": "npm run --silent build && node dist/tools/accounts/cli.js",
+    "ratings:demo": "npm run --silent build && node dist/tools/accounts/ratings-demo.js",
     "auth": "npm run build && node dist/server/main.js --accounts",
     "simulate": "npm run build && node dist/test/simulate.js",
     "arena": "npm run --silent build && node dist/tools/arena/cli.js",

@@ -6,6 +6,7 @@ import { Accounts, RegistrationError, type Registration } from "./accounts.js";
 import { validPassword } from "./passwords.js";
 import { Sessions, sessionLimits } from "./sessions.js";
 import { AdminError, overview, parseAdminChange } from "./administration.js";
+import { WarResults } from "../results.js";
 
 const cookieName = "__Host-crownfront";
 function readCookie(header = "") {
@@ -24,6 +25,7 @@ type Reply = (status: number, data: unknown) => void;
 // Opt-in account API shared by the browser, game requests and room upgrades.
 // Never trust a Host header to determine which origin is allowed to sign in.
 export class AuthApi {
+  readonly wars: WarResults;
   private accounts: Accounts;
   private sessions: Sessions;
   private attempts = new Map<string, Bucket>();
@@ -33,6 +35,7 @@ export class AuthApi {
   constructor(private db: DatabaseSync, private mode: Registration, readonly online?: Online) {
     this.accounts = new Accounts(db, mode);
     this.sessions = new Sessions(db);
+    this.wars = new WarResults(db);
   }
 
   allows(req: IncomingMessage, requireOrigin = false) {

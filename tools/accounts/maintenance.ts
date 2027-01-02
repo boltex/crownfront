@@ -2,11 +2,26 @@ import { mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, unlinkSync } f
 import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
-import { backupDatabase, openOnlineDatabase, write } from "../../server/database/database.js";
+import { backupDatabase, openDatabase, openOnlineDatabase, write } from "../../server/database/database.js";
 import { migrations } from "../../server/database/migrations.js";
 
 export function verify(path: string | undefined) {
   openOnlineDatabase(path, true).close();
+}
+
+// Stage the migration on an exclusive new snapshot. Unlike disaster recovery,
+// an upgrade must preserve working invitations, recovery codes and sessions.
+export async function prepareUpgrade(source: string, destination: string) {
+  if (!isAbsolute(source) || !isAbsolute(destination)) throw new Error("Use absolute database paths.");
+  const original = new DatabaseSync(source, { readOnly: true });
+  try {
+    if (original.prepare("PRAGMA user_version").get()!.user_version !== 3) {
+      throw new Error("Expected an account database at schema 3.");
+    }
+  } finally { original.close(); }
+  await backupDatabase(source, destination);
+  openDatabase(destination).close();
+  verify(destination);
 }
 
 // Prepare a separate recovery candidate. Never replace a live file, and
@@ -61,11 +76,14 @@ async function main() {
     console.log("Account database verified, schema " + migrations.length);
   } else if (action === "backup" && source && directory) {
     console.log("Verified snapshot", await snapshot(source, directory));
+  } else if (action === "prepare-upgrade" && source && directory) {
+    await prepareUpgrade(source, directory);
+    console.log("Verified upgraded copy, schema " + migrations.length + ". Source unchanged.");
   } else if (action === "prepare-restore" && source && directory) {
     await prepareRestore(source, directory);
     console.log("Recovery copy verified. Review account status before switching files.");
   } else {
-    throw new Error("Expected check <database>, backup <database> <directory> or prepare-restore <snapshot> <new-file>.");
+    throw new Error("Expected check <database>, backup <database> <directory>, prepare-upgrade or prepare-restore <source> <new-file>.");
   }
 }
 

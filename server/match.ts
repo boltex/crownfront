@@ -1,9 +1,10 @@
-import { automaticKing, king, type Order, type Side } from "../shared/board.js";
+import { automaticKing, king, type Follower, type Order, type Side } from "../shared/board.js";
 import { deployKing, nextBattle, opening, resolve, type Battle } from "../shared/game.js";
 import { eventDuration, type MatchPhase, type PlayerMatchView, type PublicMatchView, type VisibleBattle } from "../shared/protocol.js";
 import { DEFAULT_SETTINGS, isWarSettings, type WarSettings } from "../shared/settings.js";
 import { editDeployment, readKingOrder, record, visibleBattle } from "./player.js";
 import { WarRecorder, type ReplayArchive } from "./replay.js";
+import type { Outcome, Tracking, WarRecord } from "./results.js";
 
 export const RESULT_MS = 2000;
 const sides = ["gold", "red"] as const;
@@ -23,11 +24,14 @@ export class Match {
   private playbackFrom?: VisibleBattle;
   private forfeit?: { winner: Side; deploying: boolean };
   private readonly recorder: WarRecorder;
+  private readonly war?: WarRecord;
 
   constructor(settings: WarSettings = DEFAULT_SETTINGS, private now = 0,
-      room = { name: "Multiplayer", gold: "Gold", red: "Red" }, archive?: ReplayArchive, readers?: ReadonlySet<string>) {
+      room = { name: "Multiplayer", gold: "Gold", red: "Red" }, archive?: ReplayArchive, readers?: ReadonlySet<string>,
+      private tracking?: Tracking) {
     if (!isWarSettings(settings) || !Number.isFinite(now)) throw new Error("Invalid match settings or time");
     this.battle = opening(structuredClone(settings));
+    this.war = tracking?.store.begin(settings, tracking.ranked);
     this.recorder = new WarRecorder(settings, {
       mode: "multiplayer", name: room.name, players: { gold: { name: room.gold }, red: { name: room.red } },
     }, archive, readers);
@@ -43,11 +47,24 @@ export class Match {
 
   // Network departures never change the engine's victory rules or expose
   // a formation that was still private when a player left.
-  awardForfeit(winner: Side) {
+  awardForfeit(winner: Side, reason: "concession" | "disconnect" = "concession") {
     if (this.timing.decided) return;
     this.forfeit = { winner, deploying: this.phase === "deployment" };
+    this.settle({ winner, reason });
     this.recorder.forfeit(this.battle, winner, this.forfeit.deploying);
     this.enter("finished", this.now, 0);
+  }
+
+  // Settle at the decision, before playback or a rematch can dispose of the
+  // room. An unfinished war has no row. Replays can be unavailable or evicted.
+  private settle(result: Outcome) {
+    if (!this.war || !this.tracking || this.tracking.hasPlayer?.() === false) return;
+    try {
+      this.tracking.store.finish(this.war, result, this.battle.round, this.battle.front);
+    } catch (error) {
+      // A storage error must not take down other live wars or credit one side.
+      console.error("Could not persist war", this.war.id, error);
+    }
   }
 
   // The public view is also the spectator snapshot. No command counters,
@@ -83,6 +100,10 @@ export class Match {
     if (this.phase === "deployment") {
       if (input.type === "deploy" && !("army" in input)) seat.locked = true;
       else if (!editDeployment(this.battle, side, input)) return 400;
+      else if (input.type === "buy" && this.war) {
+        // editDeployment has checked the offer and deducted the price.
+        this.war.stats.purchase(side, input.role as Follower);
+      }
     } else if (this.phase === "orders" && input.type === "order") {
       const order = readKingOrder(this.battle, side, input);
       if (!order) return 400;
@@ -117,7 +138,9 @@ export class Match {
     const start = this.battle;
     const order = (side: Side) => this.seats[side].queued ?? king(start.units, side)!;
     this.battle = resolve(start, { gold: order("gold"), red: order("red") });
-    const { events, settings } = this.battle;
+    const { events, settings, result } = this.battle;
+    this.war?.stats.turn(events);
+    if (result?.final && result.reason !== "withdrawal") this.settle({ winner: result.winner, reason: result.reason });
     const duration = events.reduce((ms, event) => ms + eventDuration(event, false, settings.actionMs), 0);
     this.enter("playback", at, duration);
     this.playbackFrom = this.recorder.record(start, this.battle);

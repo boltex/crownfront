@@ -209,11 +209,11 @@ async function start(t: TestContext, enabled = true) {
     assert.equal(response.status, 200);
     return response.cookie;
   }
-  return { accounts, api, origin, game, room, login };
+  return { db, accounts, api, origin, game, room, login };
 }
 
 test("Practice games and recordings require their owner, even with a copied ID or key", async t => {
-  const { game, login, api } = await start(t);
+  const { db, game, login, api } = await start(t);
   const me = await login(username);
   const other = await login(admin);
   assert.equal((await game("", "practice", {})).status, 401);
@@ -231,6 +231,7 @@ test("Practice games and recordings require their owner, even with a copied ID o
   const end = await game(me, path, { type: "order", order: "withdraw", confirm: true, version });
   const { replayKey: key } = await end.json() as View;
   assert.ok(key);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM wars").get()!.n, 0);
   assert.equal((await game(other, "replay", { key })).status, 404);
   assert.equal((await game(me, "replay", { key })).status, 200);
   await api("logout", {}, me);
@@ -279,12 +280,12 @@ test("a seat survives disconnect for its owner alone and revocation closes activ
 });
 
 test("account spectators need admission and receive public positions and replay access only", { timeout: 10000 }, async t => {
-  const { login, room, game, api } = await start(t);
+  const { db, login, room, game, api } = await start(t);
   const host = await login("Aster");
   const guest = await login("Rosa");
   const spectator = await login("Watcher");
   const outsider = await login(admin);
-  const gold = await room(host, { ...createWar, password: "sundial" });
+  const gold = await room(host, { ...createWar, password: "sundial", ranked: true, mode: "ranked" });
   const { code } = await gold.read("seat");
   await gold.read("room");
   const browse = await room(outsider, { type: "lobby" });
@@ -319,6 +320,19 @@ test("account spectators need admission and receive public positions and replay 
   assert.equal(file.players.gold.name, "Aster");
   assert.equal(file.players.red.name, "Rosa");
   assert.doesNotMatch(JSON.stringify(file), /Watcher|Impostor|sessionId|accountId|readers/);
+  const wars = db.prepare("SELECT * FROM wars").all();
+  assert.equal(wars.length, 1);
+  assert.equal(wars[0]!.mode, "casual");
+  assert.equal(wars[0]!.reason, "concession");
+  assert.equal(wars[0]!.turns, 0);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM ratings").get()!.n, 0);
+  const sides = db.prepare("SELECT * FROM war_players ORDER BY side").all();
+  assert.equal(sides.length, 2);
+  assert.ok(sides.every(s => s.account_id === null && s.rating_before === null && s.rating_after === null));
+  const stats = JSON.parse(String(sides[0]!.statistics));
+  assert.deepEqual(stats.recruits, { wolf: 2 });
+  assert.equal(stats.coinsSpent, 1);
+  assert.doesNotMatch(JSON.stringify([wars, sides]), /Aster|Rosa|Watcher|sundial|crossing|replayKey|events/);
   const ended = once(watch.socket, "close");
   await api("logout-all", {}, spectator);
   assert.equal((await ended)[0], 4401);

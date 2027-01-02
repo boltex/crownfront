@@ -63,6 +63,41 @@ applies pending migrations in a transaction. A newer schema is rejected.
 To test a restore, point `CROWNFRONT_DB` at a **copy** of a snapshot and run
 `status`. Clear the variable to return to the default file.
 
+### Multiplayer results and Elo
+
+Run `npm.cmd run ratings:demo` for five scripted wars with two disposable
+accounts. It uses an in-memory SQLite database, regardless of `CROWNFRONT_DB`.
+The table shows both ratings and when the players finish provisional play.
+
+All browser-created rooms are currently **casual**, including rematches and
+rooms using the default rules. On a server with accounts, completed casual
+wars contribute internal balance data only. The summary stores settings,
+balance version, dates, outcome, rounds, turns, final front and per-side
+totals for recruitment, coin spending, royal deaths and revivals, possessions,
+theft, looting and advances. It omits account IDs, room and player names,
+private orders and replay contents. Practice, LAN, Arena and imported
+replays contribute no results. Replay downloads continue to use the temporary
+in-memory archive.
+
+Ranked pairing is currently available to server code and the demo. The
+browser queue and leaderboard are pending. A ranked war requires two distinct
+active accounts and the server's fixed rules, currently the defaults. Each
+player starts at 1200 Elo with K = 32. The first five ranked wars count
+toward the rating. Players leave provisional status when the fifth ends.
+
+Only the final decision counts. A territorial stalemate awards a win, an even
+front at stalemate or two fallen Kings gives a draw. Concessions count, as do
+victories claimed after the reconnect window expires. A disconnect alone
+doesn't award a win. Unfinished wars and wars with both players absent at
+the decision are excluded. Each ranked war stores both players' ratings before
+and after, updates their records and tracks their peak ratings in one transaction.
+
+The local account tools upgrade to **schema 4**. Back up existing databases
+before first use. For a deployed server, read the
+[offline migration notes](deploy/ACCOUNTS.md#schema-4-rehearsal) before updating.
+
+### Registration
+
 `CROWNFRONT_REGISTRATION` controls local player registration. The default
 `invite` requires a code, `closed` blocks registrations and `open` allows
 registration without a code after the administrator is created.

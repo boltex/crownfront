@@ -154,6 +154,27 @@ verified recovery copy at the configured path with owner and group
 `crownfront-game` and mode `0600`. Keep the directory at `0700`. Start the
 game, verify sign-in and restart the timer. Users must sign in again.
 
+## Schema 4 rehearsal
+
+An existing schema 3 production database needs a separate migration before
+the results release can start. The normal updater refuses the mismatched
+schema. Do not run the local account CLI against the live database to bypass
+this check.
+
+With the **new** build, rehearse on a snapshot in a private directory. Pass
+absolute paths. The destination must be a new file.
+
+```bash
+node dist/tools/accounts/maintenance.js prepare-upgrade /path/to/v3.sqlite /path/to/new-v4.sqlite
+node dist/tools/accounts/maintenance.js check /path/to/new-v4.sqlite
+```
+
+The command copies, migrates and verifies the new database, preserving sessions,
+invitations and recovery codes. Protect it like the live database. This is a
+rehearsal only. Leave the running service on its original file. For a live
+cutover, plan downtime and a paired release/database rollback. Take the final
+snapshot with writers stopped to avoid losing changes since rehearsal.
+
 ## Updates and rollback
 
 Continue using [the normal release scripts](README.md#updates-and-rollback).

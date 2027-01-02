@@ -56,4 +56,47 @@ export const migrations = [
     DELETE FROM sessions WHERE account_id = new.id;
     DELETE FROM recovery_codes WHERE account_id = new.id;
   END;`,
+
+  // 4. Only a completed war is inserted. The UUID is independent of the
+  // room, rematches and replay archive. Casual sides have no account link.
+  `CREATE TABLE wars (
+    id TEXT PRIMARY KEY,
+    mode TEXT NOT NULL CHECK(mode IN ('casual','ranked')),
+    balance_version INTEGER NOT NULL,
+    settings TEXT NOT NULL,
+    started_at INTEGER NOT NULL,
+    finished_at INTEGER NOT NULL CHECK(finished_at >= started_at),
+    rounds INTEGER NOT NULL CHECK(rounds >= 1),
+    turns INTEGER NOT NULL CHECK(turns >= 0),
+    front INTEGER NOT NULL,
+    winner TEXT CHECK(winner IN ('gold','red')),
+    reason TEXT NOT NULL CHECK(reason IN ('regicide','capture','sea','draw','stalemate','concession','disconnect')),
+    CHECK(CASE reason
+      WHEN 'stalemate' THEN winner IS (CASE WHEN front > 0 THEN 'gold' WHEN front < 0 THEN 'red' END)
+      WHEN 'draw' THEN winner IS NULL
+      ELSE winner IS NOT NULL END)
+  ) STRICT;
+
+  CREATE TABLE war_players (
+    war_id TEXT NOT NULL REFERENCES wars(id),
+    side TEXT NOT NULL CHECK(side IN ('gold','red')),
+    account_id TEXT REFERENCES accounts(id),
+    rating_before INTEGER,
+    rating_after INTEGER,
+    statistics TEXT NOT NULL,
+    PRIMARY KEY(war_id, side),
+    UNIQUE(war_id, account_id),
+    CHECK((account_id IS NULL) = (rating_before IS NULL)
+      AND (account_id IS NULL) = (rating_after IS NULL))
+  ) STRICT;
+  CREATE INDEX ranked_history ON war_players(account_id) WHERE account_id IS NOT NULL;
+
+  CREATE TABLE ratings (
+    account_id TEXT PRIMARY KEY REFERENCES accounts(id),
+    rating INTEGER NOT NULL,
+    peak INTEGER NOT NULL CHECK(peak >= rating),
+    wins INTEGER NOT NULL CHECK(wins >= 0),
+    losses INTEGER NOT NULL CHECK(losses >= 0),
+    draws INTEGER NOT NULL CHECK(draws >= 0)
+  ) STRICT;`,
 ];
