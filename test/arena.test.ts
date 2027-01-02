@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { parseReplay } from "../client/read-replay.js";
+import { outcome } from "../client/replay-files.js";
+import { WarRecorder } from "../server/replay.js";
 import { easy } from "../server/ai.js";
 import type { Opponent } from "../server/opponent.js";
 import { Practice } from "../server/practice.js";
@@ -137,6 +140,34 @@ test("the turn limit spans battles, excludes unfinished wars and lets a final re
   assert.equal(stopped.averageTurns, null);
   assert.equal(stopped.longest, null);
   assert.deepEqual(stopped.unfinished, [20, 21, 22]);
+});
+
+test("a territorial stalemate counts as a win in Arena and in the saved replay", () => {
+  const settings = { ...DEFAULT_SETTINGS, obstacles: 0 };
+  const recorder = new WarRecorder(settings, {
+    name: "Front", mode: "multiplayer", players: { gold: { name: "A" }, red: { name: "B" } },
+  });
+  // The Kings meet at midfield. Gold strikes once, Red walks home and withdraws.
+  const deploy: Opponent["deploy"] = (b, side) => {
+    if (b.round === 1) place(b, side, king(b.reserve, side)!.id, { x: side === "gold" ? 4 : 5, y: 3 });
+  };
+  const gold: Opponent = { ...hold, deploy, order: b => king(b.units, b.turn === 1 && b.round === 1 ? "red" : "gold")! };
+  const red: Opponent = { ...hold, deploy, order(b) {
+    const k = king(b.units, "red")!;
+    if (b.round > 1 || b.turn === 1) return k;
+    return legal(b, "red", "withdraw") ? "withdraw" : { x: k.x + 1, y: k.y };
+  } };
+  const report = runArena({ seed: 1, settings, opponents: { gold, red },
+    onTurn(before, _, after) { recorder.record(before, after); } }, 1);
+  assert.equal(report.endings.stalemate, 1);
+  assert.equal(report.wins.gold, 1);
+  assert.equal(report.draws, 0);
+  const replay = parseReplay(recorder.replay);
+  assert.equal(replay.end.board.front, 1);
+  assert.match(outcome(replay.end.result), /Gold wins on territory/);
+  // Older recordings declared every stalemate a draw, even away from midfield.
+  replay.end.result = { winner: null, reason: "stalemate", final: true };
+  assert.equal(outcome(parseReplay(replay).end.result), "Draw · Stalemate");
 });
 
 test("Arena rejects empty runs, invalid limits and overlapping seed ranges", () => {

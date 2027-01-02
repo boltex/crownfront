@@ -575,7 +575,8 @@ function battlePanel() {
       ? "The " + title(other(result.winner)) + " king" : "Your king";
     el("hint").textContent = {
       draw: "Both kings were dead at the end of the turn.",
-      stalemate: "Stalemate after " + battle.inactiveTurns + " consecutive turns without progress.",
+      stalemate: "Stalemate after " + battle.inactiveTurns + " consecutive turns without progress. " +
+        (result.winner ? title(result.winner) + " held the territorial lead." : "The front was even."),
       regicide: loser + " was still fallen at the end of the turn.",
       forfeit: "Victory by forfeit.",
       capture: loser + " was led off the field by a Ghost. Victory by capture.",

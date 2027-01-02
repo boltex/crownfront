@@ -50,7 +50,8 @@ export function playerLabel({ name, difficulty }: Replay["players"]["gold"]) {
 export function outcome({ winner, reason }: Replay["end"]["result"]) {
   const winningSide = winner === "gold" ? "Gold" : "Red";
   return {
-    draw: "Draw · Both kings fell", stalemate: "Draw · Stalemate",
+    draw: "Draw · Both kings fell",
+    stalemate: winner ? winningSide + " wins on territory · Stalemate" : "Draw · Stalemate",
     sea: winningSide + " wins at the sea", regicide: winningSide + " wins by regicide",
     capture: winningSide + " wins by capture", forfeit: winningSide + " wins by forfeit",
     withdrawal: winningSide + " wins by withdrawal",

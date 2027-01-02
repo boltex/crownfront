@@ -75,7 +75,7 @@ function schema(settings: WarSettings) {
   const event: Check = v => record(v) && typeof v.kind === "string" && !!checks.get(v.kind)?.(v);
   const withdrawal = shape({ board, result: shape({ winner: side, reason: oneOf("withdrawal"), final: oneOf(false) }) });
   const draw = shape({ winner: oneOf(null), reason: oneOf("draw", "stalemate"), final: oneOf(true) });
-  const win = shape({ winner: side, reason: oneOf("regicide", "capture", "sea", "forfeit"), final: oneOf(true) });
+  const win = shape({ winner: side, reason: oneOf("regicide", "capture", "sea", "forfeit", "stalemate"), final: oneOf(true) });
   return shape({
     formatVersion: oneOf(REPLAY_VERSION), gameVersion: text(100), id: text(64),
     mode: oneOf("practice", "multiplayer"), name: text(40), players: both(player),

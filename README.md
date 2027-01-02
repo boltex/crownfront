@@ -332,11 +332,13 @@ During deployment, use arrows to navigate and Enter to select a square. In battl
 
 When a king falls, the remaining pieces finish the turn. A Priest who can revive the fallen king gives him priority over other bodies on adjacent squares, including diagonals. The king’s square must be unoccupied. If both kings are alive at the end of the turn, the battle continues. A lone surviving king wins the war. If both kings are dead, the war ends in a draw.
 
-**Stalemate.** The meter above the board starts each battle as a grooved oval seal. It turns from brass through amber to red with each consecutive turn without progress. Its glow pulses when you have one turn left to prevent a draw, unless you prefer reduced motion. The war ends in a draw after 12 such turns on the default field. Larger fields allow two turns beyond the longer dimension, with a minimum of 12. Hover over the meter to check the count.
+**Stalemate.** After 12 consecutive turns without progress on the default field, the side holding more territory wins the war. A draw occurs only if the front is at its original position, including when a comeback has brought it back to even. Larger fields allow two turns beyond the longer dimension, with a minimum of 12.
+
+The meter above the board starts each battle as a grooved oval seal. It turns from brass through amber to red with each consecutive turn without progress. Its glow pulses when you have one turn left to prevent a stalemate, unless you prefer reduced motion. Hover over the meter to check the count.
 
 **The first reset turns the seal into a diamond and unlocks withdrawal for both kings.** Starting with the next command, either king can withdraw from its home edge for the rest of that battle. Later quiet turns keep counting toward a draw while the diamond keeps its shape.
 
-Hits count, including hits absorbed by armour and boulders that land on a piece. So do conversions and using a cadaver to revive a unit, raise a Skeleton, feed a Ghoul or recover a coin. Movement, swaps, healing, spells alone and returning to reserve leave the count running. Even the last action of the turn can prevent a draw.
+Hits count, including hits absorbed by armour and boulders that land on a piece. So do conversions and using a cadaver to revive a unit, raise a Skeleton, feed a Ghoul or recover a coin. Movement, swaps, healing, spells alone and returning to reserve leave the count running. Even the last action of the turn can prevent a stalemate.
 
 **Capture** wins the war immediately when a possessed king leaves the field through the opposing army’s rear edge. Reaching the last column still leaves a chance to escape.
 

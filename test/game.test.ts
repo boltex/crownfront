@@ -158,6 +158,20 @@ test("repeated royal swaps inside a support formation draw the war on the twelft
   assert.throws(() => nextBattle(b));
 });
 
+test("stalemate uses net territory even after a counterattack or a return to the starting line", () => {
+  for (const [front, winner] of [[2, "gold"], [1, null], [0, "red"]] as const) {
+    const start = afterProgress(flank());
+    start.front = front;
+    const battle = nextBattle(resolve(start, { ...hold(start), gold: "withdraw" }));
+    assert.equal(battle.front, front - 1);
+    deployKing(battle, "gold");
+    deployKing(battle, "red");
+    let b = battle;
+    for (let i = 0; i < stalemateLimit(b.settings); i++) b = resolve(b, hold(b));
+    assert.deepEqual(b.result, { winner, reason: "stalemate", final: true });
+  }
+});
+
 test("sleep and two Leprechauns trading the same coin cannot keep a war going forever", () => {
   let b = flank(unit("red", "fairy", 1, 1, 2), unit("red", "leprechaun", 0, 1),
     unit("gold", "leprechaun", 8, 6));

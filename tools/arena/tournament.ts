@@ -38,7 +38,7 @@ export function runArena(options: WarOptions, wars: number) {
   }
   const completed = wars - unfinished.length;
   return {
-    seed: options.seed, wars, completed, firstWins, wins, draws: endings.draw + endings.stalemate, endings, comebacks,
+    seed: options.seed, wars, completed, firstWins, wins, draws: completed - wins.gold - wins.red, endings, comebacks,
     averageRounds: completed ? rounds / completed : null,
     averageTurns: completed ? turns / completed : null,
     longest, unfinished,

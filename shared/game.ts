@@ -126,7 +126,9 @@ export function resolve(start: Battle, orders: Record<Side, Order>): Battle {
   // saves the turn, and a royal outcome always takes precedence.
   battle.inactiveTurns = battle.events.some(breaksStalemate) ? 0 : start.inactiveTurns + 1;
   if (!battle.result && battle.inactiveTurns >= stalemateLimit(battle.settings)) {
-    battle.result = { winner: null, reason: "stalemate", final: true };
+    // The front measures net ground gained since the war began.
+    const winner = battle.front > 0 ? "gold" : battle.front < 0 ? "red" : null;
+    battle.result = { winner, reason: "stalemate", final: true };
   }
   battle.first = other(start.first);
   battle.turn++;

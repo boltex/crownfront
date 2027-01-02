@@ -26,7 +26,8 @@ export type Deployment = "survivor" | "reserve" | "recruit" | "raised" | "conver
 export type Result =
   | { winner: Side; reason: "capture"; final: true }
   | { winner: Side; reason: "regicide" | "withdrawal" | "sea"; final: boolean }
-  | { winner: null; reason: "draw" | "stalemate"; final: true };
+  | { winner: null; reason: "draw"; final: true }
+  | { winner: Side | null; reason: "stalemate"; final: true };
 export type Action =
   | { kind: "hold" | "withdraw"; actor: Piece }
   | { kind: "wake"; actor: Piece; cause?: "polymorph" | "hit" }
